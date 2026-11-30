@@ -113,11 +113,24 @@ Physical-phone acceptance, Windows/systemd service mutations, TalkBack, OEM back
 
 ## Remote desktop scope
 
-- Only the native Mesh Agent desktop path is supported: `/meshrelay.ashx?p=2`.
-- Intel AMT KVM, RDP, VNC and WebRTC are not native clients. Registry/software management and server administration are also outside this release; use the web panel where appropriate. Device events, power/Wake-on-LAN, read-only software inventory and chat with the computer user are implemented.
+- Native desktops: the Mesh Agent desktop over `/meshrelay.ashx?p=2` and the Intel AMT remote desktop over the server's `/webrelay.ashx?p=2` redirection relay.
+- RDP, VNC and WebRTC are not native clients. Registry/software management and server administration are also outside this release; use the web panel where appropriate. Device events, power/Wake-on-LAN, read-only software inventory and chat with the computer user are implemented.
 - The KVM cursor-shape index is parsed but the app draws its own pointer; the Agent does not paint the cursor into tiles.
 - Touch uses mouse packets, not the KVM touch command. Pinch zoom is bounded at 16×; a tap outside the picture is ignored.
 - View-only desktop sessions do not send input. Input can also be blocked by the remote input lock or keyboard state.
+
+## Intel AMT
+
+- The Intel AMT remote desktop has been checked only against the upstream MeshCentral source and a fake redirection relay. No real Intel AMT device was available; CIRA, local-network and TLS routes, firmware versions and BIOS screens are not yet accepted on hardware.
+- Intel AMT credentials stay on the server: the app does not show, enter or change them. Without stored credentials the device explains that they must be added in the web panel.
+- The Intel AMT entry appears only when the server reports Intel AMT for the device. Activation, the KVM edition, rights and a CIRA or local-network connection decide whether it can be opened; each refusal is shown in words.
+- Intel AMT in Client Control Mode can require a user-consent code shown on the remote screen. The app, like the default web panel, does not enter it; the session then fails with an explanation.
+- Intel AMT allows one KVM viewer at a time. The server forwards only a successful start reply, so a busy or refusing Intel AMT looks the same as an unreachable one; the message names both. The handshake and negotiation must finish within 45 seconds. A refusal, timeout or sign-in failure closes the session and frees the desktop slot with the reason; a desktop dropped after it was shown keeps its slot for Retry. There is no automatic reconnect apart from upstream's single TLS 1.0 retry.
+- Keyboard and pointer input follow the web panel: none in a domain configured for view-only desktops, with "remote view only" or "limited input" rights, or while the rights or server features are unknown. The policy is re-read at every input event and on Retry, because the server's Intel AMT relay does not enforce view-only itself. Revoking remote control, Intel AMT or desktop access for a listed device ends a running Intel AMT session.
+- A server certificate that is rejected or has changed is reported through the same trust decision as for every other connection; the Intel AMT session is not retried.
+- Screens above 3840x2160 pixels are refused with an explanation, so the frame and its bitmap stay within 64 MiB; both are freed when the session ends.
+- The image is Intel AMT's 16-bit colour stream. Quality, scaling, monitor selection and the clipboard are Mesh Agent features and are hidden for Intel AMT. Typed text is limited to Latin-1; other characters are skipped.
+- Intel AMT power on, power off, reset and reset to BIOS are offered only when the server reports its Intel AMT manager. The server answers before acting and the app cannot observe a hardware power state, so it reports the request as sent and unconfirmed. Serial-over-LAN, IDE redirection, PXE boot and One Click Recovery are not implemented.
 
 ## Clipboard and text input
 

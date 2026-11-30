@@ -1302,6 +1302,10 @@ private fun DevicePowerAction.label(): String = stringResource(
         DevicePowerAction.Restart -> R.string.manage_action_restart
         DevicePowerAction.Shutdown -> R.string.manage_action_shutdown
         DevicePowerAction.Sleep -> R.string.manage_action_sleep
+        DevicePowerAction.AmtPowerOn -> R.string.amt_power_on
+        DevicePowerAction.AmtPowerOff -> R.string.amt_power_off
+        DevicePowerAction.AmtReset -> R.string.amt_power_reset
+        DevicePowerAction.AmtResetToBios -> R.string.amt_power_reset_bios
     },
 )
 
@@ -1310,6 +1314,10 @@ private fun DevicePowerAction.icon(): ImageVector = when (this) {
     DevicePowerAction.Restart -> Icons.Outlined.RestartAlt
     DevicePowerAction.Shutdown -> Icons.Outlined.PowerSettingsNew
     DevicePowerAction.Sleep -> Icons.Outlined.Bedtime
+    DevicePowerAction.AmtPowerOn -> Icons.Outlined.PowerSettingsNew
+    DevicePowerAction.AmtPowerOff -> Icons.Outlined.PowerSettingsNew
+    DevicePowerAction.AmtReset -> Icons.Outlined.RestartAlt
+    DevicePowerAction.AmtResetToBios -> Icons.Outlined.RestartAlt
 }
 
 @Composable
@@ -1319,6 +1327,10 @@ private fun DevicePowerAction.explanation(target: String): String = stringResour
         DevicePowerAction.Restart -> R.string.manage_confirm_restart_message
         DevicePowerAction.Shutdown -> R.string.manage_confirm_shutdown_message
         DevicePowerAction.Sleep -> R.string.manage_confirm_sleep_message
+        DevicePowerAction.AmtPowerOn -> R.string.amt_confirm_power_on
+        DevicePowerAction.AmtPowerOff -> R.string.amt_confirm_power_off
+        DevicePowerAction.AmtReset -> R.string.amt_confirm_reset
+        DevicePowerAction.AmtResetToBios -> R.string.amt_confirm_reset_bios
     },
     target,
 )

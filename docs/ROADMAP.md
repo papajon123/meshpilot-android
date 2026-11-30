@@ -120,7 +120,7 @@ Standard desktop, terminal, files, SSH and SFTP do **not** need it.
 
 - No WebRTC. The WSS relay remains; MeshCentral 1.3.0 does not accept the terminal RTC offer. The
   loopback WSS numbers recorded during research are not mobile or desktop performance evidence.
-- No Intel AMT KVM, RDP, VNC, software/registry management or server administration.
+- No Intel AMT KVM, RDP, VNC, software/registry management or server administration. (Intel AMT remote desktop and power actions were added later; see [Intel AMT](#intel-amt).)
 - No permanent MeshCentral fork.
 - Publication evidence is recorded separately from local testing.
 
@@ -145,3 +145,13 @@ Standard desktop, terminal, files, SSH and SFTP do **not** need it.
 Trackpad usability is handled in 0.9.8: relative motion reaches the whole remote framebuffer and the viewport follows at its edges. Acceptance: movement at zoom, all four edges, bounded pan, precise small movements, and existing direct-touch/mouse/stylus/view-only checks.
 
 For the later interface release: split long settings pages into compact groups and open detailed options in dialogs; replace the oversized theme selector with a compact current-value row and a selection dialog. Preserve setting values and accessibility. Compare visual alternatives before implementation; validate small phones, large text and TalkBack.
+
+## Intel AMT
+
+- Done in the development branch (issue #29): Intel AMT remote desktop through the server's redirection
+  relay, and Intel AMT power on, power off, reset and reset to BIOS.
+- Needed before calling it accepted: a real Intel AMT device over CIRA and over the local network,
+  including TLS, BIOS screens and Client Control Mode consent.
+- Separate proposals: Intel AMT Serial-over-LAN console (#49), IDE redirection to boot from an
+  image (#50), entering the Intel AMT user-consent code (#51). Editing Intel AMT credentials from the
+  phone stays in the web panel.

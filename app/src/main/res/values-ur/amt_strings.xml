@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">سرور کے ذریعے Intel AMT سے جڑ رہا ہے…</string>
+    <string name="amt_status_authenticating">سرور Intel AMT میں سائن اِن کر رہا ہے…</string>
+    <string name="amt_status_starting">Intel AMT ریموٹ ڈیسک ٹاپ شروع ہو رہا ہے…</string>
+    <string name="amt_error_no_route">سرور اس کمپیوٹر پر Intel AMT تک نہیں پہنچ سکا، یا Intel AMT نے سیشن مسترد کر دیا، مثلاً اس لیے کہ کوئی اور ناظر جڑا ہے۔ تصدیق کریں کہ Intel AMT، CIRA کے ذریعے یا سرور کے مقامی نیٹ ورک پر جڑا ہوا ہے، پھر دوبارہ کوشش کریں۔</string>
+    <string name="amt_error_session">سرور نے Intel AMT کے لیے آپ کا سیشن قبول نہیں کیا۔ دوبارہ سائن اِن کریں، پھر دوبارہ کوشش کریں۔</string>
+    <string name="amt_error_busy">Intel AMT نے ریموٹ ڈیسک ٹاپ مسترد کر دیا: یہ مصروف ہے (شاید کوئی اور ناظر جڑا ہو) یا ری ڈائریکشن کو سپورٹ نہیں کرتا۔</string>
+    <string name="amt_error_auth">Intel AMT نے سرور پر محفوظ اکاؤنٹ مسترد کر دیا۔ MeshCentral ویب پینل میں Intel AMT کی اسناد اپ ڈیٹ کریں۔</string>
+    <string name="amt_error_kvm_refused">Intel AMT نے ریموٹ ڈیسک ٹاپ شروع نہیں کیا۔ ممکن ہے KVM بند ہو، صارف کی رضامندی کا منتظر ہو، یا ڈسپلے موڈ سپورٹ نہ ہو۔</string>
+    <string name="amt_error_protocol">Intel AMT نے ایسا ڈیٹا بھیجا جو ایپ نہیں پڑھ سکی۔ دوبارہ کوشش کریں یا ویب پینل استعمال کریں۔</string>
+    <string name="amt_error_lost">Intel AMT ریموٹ ڈیسک ٹاپ کا کنکشن ٹوٹ گیا۔</string>
+    <string name="amt_reason_available">ہارڈویئر ریموٹ ڈیسک ٹاپ؛ ایجنٹ کے بغیر، BIOS اور بوٹ اسکرینوں میں بھی کام کرتا ہے</string>
+    <string name="amt_reason_denied">آپ کے اکاؤنٹ کو اس ڈیوائس پر Intel AMT کے ذریعے ریموٹ کنٹرول کی اجازت نہیں</string>
+    <string name="amt_reason_not_activated">Intel AMT موجود ہے لیکن فعال نہیں</string>
+    <string name="amt_reason_no_kvm">اس کمپیوٹر پر Intel AMT ریموٹ ڈیسک ٹاپ (KVM) کی سپورٹ ظاہر نہیں کرتا</string>
+    <string name="amt_reason_no_credentials">سرور کے پاس اس کمپیوٹر کی Intel AMT اسناد نہیں؛ انہیں ویب پینل میں شامل کریں</string>
+    <string name="amt_reason_not_connected">Intel AMT اس وقت سرور سے جڑا نہیں (CIRA یا مقامی نیٹ ورک)</string>
+    <string name="amt_options_hardware">Intel AMT کمپیوٹر کی اپنی اسکرین 16 بٹ رنگوں میں دکھاتا ہے۔ تصویر کا معیار، اسکیلنگ اور کلپ بورڈ دستیاب نہیں۔</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · سرور ریکارڈ کر رہا ہے</string>
+    <string name="amt_power_on">آن کریں (Intel AMT)</string>
+    <string name="amt_power_off">بند کریں (Intel AMT)</string>
+    <string name="amt_power_reset">ری سیٹ کریں (Intel AMT)</string>
+    <string name="amt_power_reset_bios">BIOS میں ری سیٹ کریں (Intel AMT)</string>
+    <string name="amt_confirm_power_on">Intel AMT کے ذریعے %1$s آن کریں۔</string>
+    <string name="amt_confirm_power_off">Intel AMT کے ذریعے %1$s بند کریں۔ یہ زبردستی بندش ہے: غیر محفوظ کام ضائع ہو جائے گا۔</string>
+    <string name="amt_confirm_reset">Intel AMT کے ذریعے %1$s ری سیٹ کریں۔ یہ زبردستی ری سیٹ ہے: غیر محفوظ کام ضائع ہو جائے گا۔</string>
+    <string name="amt_confirm_reset_bios">Intel AMT کے ذریعے %1$s کو BIOS سیٹ اپ میں ری سیٹ کریں۔ یہ زبردستی ری سیٹ ہے: غیر محفوظ کام ضائع ہو جائے گا۔</string>
+    <string name="amt_error_timeout">Intel AMT نے وقت پر ریموٹ ڈیسک ٹاپ شروع نہیں کیا۔ بعد میں دوبارہ کوشش کریں۔</string>
+    <string name="amt_error_auth_method">Intel AMT وہ سائن اِن طریقہ (ڈائجسٹ تصدیق) پیش نہیں کرتا جو MeshCentral استعمال کرتا ہے۔ ویب پینل میں Intel AMT کی ترتیبات دیکھیں۔</string>
+    <string name="amt_error_interrupted">سرور کے Intel AMT میں سائن اِن کرتے وقت کنکشن بند ہو گیا۔ دوبارہ کوشش کریں۔</string>
+    <string name="amt_error_screen_too_large">کمپیوٹر کی اسکرین اس سے بڑی ہے جو ایپ Intel AMT کے ذریعے دکھا سکتی ہے۔ ریزولوشن کم کریں یا ویب پینل استعمال کریں۔</string>
+    <string name="amt_power_unconfirmed">درخواست سرور کے Intel AMT مینیجر کو بھیج دی گئی۔ سرور نتیجہ نہیں بتاتا، اس لیے اس کی تصدیق نہیں ہوئی۔</string>
+</resources>

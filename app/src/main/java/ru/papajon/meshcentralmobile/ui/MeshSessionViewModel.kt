@@ -39,6 +39,7 @@ class MeshSessionViewModel(application: Application, private val saved: SavedSta
     fun openDevice(device: MeshDevice) { workspace.openDevice(device); saveSelection() }
     fun selectDeviceTab(tab: DeviceTab): Boolean = workspace.selectTab(tab).also { saveSelection() }
     fun connectDesktop(device: MeshDevice): Boolean = workspace.connectDesktop(device).also { saveSelection() }
+    fun connectAmtDesktop(device: MeshDevice): Boolean = workspace.connectAmtDesktop(device).also { saveSelection() }
     fun showOverview() { workspace.showOverview(); saveSelection() }
     fun browseDevices() { workspace.browseDevices(); saveSelection() }
     fun selectSession(id: String) = workspace.selectSession(id).also { saveSelection() }

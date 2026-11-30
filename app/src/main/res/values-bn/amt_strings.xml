@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">সার্ভারের মাধ্যমে Intel AMT-এর সঙ্গে সংযোগ করা হচ্ছে…</string>
+    <string name="amt_status_authenticating">সার্ভার Intel AMT-এ সাইন ইন করছে…</string>
+    <string name="amt_status_starting">Intel AMT রিমোট ডেস্কটপ চালু হচ্ছে…</string>
+    <string name="amt_error_no_route">সার্ভার এই কম্পিউটারের Intel AMT-এ পৌঁছাতে পারেনি, অথবা Intel AMT সেশন প্রত্যাখ্যান করেছে, যেমন অন্য কোনো দর্শক সংযুক্ত থাকলে। Intel AMT CIRA-র মাধ্যমে বা সার্ভারের স্থানীয় নেটওয়ার্কে সংযুক্ত কি না দেখে আবার চেষ্টা করুন।</string>
+    <string name="amt_error_session">সার্ভার Intel AMT-এর জন্য আপনার সেশন গ্রহণ করেনি। আবার সাইন ইন করে আবার চেষ্টা করুন।</string>
+    <string name="amt_error_busy">Intel AMT রিমোট ডেস্কটপ প্রত্যাখ্যান করেছে: এটি ব্যস্ত (হয়তো অন্য কোনো দর্শক সংযুক্ত) অথবা রিডাইরেকশন সমর্থন করে না।</string>
+    <string name="amt_error_auth">Intel AMT সার্ভারে সংরক্ষিত অ্যাকাউন্ট প্রত্যাখ্যান করেছে। MeshCentral ওয়েব প্যানেলে Intel AMT-এর শংসাপত্র হালনাগাদ করুন।</string>
+    <string name="amt_error_kvm_refused">Intel AMT রিমোট ডেস্কটপ চালু করেনি। KVM বন্ধ থাকতে পারে, ব্যবহারকারীর সম্মতির অপেক্ষায় থাকতে পারে, অথবা ডিসপ্লে মোড সমর্থিত নয়।</string>
+    <string name="amt_error_protocol">Intel AMT এমন ডেটা পাঠিয়েছে যা অ্যাপ পড়তে পারেনি। আবার চেষ্টা করুন বা ওয়েব প্যানেল ব্যবহার করুন।</string>
+    <string name="amt_error_lost">Intel AMT রিমোট ডেস্কটপের সংযোগ বিচ্ছিন্ন হয়েছে।</string>
+    <string name="amt_reason_available">হার্ডওয়্যার রিমোট ডেস্কটপ; এজেন্ট ছাড়াই, BIOS ও বুট স্ক্রিনেও কাজ করে</string>
+    <string name="amt_reason_denied">এই ডিভাইসে Intel AMT দিয়ে দূরনিয়ন্ত্রণের অধিকার আপনার অ্যাকাউন্টের নেই</string>
+    <string name="amt_reason_not_activated">Intel AMT আছে কিন্তু সক্রিয় নয়</string>
+    <string name="amt_reason_no_kvm">এই কম্পিউটারের Intel AMT রিমোট ডেস্কটপ (KVM) সমর্থন জানায় না</string>
+    <string name="amt_reason_no_credentials">সার্ভারে এই কম্পিউটারের Intel AMT শংসাপত্র নেই; ওয়েব প্যানেলে যোগ করুন</string>
+    <string name="amt_reason_not_connected">Intel AMT এখন সার্ভারের সঙ্গে সংযুক্ত নয় (CIRA বা স্থানীয় নেটওয়ার্ক)</string>
+    <string name="amt_options_hardware">Intel AMT কম্পিউটারের নিজস্ব স্ক্রিন 16-বিট রঙে দেখায়। ছবির মান, স্কেলিং ও ক্লিপবোর্ড উপলভ্য নয়।</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · সার্ভার রেকর্ড করছে</string>
+    <string name="amt_power_on">চালু করুন (Intel AMT)</string>
+    <string name="amt_power_off">বন্ধ করুন (Intel AMT)</string>
+    <string name="amt_power_reset">রিসেট করুন (Intel AMT)</string>
+    <string name="amt_power_reset_bios">BIOS-এ রিসেট করুন (Intel AMT)</string>
+    <string name="amt_confirm_power_on">Intel AMT দিয়ে %1$s চালু করুন।</string>
+    <string name="amt_confirm_power_off">Intel AMT দিয়ে %1$s বন্ধ করুন। এটি জোর করে বন্ধ করা: সংরক্ষণ না করা কাজ হারিয়ে যাবে।</string>
+    <string name="amt_confirm_reset">Intel AMT দিয়ে %1$s রিসেট করুন। এটি জোর করে রিসেট: সংরক্ষণ না করা কাজ হারিয়ে যাবে।</string>
+    <string name="amt_confirm_reset_bios">Intel AMT দিয়ে %1$s-কে BIOS সেটআপে রিসেট করুন। এটি জোর করে রিসেট: সংরক্ষণ না করা কাজ হারিয়ে যাবে।</string>
+    <string name="amt_error_timeout">Intel AMT সময়মতো রিমোট ডেস্কটপ চালু করেনি। পরে আবার চেষ্টা করুন।</string>
+    <string name="amt_error_auth_method">MeshCentral যে সাইন-ইন পদ্ধতি (ডাইজেস্ট প্রমাণীকরণ) ব্যবহার করে, Intel AMT তা দেয় না। ওয়েব প্যানেলে Intel AMT-এর সেটিংস দেখুন।</string>
+    <string name="amt_error_interrupted">সার্ভার Intel AMT-এ সাইন ইন করার সময় সংযোগ বন্ধ হয়ে গেছে। আবার চেষ্টা করুন।</string>
+    <string name="amt_error_screen_too_large">কম্পিউটারের স্ক্রিন অ্যাপ Intel AMT দিয়ে যত বড় দেখাতে পারে তার চেয়ে বড়। রেজোলিউশন কমান বা ওয়েব প্যানেল ব্যবহার করুন।</string>
+    <string name="amt_power_unconfirmed">অনুরোধটি সার্ভারের Intel AMT ব্যবস্থাপকের কাছে পাঠানো হয়েছে। সার্ভার ফলাফল জানায় না, তাই কার্যকর হওয়া নিশ্চিত নয়।</string>
+</resources>

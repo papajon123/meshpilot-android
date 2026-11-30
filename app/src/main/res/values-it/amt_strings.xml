@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">Connessione a Intel AMT tramite il server…</string>
+    <string name="amt_status_authenticating">Il server sta accedendo a Intel AMT…</string>
+    <string name="amt_status_starting">Avvio del desktop remoto Intel AMT…</string>
+    <string name="amt_error_no_route">Il server non è riuscito a raggiungere Intel AMT su questo computer, oppure Intel AMT ha rifiutato la sessione, ad esempio perché è connesso un altro visualizzatore. Verifica che Intel AMT sia connesso tramite CIRA o nella rete locale del server, poi riprova.</string>
+    <string name="amt_error_session">Il server non ha accettato la tua sessione per Intel AMT. Accedi di nuovo e riprova.</string>
+    <string name="amt_error_busy">Intel AMT ha rifiutato il desktop remoto: è occupato (potrebbe essere connesso un altro visualizzatore) o non supporta il reindirizzamento.</string>
+    <string name="amt_error_auth">Intel AMT ha rifiutato l\'account salvato sul server. Aggiorna le credenziali Intel AMT nel pannello web di MeshCentral.</string>
+    <string name="amt_error_kvm_refused">Intel AMT non ha avviato il desktop remoto. Il KVM potrebbe essere disattivato, in attesa del consenso dell\'utente, oppure la modalità video non è supportata.</string>
+    <string name="amt_error_protocol">Intel AMT ha inviato dati che l\'app non è riuscita a leggere. Riprova o usa il pannello web.</string>
+    <string name="amt_error_lost">La connessione al desktop remoto Intel AMT è stata persa.</string>
+    <string name="amt_reason_available">Desktop remoto hardware; funziona senza agente, anche nel BIOS e all\'avvio</string>
+    <string name="amt_reason_denied">Il tuo account non ha diritti di controllo remoto tramite Intel AMT su questo dispositivo</string>
+    <string name="amt_reason_not_activated">Intel AMT è presente ma non attivato</string>
+    <string name="amt_reason_no_kvm">Intel AMT su questo computer non segnala il supporto al desktop remoto (KVM)</string>
+    <string name="amt_reason_no_credentials">Il server non ha credenziali Intel AMT per questo computer; aggiungile nel pannello web</string>
+    <string name="amt_reason_not_connected">Intel AMT al momento non è connesso al server (CIRA o rete locale)</string>
+    <string name="amt_options_hardware">Intel AMT mostra lo schermo del computer a colori a 16 bit. Qualità dell\'immagine, ridimensionamento e appunti non sono disponibili.</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · registrato dal server</string>
+    <string name="amt_power_on">Accendi (Intel AMT)</string>
+    <string name="amt_power_off">Spegni (Intel AMT)</string>
+    <string name="amt_power_reset">Reimposta (Intel AMT)</string>
+    <string name="amt_power_reset_bios">Riavvia nel BIOS (Intel AMT)</string>
+    <string name="amt_confirm_power_on">Accendere %1$s tramite Intel AMT.</string>
+    <string name="amt_confirm_power_off">Spegnere %1$s tramite Intel AMT. È uno spegnimento forzato: il lavoro non salvato andrà perso.</string>
+    <string name="amt_confirm_reset">Reimpostare %1$s tramite Intel AMT. È un riavvio forzato: il lavoro non salvato andrà perso.</string>
+    <string name="amt_confirm_reset_bios">Riavviare %1$s nella configurazione del BIOS tramite Intel AMT. È un riavvio forzato: il lavoro non salvato andrà perso.</string>
+    <string name="amt_error_timeout">Intel AMT non ha avviato il desktop remoto in tempo. Riprova più tardi.</string>
+    <string name="amt_error_auth_method">Intel AMT non offre il metodo di accesso usato da MeshCentral (autenticazione digest). Controlla le impostazioni di Intel AMT nel pannello web.</string>
+    <string name="amt_error_interrupted">La connessione si è chiusa mentre il server accedeva a Intel AMT. Riprova.</string>
+    <string name="amt_error_screen_too_large">Lo schermo del computer è più grande di quanto l\'app possa mostrare tramite Intel AMT. Riduci la risoluzione o usa il pannello web.</string>
+    <string name="amt_power_unconfirmed">La richiesta è stata inviata al gestore Intel AMT del server. Il server non comunica il risultato, quindi non è confermata.</string>
+</resources>

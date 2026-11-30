@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">サーバー経由で Intel AMT に接続しています…</string>
+    <string name="amt_status_authenticating">サーバーが Intel AMT にサインインしています…</string>
+    <string name="amt_status_starting">Intel AMT リモートデスクトップを開始しています…</string>
+    <string name="amt_error_no_route">サーバーがこのコンピューターの Intel AMT に到達できなかったか、Intel AMT がセッションを拒否しました（別のビューアーが接続している場合など）。Intel AMT が CIRA 経由またはサーバーのローカルネットワークで接続されていることを確認して、もう一度お試しください。</string>
+    <string name="amt_error_session">サーバーは Intel AMT 用のセッションを受け付けませんでした。もう一度サインインしてから再試行してください。</string>
+    <string name="amt_error_busy">Intel AMT がリモートデスクトップを拒否しました: 使用中（別のビューアーが接続している可能性があります）か、リダイレクトに対応していません。</string>
+    <string name="amt_error_auth">Intel AMT がサーバーに保存されたアカウントを拒否しました。MeshCentral の Web パネルで Intel AMT の資格情報を更新してください。</string>
+    <string name="amt_error_kvm_refused">Intel AMT がリモートデスクトップを開始しませんでした。KVM が無効、ユーザーの同意待ち、または表示モードが未対応の可能性があります。</string>
+    <string name="amt_error_protocol">Intel AMT からアプリが読み取れないデータが送信されました。もう一度お試しいただくか、Web パネルを使用してください。</string>
+    <string name="amt_error_lost">Intel AMT リモートデスクトップの接続が切れました。</string>
+    <string name="amt_reason_available">ハードウェアのリモートデスクトップ。エージェントなしで、BIOS や起動画面でも使えます</string>
+    <string name="amt_reason_denied">このアカウントには、このデバイスを Intel AMT で遠隔操作する権限がありません</string>
+    <string name="amt_reason_not_activated">Intel AMT はありますが、アクティブ化されていません</string>
+    <string name="amt_reason_no_kvm">このコンピューターの Intel AMT はリモートデスクトップ（KVM）対応を報告していません</string>
+    <string name="amt_reason_no_credentials">サーバーにこのコンピューターの Intel AMT 資格情報がありません。Web パネルで追加してください</string>
+    <string name="amt_reason_not_connected">Intel AMT は現在サーバーに接続されていません（CIRA またはローカルネットワーク）</string>
+    <string name="amt_options_hardware">Intel AMT はコンピューター自身の画面を 16 ビットカラーで表示します。画質、拡大縮小、クリップボードは使用できません。</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · サーバーが録画中</string>
+    <string name="amt_power_on">電源オン（Intel AMT）</string>
+    <string name="amt_power_off">電源オフ（Intel AMT）</string>
+    <string name="amt_power_reset">リセット（Intel AMT）</string>
+    <string name="amt_power_reset_bios">BIOS へリセット（Intel AMT）</string>
+    <string name="amt_confirm_power_on">Intel AMT で %1$s の電源を入れます。</string>
+    <string name="amt_confirm_power_off">Intel AMT で %1$s の電源を切ります。強制電源オフのため、保存されていない作業は失われます。</string>
+    <string name="amt_confirm_reset">Intel AMT で %1$s をリセットします。強制リセットのため、保存されていない作業は失われます。</string>
+    <string name="amt_confirm_reset_bios">Intel AMT で %1$s をリセットして BIOS セットアップを開きます。強制リセットのため、保存されていない作業は失われます。</string>
+    <string name="amt_error_timeout">Intel AMT が時間内にリモートデスクトップを開始しませんでした。しばらくしてからもう一度お試しください。</string>
+    <string name="amt_error_auth_method">Intel AMT は MeshCentral が使うサインイン方式（ダイジェスト認証）に対応していません。Web パネルで Intel AMT の設定を確認してください。</string>
+    <string name="amt_error_interrupted">サーバーが Intel AMT にサインインしている間に接続が閉じられました。もう一度お試しください。</string>
+    <string name="amt_error_screen_too_large">コンピューターの画面が、アプリが Intel AMT で表示できるサイズを超えています。解像度を下げるか、Web パネルを使用してください。</string>
+    <string name="amt_power_unconfirmed">要求はサーバーの Intel AMT マネージャーに送信されました。サーバーは結果を報告しないため、実行は確認されていません。</string>
+</resources>

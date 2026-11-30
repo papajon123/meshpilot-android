@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">Connexion à Intel AMT via le serveur…</string>
+    <string name="amt_status_authenticating">Le serveur s\'authentifie auprès d\'Intel AMT…</string>
+    <string name="amt_status_starting">Démarrage du bureau à distance Intel AMT…</string>
+    <string name="amt_error_no_route">Le serveur n\'a pas pu joindre Intel AMT sur cet ordinateur, ou Intel AMT a refusé la session, par exemple parce qu\'un autre utilisateur est connecté. Vérifiez qu\'Intel AMT est connecté via CIRA ou sur le réseau local du serveur, puis réessayez.</string>
+    <string name="amt_error_session">Le serveur n\'a pas accepté votre session pour Intel AMT. Reconnectez-vous, puis réessayez.</string>
+    <string name="amt_error_busy">Intel AMT a refusé le bureau à distance : il est occupé (un autre utilisateur est peut-être connecté) ou ne prend pas en charge la redirection.</string>
+    <string name="amt_error_auth">Intel AMT a rejeté le compte enregistré sur le serveur. Mettez à jour les identifiants Intel AMT dans le panneau web MeshCentral.</string>
+    <string name="amt_error_kvm_refused">Intel AMT n\'a pas démarré le bureau à distance. Le KVM est peut-être désactivé, en attente du consentement de l\'utilisateur, ou le mode d\'affichage n\'est pas pris en charge.</string>
+    <string name="amt_error_protocol">Intel AMT a envoyé des données que l\'application n\'a pas pu lire. Réessayez ou utilisez le panneau web.</string>
+    <string name="amt_error_lost">La connexion au bureau à distance Intel AMT a été perdue.</string>
+    <string name="amt_reason_available">Bureau à distance matériel ; fonctionne sans agent, y compris dans le BIOS et au démarrage</string>
+    <string name="amt_reason_denied">Votre compte n\'a pas de droits de contrôle à distance Intel AMT sur cet appareil</string>
+    <string name="amt_reason_not_activated">Intel AMT est présent mais non activé</string>
+    <string name="amt_reason_no_kvm">Intel AMT sur cet ordinateur n\'indique pas de prise en charge du bureau à distance (KVM)</string>
+    <string name="amt_reason_no_credentials">Le serveur n\'a pas d\'identifiants Intel AMT pour cet ordinateur ; ajoutez-les dans le panneau web</string>
+    <string name="amt_reason_not_connected">Intel AMT n\'est pas connecté au serveur pour le moment (CIRA ou réseau local)</string>
+    <string name="amt_options_hardware">Intel AMT affiche l\'écran propre de l\'ordinateur en couleurs 16 bits. La qualité d\'image, la mise à l\'échelle et le presse-papiers ne sont pas disponibles.</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · enregistré par le serveur</string>
+    <string name="amt_power_on">Allumer (Intel AMT)</string>
+    <string name="amt_power_off">Éteindre (Intel AMT)</string>
+    <string name="amt_power_reset">Réinitialiser (Intel AMT)</string>
+    <string name="amt_power_reset_bios">Redémarrer dans le BIOS (Intel AMT)</string>
+    <string name="amt_confirm_power_on">Allumer %1$s via Intel AMT.</string>
+    <string name="amt_confirm_power_off">Éteindre %1$s via Intel AMT. Il s\'agit d\'un arrêt forcé : le travail non enregistré est perdu.</string>
+    <string name="amt_confirm_reset">Réinitialiser %1$s via Intel AMT. Il s\'agit d\'une réinitialisation forcée : le travail non enregistré est perdu.</string>
+    <string name="amt_confirm_reset_bios">Redémarrer %1$s dans la configuration du BIOS via Intel AMT. Il s\'agit d\'une réinitialisation forcée : le travail non enregistré est perdu.</string>
+    <string name="amt_error_timeout">Intel AMT n\'a pas démarré le bureau à distance à temps. Réessayez plus tard.</string>
+    <string name="amt_error_auth_method">Intel AMT ne propose pas la méthode de connexion utilisée par MeshCentral (authentification digest). Vérifiez les paramètres Intel AMT dans le panneau web.</string>
+    <string name="amt_error_interrupted">La connexion s\'est fermée pendant que le serveur s\'authentifiait auprès d\'Intel AMT. Réessayez.</string>
+    <string name="amt_error_screen_too_large">L\'écran de l\'ordinateur est plus grand que ce que l\'application peut afficher via Intel AMT. Réduisez la résolution ou utilisez le panneau web.</string>
+    <string name="amt_power_unconfirmed">La demande a été envoyée au gestionnaire Intel AMT du serveur. Le serveur ne communique pas le résultat : elle n\'est pas confirmée.</string>
+</resources>

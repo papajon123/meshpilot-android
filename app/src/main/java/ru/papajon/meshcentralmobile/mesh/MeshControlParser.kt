@@ -268,6 +268,7 @@ object MeshControlParser {
             lastBootMillis = (item.opt("lastbootuptime") as? Number)?.toDouble()
                 ?.takeIf { it.isFinite() && it > 0 && it <= 4_102_444_800_000.0 && it % 1 == 0.0 }?.toLong(),
             lastBootKnown = item.has("lastbootuptime"),
+            intelAmt = ru.papajon.meshcentralmobile.mesh.amt.IntelAmtInfo.parse(item.optJSONObject("intelamt")),
         )
     }
 

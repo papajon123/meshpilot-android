@@ -1,7 +1,13 @@
 package ru.papajon.meshcentralmobile.management
 
 /** Power actions that the server and the current account may allow for a node. */
-enum class DevicePowerAction { Wake, Restart, Shutdown, Sleep }
+enum class DevicePowerAction {
+    Wake, Restart, Shutdown, Sleep,
+    /** Intel AMT out-of-band power control, executed by the server's Intel AMT manager. */
+    AmtPowerOn, AmtPowerOff, AmtReset, AmtResetToBios;
+
+    val intelAmt: Boolean get() = name.startsWith("Amt")
+}
 
 /** A service row supplied by the caller after a verified server command. */
 data class ManagedService(

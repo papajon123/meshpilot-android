@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">Conectando ao Intel AMT pelo servidor…</string>
+    <string name="amt_status_authenticating">O servidor está entrando no Intel AMT…</string>
+    <string name="amt_status_starting">Iniciando a área de trabalho remota do Intel AMT…</string>
+    <string name="amt_error_no_route">O servidor não conseguiu alcançar o Intel AMT neste computador, ou o Intel AMT recusou a sessão, por exemplo porque outro visualizador está conectado. Verifique se o Intel AMT está conectado via CIRA ou na rede local do servidor e tente novamente.</string>
+    <string name="amt_error_session">O servidor não aceitou sua sessão para o Intel AMT. Entre novamente e tente de novo.</string>
+    <string name="amt_error_busy">O Intel AMT recusou a área de trabalho remota: está ocupado (outro visualizador pode estar conectado) ou não oferece suporte a redirecionamento.</string>
+    <string name="amt_error_auth">O Intel AMT rejeitou a conta salva no servidor. Atualize as credenciais do Intel AMT no painel web do MeshCentral.</string>
+    <string name="amt_error_kvm_refused">O Intel AMT não iniciou a área de trabalho remota. O KVM pode estar desativado, aguardando o consentimento do usuário, ou o modo de tela não é compatível.</string>
+    <string name="amt_error_protocol">O Intel AMT enviou dados que o aplicativo não conseguiu ler. Tente novamente ou use o painel web.</string>
+    <string name="amt_error_lost">A conexão com a área de trabalho remota do Intel AMT foi perdida.</string>
+    <string name="amt_reason_available">Área de trabalho remota por hardware; funciona sem o agente, inclusive na BIOS e na inicialização</string>
+    <string name="amt_reason_denied">Sua conta não tem direitos de controle remoto via Intel AMT neste dispositivo</string>
+    <string name="amt_reason_not_activated">O Intel AMT está presente, mas não ativado</string>
+    <string name="amt_reason_no_kvm">O Intel AMT deste computador não informa suporte a área de trabalho remota (KVM)</string>
+    <string name="amt_reason_no_credentials">O servidor não tem credenciais do Intel AMT para este computador; adicione-as no painel web</string>
+    <string name="amt_reason_not_connected">O Intel AMT não está conectado ao servidor no momento (CIRA ou rede local)</string>
+    <string name="amt_options_hardware">O Intel AMT mostra a própria tela do computador em cores de 16 bits. Qualidade de imagem, escala e área de transferência não estão disponíveis.</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · gravado pelo servidor</string>
+    <string name="amt_power_on">Ligar (Intel AMT)</string>
+    <string name="amt_power_off">Desligar (Intel AMT)</string>
+    <string name="amt_power_reset">Reiniciar (Intel AMT)</string>
+    <string name="amt_power_reset_bios">Reiniciar na BIOS (Intel AMT)</string>
+    <string name="amt_confirm_power_on">Ligar %1$s pelo Intel AMT.</string>
+    <string name="amt_confirm_power_off">Desligar %1$s pelo Intel AMT. É um desligamento forçado: trabalhos não salvos serão perdidos.</string>
+    <string name="amt_confirm_reset">Reiniciar %1$s pelo Intel AMT. É uma reinicialização forçada: trabalhos não salvos serão perdidos.</string>
+    <string name="amt_confirm_reset_bios">Reiniciar %1$s na configuração da BIOS pelo Intel AMT. É uma reinicialização forçada: trabalhos não salvos serão perdidos.</string>
+    <string name="amt_error_timeout">O Intel AMT não iniciou a área de trabalho remota a tempo. Tente novamente mais tarde.</string>
+    <string name="amt_error_auth_method">O Intel AMT não oferece o método de entrada usado pelo MeshCentral (autenticação digest). Verifique as configurações do Intel AMT no painel web.</string>
+    <string name="amt_error_interrupted">A conexão foi fechada enquanto o servidor entrava no Intel AMT. Tente novamente.</string>
+    <string name="amt_error_screen_too_large">A tela do computador é maior do que o aplicativo consegue mostrar pelo Intel AMT. Reduza a resolução ou use o painel web.</string>
+    <string name="amt_power_unconfirmed">A solicitação foi enviada ao gerenciador do Intel AMT no servidor. O servidor não informa o resultado, então ela não está confirmada.</string>
+</resources>

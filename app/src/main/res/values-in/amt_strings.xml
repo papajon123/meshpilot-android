@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">Menghubungkan ke Intel AMT melalui server…</string>
+    <string name="amt_status_authenticating">Server sedang masuk ke Intel AMT…</string>
+    <string name="amt_status_starting">Memulai desktop jarak jauh Intel AMT…</string>
+    <string name="amt_error_no_route">Server tidak dapat menjangkau Intel AMT di komputer ini, atau Intel AMT menolak sesi, misalnya karena penampil lain sedang terhubung. Pastikan Intel AMT terhubung melalui CIRA atau berada di jaringan lokal server, lalu coba lagi.</string>
+    <string name="amt_error_session">Server tidak menerima sesi Anda untuk Intel AMT. Masuk lagi, lalu coba lagi.</string>
+    <string name="amt_error_busy">Intel AMT menolak desktop jarak jauh: sedang sibuk (mungkin ada penampil lain yang terhubung) atau tidak mendukung pengalihan.</string>
+    <string name="amt_error_auth">Intel AMT menolak akun yang tersimpan di server. Perbarui kredensial Intel AMT di panel web MeshCentral.</string>
+    <string name="amt_error_kvm_refused">Intel AMT tidak memulai desktop jarak jauh. KVM mungkin dimatikan, menunggu persetujuan pengguna, atau mode tampilan tidak didukung.</string>
+    <string name="amt_error_protocol">Intel AMT mengirim data yang tidak dapat dibaca aplikasi. Coba lagi atau gunakan panel web.</string>
+    <string name="amt_error_lost">Koneksi desktop jarak jauh Intel AMT terputus.</string>
+    <string name="amt_reason_available">Desktop jarak jauh berbasis perangkat keras; berfungsi tanpa agen, termasuk di BIOS dan layar boot</string>
+    <string name="amt_reason_denied">Akun Anda tidak memiliki hak kendali jarak jauh Intel AMT untuk perangkat ini</string>
+    <string name="amt_reason_not_activated">Intel AMT ada tetapi belum diaktifkan</string>
+    <string name="amt_reason_no_kvm">Intel AMT di komputer ini tidak melaporkan dukungan desktop jarak jauh (KVM)</string>
+    <string name="amt_reason_no_credentials">Server tidak memiliki kredensial Intel AMT untuk komputer ini; tambahkan di panel web</string>
+    <string name="amt_reason_not_connected">Intel AMT saat ini tidak terhubung ke server (CIRA atau jaringan lokal)</string>
+    <string name="amt_options_hardware">Intel AMT menampilkan layar komputer itu sendiri dalam warna 16-bit. Kualitas gambar, penskalaan, dan papan klip tidak tersedia.</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · direkam oleh server</string>
+    <string name="amt_power_on">Nyalakan (Intel AMT)</string>
+    <string name="amt_power_off">Matikan (Intel AMT)</string>
+    <string name="amt_power_reset">Reset (Intel AMT)</string>
+    <string name="amt_power_reset_bios">Reset ke BIOS (Intel AMT)</string>
+    <string name="amt_confirm_power_on">Nyalakan %1$s melalui Intel AMT.</string>
+    <string name="amt_confirm_power_off">Matikan %1$s melalui Intel AMT. Ini adalah pematian paksa: pekerjaan yang belum disimpan akan hilang.</string>
+    <string name="amt_confirm_reset">Reset %1$s melalui Intel AMT. Ini adalah reset paksa: pekerjaan yang belum disimpan akan hilang.</string>
+    <string name="amt_confirm_reset_bios">Reset %1$s ke pengaturan BIOS melalui Intel AMT. Ini adalah reset paksa: pekerjaan yang belum disimpan akan hilang.</string>
+    <string name="amt_error_timeout">Intel AMT tidak memulai desktop jarak jauh tepat waktu. Coba lagi nanti.</string>
+    <string name="amt_error_auth_method">Intel AMT tidak menawarkan metode masuk yang digunakan MeshCentral (autentikasi digest). Periksa pengaturan Intel AMT di panel web.</string>
+    <string name="amt_error_interrupted">Koneksi tertutup saat server sedang masuk ke Intel AMT. Coba lagi.</string>
+    <string name="amt_error_screen_too_large">Layar komputer lebih besar dari yang dapat ditampilkan aplikasi melalui Intel AMT. Turunkan resolusi layar atau gunakan panel web.</string>
+    <string name="amt_power_unconfirmed">Permintaan dikirim ke pengelola Intel AMT di server. Server tidak melaporkan hasilnya, jadi belum dikonfirmasi.</string>
+</resources>

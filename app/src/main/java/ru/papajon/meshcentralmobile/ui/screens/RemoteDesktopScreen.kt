@@ -750,7 +750,8 @@ internal fun SessionDock(
         tonalElevation = 2.dp,
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val count = if (state.device?.isAndroidAgent == true) 2 else 6
+        val amt = state.transport == ru.papajon.meshcentralmobile.mesh.DesktopTransport.IntelAmt
+        val count = if (state.device?.isAndroidAgent == true) 2 else if (amt) 5 else 6
         val actionWidth = maxOf(48.dp, (maxWidth - 8.dp) / count)
         Row(
             modifier = Modifier
@@ -790,7 +791,8 @@ internal fun SessionDock(
                 onKeys,
                 modifier = Modifier.width(actionWidth),
             )
-            DockAction(
+            // Intel AMT KVM has no clipboard channel; the agent clipboard would act on another session.
+            if (!amt) DockAction(
                 Icons.Outlined.ContentPaste,
                 stringResource(R.string.session_dock_clipboard),
                 state.connectionState == ConnectionState.Connected,

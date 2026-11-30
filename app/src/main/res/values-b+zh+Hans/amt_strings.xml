@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">正在通过服务器连接 Intel AMT…</string>
+    <string name="amt_status_authenticating">服务器正在登录 Intel AMT…</string>
+    <string name="amt_status_starting">正在启动 Intel AMT 远程桌面…</string>
+    <string name="amt_error_no_route">服务器无法连接到此计算机上的 Intel AMT，或 Intel AMT 拒绝了会话（例如已有其他查看者连接）。请确认 Intel AMT 已通过 CIRA 连接或位于服务器的本地网络中，然后重试。</string>
+    <string name="amt_error_session">服务器未接受您用于 Intel AMT 的会话。请重新登录后重试。</string>
+    <string name="amt_error_busy">Intel AMT 拒绝了远程桌面：它正忙（可能已有其他查看者连接）或不支持重定向。</string>
+    <string name="amt_error_auth">Intel AMT 拒绝了服务器上保存的账户。请在 MeshCentral 网页面板中更新 Intel AMT 凭据。</string>
+    <string name="amt_error_kvm_refused">Intel AMT 未启动远程桌面。KVM 可能已关闭、正在等待用户同意，或显示模式不受支持。</string>
+    <string name="amt_error_protocol">Intel AMT 发送了应用无法读取的数据。请重试或使用网页面板。</string>
+    <string name="amt_error_lost">与 Intel AMT 远程桌面的连接已断开。</string>
+    <string name="amt_reason_available">硬件远程桌面；无需代理即可使用，包括 BIOS 和启动画面</string>
+    <string name="amt_reason_denied">您的账户没有通过 Intel AMT 远程控制此设备的权限</string>
+    <string name="amt_reason_not_activated">存在 Intel AMT，但尚未激活</string>
+    <string name="amt_reason_no_kvm">此计算机上的 Intel AMT 未报告远程桌面（KVM）支持</string>
+    <string name="amt_reason_no_credentials">服务器上没有此计算机的 Intel AMT 凭据；请在网页面板中添加</string>
+    <string name="amt_reason_not_connected">Intel AMT 目前未连接到服务器（CIRA 或本地网络）</string>
+    <string name="amt_options_hardware">Intel AMT 以 16 位色显示计算机自身的屏幕。图像质量、缩放和剪贴板不可用。</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · 服务器正在录制</string>
+    <string name="amt_power_on">开机（Intel AMT）</string>
+    <string name="amt_power_off">关机（Intel AMT）</string>
+    <string name="amt_power_reset">重置（Intel AMT）</string>
+    <string name="amt_power_reset_bios">重置并进入 BIOS（Intel AMT）</string>
+    <string name="amt_confirm_power_on">通过 Intel AMT 为 %1$s 开机。</string>
+    <string name="amt_confirm_power_off">通过 Intel AMT 关闭 %1$s。这是强制关机：未保存的工作将丢失。</string>
+    <string name="amt_confirm_reset">通过 Intel AMT 重置 %1$s。这是强制重置：未保存的工作将丢失。</string>
+    <string name="amt_confirm_reset_bios">通过 Intel AMT 重置 %1$s 并进入 BIOS 设置。这是强制重置：未保存的工作将丢失。</string>
+    <string name="amt_error_timeout">Intel AMT 未能及时启动远程桌面。请稍后重试。</string>
+    <string name="amt_error_auth_method">Intel AMT 不提供 MeshCentral 使用的登录方式（摘要认证）。请在网页面板中检查 Intel AMT 设置。</string>
+    <string name="amt_error_interrupted">服务器登录 Intel AMT 时连接已关闭。请重试。</string>
+    <string name="amt_error_screen_too_large">计算机屏幕超出了应用通过 Intel AMT 可显示的大小。请降低屏幕分辨率或使用网页面板。</string>
+    <string name="amt_power_unconfirmed">请求已发送到服务器的 Intel AMT 管理器。服务器不报告结果，因此未确认执行。</string>
+</resources>

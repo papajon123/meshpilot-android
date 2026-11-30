@@ -318,6 +318,7 @@ class ConnectionWorkspace private constructor(private val application: Applicati
         val device = state.devices.firstOrNull { it.nodeId == selectedDeviceId } ?: return false
         if (tab == DeviceTab.PortForwarding && !client.canForward(device.nodeId)) return false
         if (tab == DeviceTab.Desktop) return connectDesktop(device)
+        if (tab == DeviceTab.IntelAmt) return connectAmtDesktop(device)
         if (tab == DeviceTab.Chat) {
             val id = "${device.nodeId}|Chat"
             if (registry.get(id) == null && !ru.papajon.meshcentralmobile.mesh.chat.ChatProtocol.allowed(device, state.devicesCurrent && state.socketConnected)) return false
@@ -403,6 +404,55 @@ class ConnectionWorkspace private constructor(private val application: Applicati
             client.connectDesktop(device)
             OpenSession(id, device.nodeId, device.name, DeviceTab.Desktop, onClose = client::disconnectDesktop)
         } == null) { message = UiText.resource(R.string.workspace_capacity); return false }
+        // The same computer's desktop slot may hold an Intel AMT session; the agent desktop replaces it.
+        if (client.desktopState.value.transport == ru.papajon.meshcentralmobile.mesh.DesktopTransport.IntelAmt) {
+            refusalWatchers.remove(id)?.cancel()
+            client.connectDesktop(device)
+        }
+        return showDesktop(device)
+    }
+
+    /** Intel AMT KVM uses the desktop slot and screen; it replaces an agent desktop of the same computer. */
+    fun connectAmtDesktop(device: MeshDevice): Boolean {
+        val current = client.clientState.value
+        if (!current.devicesCurrent || ru.papajon.meshcentralmobile.mesh.amt.IntelAmtPolicy.kvm(device)?.canConnect != true) return false
+        val old = sessions.firstOrNull { it.tab == DeviceTab.Desktop }
+        if (old != null && old.nodeId != device.nodeId) {
+            message = UiText.resource(R.string.workspace_desktop_limit)
+            return false
+        }
+        val id = "${device.nodeId}|Desktop"
+        val existing = registry.get(id)
+        if (existing == null && registry.admit(id) {
+            OpenSession(id, device.nodeId, device.name, DeviceTab.Desktop, onClose = client::disconnectDesktop)
+        } == null) { message = UiText.resource(R.string.workspace_capacity); return false }
+        val generation = client.connectAmtDesktop(device)
+        if (generation == null) {
+            if (existing == null) registry.close(id)
+            sessions = registry.values()
+            return false
+        }
+        watchAmtFailure(id, device.nodeId, generation)
+        return showDesktop(device)
+    }
+
+    /**
+     * Intel AMT refused, timed out or could not be reached: a terminal end that only a new attempt can
+     * change. Release the desktop slot, as a refused terminal or file session does, and keep the reason.
+     */
+    private fun watchAmtFailure(id: String, nodeId: String, since: Long) {
+        refusalWatchers.remove(id)?.cancel()
+        refusalWatchers[id] = scope.launch {
+            val failure = ru.papajon.meshcentralmobile.mesh.amt.awaitAmtTerminalFailure(client.amtFailures, nodeId, since)
+            refusalWatchers.remove(id)
+            if (registry.get(id) != null) {
+                closeSession(id)
+                message = failure.reason
+            }
+        }
+    }
+
+    private fun showDesktop(device: MeshDevice): Boolean {
         sessions = registry.values()
         client.setRemotePaused(false)
         selectedDeviceId = device.nodeId

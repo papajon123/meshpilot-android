@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">در حال اتصال به Intel AMT از طریق سرور…</string>
+    <string name="amt_status_authenticating">سرور در حال ورود به Intel AMT است…</string>
+    <string name="amt_status_starting">در حال راه‌اندازی دسکتاپ راه دور Intel AMT…</string>
+    <string name="amt_error_no_route">سرور نتوانست به Intel AMT روی این رایانه دسترسی پیدا کند، یا Intel AMT نشست را رد کرد؛ برای مثال چون بیننده دیگری متصل است. بررسی کنید Intel AMT از طریق CIRA یا در شبکه محلی سرور متصل باشد و دوباره تلاش کنید.</string>
+    <string name="amt_error_session">سرور نشست شما را برای Intel AMT نپذیرفت. دوباره وارد شوید و دوباره تلاش کنید.</string>
+    <string name="amt_error_busy">Intel AMT دسکتاپ راه دور را رد کرد: مشغول است (شاید بیننده دیگری متصل باشد) یا از هدایت پشتیبانی نمی‌کند.</string>
+    <string name="amt_error_auth">Intel AMT حساب ذخیره‌شده روی سرور را رد کرد. اطلاعات ورود Intel AMT را در پنل وب MeshCentral به‌روز کنید.</string>
+    <string name="amt_error_kvm_refused">Intel AMT دسکتاپ راه دور را آغاز نکرد. ممکن است KVM خاموش باشد، منتظر رضایت کاربر باشد یا حالت نمایش پشتیبانی نشود.</string>
+    <string name="amt_error_protocol">Intel AMT داده‌ای فرستاد که برنامه نتوانست بخواند. دوباره تلاش کنید یا از پنل وب استفاده کنید.</string>
+    <string name="amt_error_lost">اتصال دسکتاپ راه دور Intel AMT قطع شد.</string>
+    <string name="amt_reason_available">دسکتاپ راه دور سخت‌افزاری؛ بدون عامل کار می‌کند، حتی در BIOS و صفحه‌های راه‌اندازی</string>
+    <string name="amt_reason_denied">حساب شما مجوز کنترل از راه دور این دستگاه از طریق Intel AMT را ندارد</string>
+    <string name="amt_reason_not_activated">Intel AMT وجود دارد اما فعال نشده است</string>
+    <string name="amt_reason_no_kvm">Intel AMT این رایانه پشتیبانی از دسکتاپ راه دور (KVM) را گزارش نمی‌کند</string>
+    <string name="amt_reason_no_credentials">سرور اطلاعات ورود Intel AMT برای این رایانه ندارد؛ آن را در پنل وب اضافه کنید</string>
+    <string name="amt_reason_not_connected">Intel AMT اکنون به سرور متصل نیست (CIRA یا شبکه محلی)</string>
+    <string name="amt_options_hardware">Intel AMT صفحه خود رایانه را با رنگ ۱۶ بیتی نشان می‌دهد. کیفیت تصویر، مقیاس‌بندی و کلیپ‌بورد در دسترس نیست.</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · سرور ضبط می‌کند</string>
+    <string name="amt_power_on">روشن کردن (Intel AMT)</string>
+    <string name="amt_power_off">خاموش کردن (Intel AMT)</string>
+    <string name="amt_power_reset">بازنشانی (Intel AMT)</string>
+    <string name="amt_power_reset_bios">بازنشانی به BIOS (Intel AMT)</string>
+    <string name="amt_confirm_power_on">روشن کردن %1$s از طریق Intel AMT.</string>
+    <string name="amt_confirm_power_off">خاموش کردن %1$s از طریق Intel AMT. این خاموشی اجباری است: کارهای ذخیره‌نشده از بین می‌روند.</string>
+    <string name="amt_confirm_reset">بازنشانی %1$s از طریق Intel AMT. این بازنشانی اجباری است: کارهای ذخیره‌نشده از بین می‌روند.</string>
+    <string name="amt_confirm_reset_bios">بازنشانی %1$s به تنظیمات BIOS از طریق Intel AMT. این بازنشانی اجباری است: کارهای ذخیره‌نشده از بین می‌روند.</string>
+    <string name="amt_error_timeout">Intel AMT دسکتاپ راه دور را به‌موقع آغاز نکرد. بعداً دوباره تلاش کنید.</string>
+    <string name="amt_error_auth_method">Intel AMT روش ورودی را که MeshCentral به کار می‌برد (احراز هویت digest) ارائه نمی‌دهد. تنظیمات Intel AMT را در پنل وب بررسی کنید.</string>
+    <string name="amt_error_interrupted">اتصال هنگام ورود سرور به Intel AMT بسته شد. دوباره تلاش کنید.</string>
+    <string name="amt_error_screen_too_large">صفحه رایانه بزرگ‌تر از چیزی است که برنامه می‌تواند از طریق Intel AMT نشان دهد. وضوح صفحه را کاهش دهید یا از پنل وب استفاده کنید.</string>
+    <string name="amt_power_unconfirmed">درخواست به مدیر Intel AMT سرور فرستاده شد. سرور نتیجه را گزارش نمی‌کند، بنابراین اجرای آن تأیید نشده است.</string>
+</resources>

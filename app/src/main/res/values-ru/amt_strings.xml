@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">Подключение к Intel AMT через сервер…</string>
+    <string name="amt_status_authenticating">Сервер выполняет вход в Intel AMT…</string>
+    <string name="amt_status_starting">Запуск удалённого рабочего стола Intel AMT…</string>
+    <string name="amt_error_no_route">Сервер не смог связаться с Intel AMT на этом компьютере, или Intel AMT отказал в сеансе — например, потому что подключён другой зритель. Проверьте, что Intel AMT подключён через CIRA или находится в локальной сети сервера, и повторите попытку.</string>
+    <string name="amt_error_session">Сервер не принял ваш сеанс для Intel AMT. Войдите заново и повторите попытку.</string>
+    <string name="amt_error_busy">Intel AMT отказал в удалённом рабочем столе: он занят (возможно, подключён другой зритель) или не поддерживает перенаправление.</string>
+    <string name="amt_error_auth">Intel AMT отклонил учётную запись, сохранённую на сервере. Обновите учётные данные Intel AMT в веб-панели MeshCentral.</string>
+    <string name="amt_error_kvm_refused">Intel AMT не запустил удалённый рабочий стол. Возможно, KVM выключен, ждёт согласия пользователя или режим экрана не поддерживается.</string>
+    <string name="amt_error_protocol">Intel AMT прислал данные, которые приложение не смогло прочитать. Повторите попытку или откройте веб-панель.</string>
+    <string name="amt_error_lost">Соединение с удалённым рабочим столом Intel AMT потеряно.</string>
+    <string name="amt_reason_available">Аппаратный удалённый рабочий стол; работает без агента, в том числе в BIOS и при загрузке</string>
+    <string name="amt_reason_denied">У вашей учётной записи нет прав на управление этим устройством через Intel AMT</string>
+    <string name="amt_reason_not_activated">Intel AMT есть, но не активирован</string>
+    <string name="amt_reason_no_kvm">Intel AMT на этом компьютере не сообщает о поддержке удалённого рабочего стола (KVM)</string>
+    <string name="amt_reason_no_credentials">На сервере нет учётных данных Intel AMT для этого компьютера; добавьте их в веб-панели</string>
+    <string name="amt_reason_not_connected">Intel AMT сейчас не подключён к серверу (ни через CIRA, ни по локальной сети)</string>
+    <string name="amt_options_hardware">Intel AMT показывает собственный экран компьютера в 16-битном цвете. Качество изображения, масштаб и буфер обмена недоступны.</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · сервер записывает сеанс</string>
+    <string name="amt_power_on">Включить (Intel AMT)</string>
+    <string name="amt_power_off">Выключить (Intel AMT)</string>
+    <string name="amt_power_reset">Перезагрузить (Intel AMT)</string>
+    <string name="amt_power_reset_bios">Перезагрузить в BIOS (Intel AMT)</string>
+    <string name="amt_confirm_power_on">Включить «%1$s» через Intel AMT.</string>
+    <string name="amt_confirm_power_off">Выключить «%1$s» через Intel AMT. Это аппаратное выключение: несохранённые данные будут потеряны.</string>
+    <string name="amt_confirm_reset">Перезагрузить «%1$s» через Intel AMT. Это аппаратный сброс: несохранённые данные будут потеряны.</string>
+    <string name="amt_confirm_reset_bios">Перезагрузить «%1$s» в настройки BIOS через Intel AMT. Это аппаратный сброс: несохранённые данные будут потеряны.</string>
+    <string name="amt_error_timeout">Intel AMT не запустил удалённый рабочий стол вовремя. Повторите попытку позже.</string>
+    <string name="amt_error_auth_method">Intel AMT не поддерживает способ входа, который использует MeshCentral (дайджест-аутентификацию). Проверьте настройки Intel AMT в веб-панели.</string>
+    <string name="amt_error_interrupted">Соединение закрылось, пока сервер выполнял вход в Intel AMT. Повторите попытку.</string>
+    <string name="amt_error_screen_too_large">Экран компьютера больше, чем приложение может показать через Intel AMT. Уменьшите разрешение экрана или откройте веб-панель.</string>
+    <string name="amt_power_unconfirmed">Запрос отправлен менеджеру Intel AMT на сервере. Сервер не сообщает результат, поэтому выполнение не подтверждено.</string>
+</resources>

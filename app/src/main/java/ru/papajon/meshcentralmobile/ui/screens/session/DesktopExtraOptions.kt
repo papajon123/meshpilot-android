@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import ru.papajon.meshcentralmobile.R
+import ru.papajon.meshcentralmobile.mesh.DesktopTransport
 import ru.papajon.meshcentralmobile.mesh.RemoteDesktopState
 import ru.papajon.meshcentralmobile.mesh.TwoFingerAction
 
@@ -20,6 +21,8 @@ internal fun DesktopExtraOptions(state: RemoteDesktopState, onScaling: (Int) -> 
     hardwareKeyboardCaptured: Boolean, onHardwareKeyboardCaptured: (Boolean) -> Unit,
     useRemoteKeyboardMap: Boolean, onUseRemoteKeyboardMap: (Boolean) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Intel AMT streams the hardware frame buffer; the agent's scaling and rate settings do not apply.
+        if (state.transport == DesktopTransport.Agent) {
         Text(stringResource(R.string.desktop_scale, state.quality.scaling * 100 / 1024), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(256, 512, 768, 1024).forEach { value ->
@@ -30,6 +33,7 @@ internal fun DesktopExtraOptions(state: RemoteDesktopState, onScaling: (Int) -> 
         Text(sessionStreamRate(state.framesPerSecond, state.bytesPerSecond),
             style = MaterialTheme.typography.bodySmall)
         HorizontalDivider()
+        }
         Text(stringResource(R.string.desktop_two_fingers), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TwoFingerAction.entries.forEach { action ->

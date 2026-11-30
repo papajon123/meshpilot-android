@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">서버를 통해 Intel AMT에 연결하는 중…</string>
+    <string name="amt_status_authenticating">서버가 Intel AMT에 로그인하는 중…</string>
+    <string name="amt_status_starting">Intel AMT 원격 데스크톱을 시작하는 중…</string>
+    <string name="amt_error_no_route">서버가 이 컴퓨터의 Intel AMT에 연결할 수 없거나, Intel AMT가 세션을 거부했습니다(예: 다른 뷰어가 연결된 경우). Intel AMT가 CIRA로 연결되어 있거나 서버의 로컬 네트워크에 있는지 확인한 후 다시 시도하세요.</string>
+    <string name="amt_error_session">서버가 Intel AMT용 세션을 받아들이지 않았습니다. 다시 로그인한 후 다시 시도하세요.</string>
+    <string name="amt_error_busy">Intel AMT가 원격 데스크톱을 거부했습니다. 사용 중이거나(다른 뷰어가 연결되어 있을 수 있음) 리디렉션을 지원하지 않습니다.</string>
+    <string name="amt_error_auth">Intel AMT가 서버에 저장된 계정을 거부했습니다. MeshCentral 웹 패널에서 Intel AMT 자격 증명을 업데이트하세요.</string>
+    <string name="amt_error_kvm_refused">Intel AMT가 원격 데스크톱을 시작하지 않았습니다. KVM이 꺼져 있거나, 사용자 동의를 기다리고 있거나, 디스플레이 모드가 지원되지 않을 수 있습니다.</string>
+    <string name="amt_error_protocol">Intel AMT가 앱에서 읽을 수 없는 데이터를 보냈습니다. 다시 시도하거나 웹 패널을 사용하세요.</string>
+    <string name="amt_error_lost">Intel AMT 원격 데스크톱 연결이 끊어졌습니다.</string>
+    <string name="amt_reason_available">하드웨어 원격 데스크톱; 에이전트 없이도 BIOS와 부팅 화면에서 작동합니다</string>
+    <string name="amt_reason_denied">계정에 이 기기를 Intel AMT로 원격 제어할 권한이 없습니다</string>
+    <string name="amt_reason_not_activated">Intel AMT가 있지만 활성화되지 않았습니다</string>
+    <string name="amt_reason_no_kvm">이 컴퓨터의 Intel AMT는 원격 데스크톱(KVM) 지원을 보고하지 않습니다</string>
+    <string name="amt_reason_no_credentials">서버에 이 컴퓨터의 Intel AMT 자격 증명이 없습니다. 웹 패널에서 추가하세요</string>
+    <string name="amt_reason_not_connected">Intel AMT가 지금 서버에 연결되어 있지 않습니다(CIRA 또는 로컬 네트워크)</string>
+    <string name="amt_options_hardware">Intel AMT는 컴퓨터 자체 화면을 16비트 색상으로 표시합니다. 이미지 품질, 배율, 클립보드는 사용할 수 없습니다.</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · 서버에서 녹화 중</string>
+    <string name="amt_power_on">전원 켜기(Intel AMT)</string>
+    <string name="amt_power_off">전원 끄기(Intel AMT)</string>
+    <string name="amt_power_reset">재설정(Intel AMT)</string>
+    <string name="amt_power_reset_bios">BIOS로 재설정(Intel AMT)</string>
+    <string name="amt_confirm_power_on">Intel AMT로 %1$s의 전원을 켭니다.</string>
+    <string name="amt_confirm_power_off">Intel AMT로 %1$s의 전원을 끕니다. 강제 종료이므로 저장하지 않은 작업은 사라집니다.</string>
+    <string name="amt_confirm_reset">Intel AMT로 %1$s을(를) 재설정합니다. 강제 재설정이므로 저장하지 않은 작업은 사라집니다.</string>
+    <string name="amt_confirm_reset_bios">Intel AMT로 %1$s을(를) 재설정하고 BIOS 설정으로 들어갑니다. 강제 재설정이므로 저장하지 않은 작업은 사라집니다.</string>
+    <string name="amt_error_timeout">Intel AMT가 제시간에 원격 데스크톱을 시작하지 않았습니다. 나중에 다시 시도하세요.</string>
+    <string name="amt_error_auth_method">Intel AMT가 MeshCentral이 사용하는 로그인 방식(다이제스트 인증)을 지원하지 않습니다. 웹 패널에서 Intel AMT 설정을 확인하세요.</string>
+    <string name="amt_error_interrupted">서버가 Intel AMT에 로그인하는 동안 연결이 닫혔습니다. 다시 시도하세요.</string>
+    <string name="amt_error_screen_too_large">컴퓨터 화면이 앱에서 Intel AMT로 표시할 수 있는 크기보다 큽니다. 해상도를 낮추거나 웹 패널을 사용하세요.</string>
+    <string name="amt_power_unconfirmed">요청이 서버의 Intel AMT 관리자에게 전송되었습니다. 서버가 결과를 알리지 않으므로 실행이 확인되지 않았습니다.</string>
+</resources>

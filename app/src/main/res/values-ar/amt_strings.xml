@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">جارٍ الاتصال بـ Intel AMT عبر الخادم…</string>
+    <string name="amt_status_authenticating">يسجّل الخادم الدخول إلى Intel AMT…</string>
+    <string name="amt_status_starting">جارٍ بدء سطح المكتب البعيد عبر Intel AMT…</string>
+    <string name="amt_error_no_route">تعذّر على الخادم الوصول إلى Intel AMT على هذا الكمبيوتر، أو رفض Intel AMT الجلسة، مثلاً لأن عارضًا آخر متصل. تحقّق من أن Intel AMT متصل عبر CIRA أو موجود على الشبكة المحلية للخادم، ثم أعد المحاولة.</string>
+    <string name="amt_error_session">لم يقبل الخادم جلستك لـ Intel AMT. سجّل الدخول مرة أخرى ثم أعد المحاولة.</string>
+    <string name="amt_error_busy">رفض Intel AMT سطح المكتب البعيد: إنه مشغول (قد يكون عارض آخر متصلاً) أو لا يدعم إعادة التوجيه.</string>
+    <string name="amt_error_auth">رفض Intel AMT الحساب المحفوظ على الخادم. حدّث بيانات اعتماد Intel AMT في لوحة الويب الخاصة بـ MeshCentral.</string>
+    <string name="amt_error_kvm_refused">لم يبدأ Intel AMT سطح المكتب البعيد. قد تكون ميزة KVM متوقفة أو بانتظار موافقة المستخدم، أو أن وضع العرض غير مدعوم.</string>
+    <string name="amt_error_protocol">أرسل Intel AMT بيانات تعذّر على التطبيق قراءتها. أعد المحاولة أو استخدم لوحة الويب.</string>
+    <string name="amt_error_lost">انقطع الاتصال بسطح المكتب البعيد عبر Intel AMT.</string>
+    <string name="amt_reason_available">سطح مكتب بعيد عبر العتاد؛ يعمل دون الوكيل، بما في ذلك BIOS وشاشات الإقلاع</string>
+    <string name="amt_reason_denied">لا يملك حسابك صلاحيات التحكم عن بُعد عبر Intel AMT لهذا الجهاز</string>
+    <string name="amt_reason_not_activated">Intel AMT موجود لكنه غير مفعّل</string>
+    <string name="amt_reason_no_kvm">لا يُبلغ Intel AMT على هذا الكمبيوتر عن دعم سطح المكتب البعيد (KVM)</string>
+    <string name="amt_reason_no_credentials">لا توجد على الخادم بيانات اعتماد Intel AMT لهذا الكمبيوتر؛ أضفها في لوحة الويب</string>
+    <string name="amt_reason_not_connected">Intel AMT غير متصل بالخادم حاليًا (CIRA أو الشبكة المحلية)</string>
+    <string name="amt_options_hardware">يعرض Intel AMT شاشة الكمبيوتر نفسها بألوان 16 بت. جودة الصورة والتحجيم والحافظة غير متاحة.</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · يسجّله الخادم</string>
+    <string name="amt_power_on">تشغيل (Intel AMT)</string>
+    <string name="amt_power_off">إيقاف التشغيل (Intel AMT)</string>
+    <string name="amt_power_reset">إعادة الضبط (Intel AMT)</string>
+    <string name="amt_power_reset_bios">إعادة الضبط إلى BIOS (Intel AMT)</string>
+    <string name="amt_confirm_power_on">تشغيل %1$s عبر Intel AMT.</string>
+    <string name="amt_confirm_power_off">إيقاف تشغيل %1$s عبر Intel AMT. هذا إيقاف قسري: سيُفقد العمل غير المحفوظ.</string>
+    <string name="amt_confirm_reset">إعادة ضبط %1$s عبر Intel AMT. هذه إعادة ضبط قسرية: سيُفقد العمل غير المحفوظ.</string>
+    <string name="amt_confirm_reset_bios">إعادة ضبط %1$s إلى إعداد BIOS عبر Intel AMT. هذه إعادة ضبط قسرية: سيُفقد العمل غير المحفوظ.</string>
+    <string name="amt_error_timeout">لم يبدأ Intel AMT سطح المكتب البعيد في الوقت المحدد. أعد المحاولة لاحقًا.</string>
+    <string name="amt_error_auth_method">لا يوفّر Intel AMT طريقة تسجيل الدخول التي يستخدمها MeshCentral (مصادقة digest). تحقّق من إعدادات Intel AMT في لوحة الويب.</string>
+    <string name="amt_error_interrupted">أُغلق الاتصال أثناء تسجيل الخادم الدخول إلى Intel AMT. أعد المحاولة.</string>
+    <string name="amt_error_screen_too_large">شاشة الكمبيوتر أكبر مما يستطيع التطبيق عرضه عبر Intel AMT. خفّض دقة الشاشة أو استخدم لوحة الويب.</string>
+    <string name="amt_power_unconfirmed">أُرسل الطلب إلى مدير Intel AMT في الخادم. لا يُبلغ الخادم عن النتيجة، لذا لم يُؤكَّد التنفيذ.</string>
+</resources>

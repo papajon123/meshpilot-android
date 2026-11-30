@@ -1,3 +1,15 @@
+# Unreleased
+
+- Intel AMT remote desktop (GitHub issue 29): for a computer whose MeshCentral server reports Intel AMT, the device
+  now has an **Intel AMT** entry that opens the computer's screen with mouse and keyboard through the server, as the
+  web panel's hardware KVM does, including BIOS and boot screens when no agent runs. The server routes over CIRA or
+  the local network and signs in to Intel AMT with the account it stores; no extra ports, Android permissions or Intel
+  AMT passwords on the phone are needed. When Intel AMT cannot be used, the device says why: no rights, not activated,
+  no KVM, no credentials on the server or not connected.
+- Intel AMT power on, power off, reset and reset to BIOS in the power menu, when the server's Intel AMT manager runs.
+- Verified against the upstream MeshCentral 1.3.2 source and a fake Intel AMT relay; acceptance on a real Intel AMT
+  device is still pending. Serial-over-LAN and IDE redirection are not included.
+
 # 0.13.1 — 2026-11-30
 
 - File sizes, transfer progress and the batch download total on the Files screen and in the transfer queue use the

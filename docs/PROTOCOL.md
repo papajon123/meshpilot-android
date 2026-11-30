@@ -1213,10 +1213,154 @@ Native tests cover queue selection/retry/cancel, SAF ownership, recursive SFTP, 
 
 The real OpenSSH check confirms the upstream boundary above: `apprelays.js:2047` calls `obj.close()` on a failed `readdir`, while `:2051-2052` collapses all nondirectory types to `t:3`. An independent relay-only probe reproduced this before Android acceptance. A recoverable `download/cancel` now reports a file refusal without falsely saying the session ended; size mismatch and timeout retain their separate reasons. No automatic SSH credential replay or server modification is introduced.
 
+## Intel AMT remote desktop (MeshCentral 1.3.2)
+
+Audited from upstream source at `Ylianst/MeshCentral` 1.3.2 (commit `0befd04`):
+`public/scripts/amt-redir-ws-0.1.0.js`, `public/scripts/amt-desktop-0.0.2.js`,
+`views/default.handlebars` (`connectDesktop`, `deskUpdateButtons`, `editDeviceAmtSettings`,
+`deviceActionFunction`), `webserver.js` (`handleRelayWebSocket`, `PerformWSRelayAuth`,
+`CloneSafeNode`), `interceptor.js` (`CreateRedirInterceptor`), `meshuser.js` (`poweraction`) and
+`amtmanager.js` (`amtpoweraction`). GitHub issue #29.
+
+### Device metadata
+
+`nodes`/`changenode` carry `node.intelamt`: `state` (0 not activated, 1 in provisioning,
+2 activated), `flags` (2 = Client Control Mode, 4 = Admin Control Mode), `ver`, `sku`, `tls`,
+`user` and `pass`. `CloneSafeNode` replaces a stored password with `pass: 1`; the browser and this
+app never receive it. `node.conn` bit 2 is a CIRA connection, bit 4 a local-network route. A
+`changenode` that carries `intelamt` updates only the fields it sends, except `user`: the web panel
+deletes it when absent, and the Intel AMT manager removes stored credentials by deleting it.
+
+The web panel shows **HW Connect** for an activated device (`state == 2`); for an agent-managed
+device it also needs `ver`; a reported `sku` must include 8 (KVM) on every device, including an
+agentless one, whose desktop the web panel shows when the SKU is unknown. The button is enabled
+only with `conn & 6`. Rights: remote control (8); the desktop tab is hidden by "no desktop" (0x10000)
+and the Intel AMT tab by "no Intel AMT" (0x800) unless the account has full rights. Without a stored
+`intelamt.user` the web panel first asks for credentials (`changedevice` with `intelamt.user/pass`,
+which needs "manage computers"). MeshPilot shows the same rules as reasons: denied, not activated,
+no KVM, no credentials on the server, not connected. It does not edit Intel AMT credentials.
+
+### Path selection and authentication
+
+The browser opens one WebSocket on the MeshCentral origin:
+
+```
+wss://<server>/<domain>/webrelay.ashx?p=2&host=<nodeid>&port=16994&tls=0&serverauth=1&auth=<authcookie>
+```
+
+`port=16995&tls=1` is used only when `conn == 4` and `intelamt.tls == 1`. `auth` is the
+server-issued authcookie, as for the Agent relays. `handleRelayWebSocket` loads the node, refuses a
+node without `intelamt`, checks remote control and "no Intel AMT", and then chooses the route
+itself: a CIRA channel from the MPS server if one exists (non-TLS 16994 when the device bound it,
+otherwise TLS 16995 inside CIRA), else a direct TCP or TLS socket from the server to
+`node.host` when `conn & 4`, else it closes. Multi-server deployments forward to the peer that holds
+the route. A peer TLS failure is retried by the browser once with `&tls1only=1` when the socket
+closed before any data. No port is opened from the phone, and no Android permission is needed.
+
+For `p=2` the server always installs `CreateRedirInterceptor` with the stored `intelamt.user` and
+`pass`. The interceptor captures Intel AMT's digest realm, nonce and qop and replaces the browser's
+digest messages with its own, computed from the stored account. The browser therefore sends the
+placeholder account `*` with password `*`; MeshPilot does the same and never holds an Intel AMT
+password. After `AuthenticateSessionReply` success the interceptor passes bytes through unchanged.
+If the server has recording enabled for protocol 101 it first sends `0xF0`.
+
+The interceptor forwards a `StartRedirectionSessionReply` only when its status is success
+(`processAmtDataEx`); for BUSY, UNSUPPORTED or ERROR it forwards nothing and keeps the bytes, so the
+client sees no reply and then, when Intel AMT or the server closes, a closed relay. A refusal is
+therefore indistinguishable from a missing route, and a session can also stall with a healthy
+WebSocket. MeshPilot reports "unreachable or refused" and ends any handshake and RFB negotiation that
+has not finished within 45 seconds. A transport failure during sign-in is reported as an interruption;
+only an explicit second challenge or failure status means the stored account was rejected.
+
+### Redirection handshake (client view)
+
+| Direction | Bytes |
+|---|---|
+| → | `10 01 00 00 'KVMR'` StartRedirectionSession (KVM) |
+| ← | `11 status 00 00` + 8 bytes + `oemLen` + OEM data; status 0 = success, otherwise refused |
+| → | `13 00 00 00 00 00 00 00 00` authentication query |
+| ← | `14 status 00 00 type len:u32le data`; type 0 lists methods; only 4 (digest with qop) is accepted |
+| → | `13 00 00 00 04 len:u32le [1]'*' 00 00 [19]'/RedirectionService' 00 00 00 00` |
+| ← | `14 01 00 00 04 …` challenge: length-prefixed realm, nonce, qop |
+| → | `13 00 00 00 04 len` + length-prefixed user, realm, nonce, uri, cnonce (32 hex), nc `00000002`, response, qop |
+| ← | `14 00 00 00 04 …` success (another challenge = the stored account was rejected) |
+| → | `40 00 00 00 00 00 00 00` start KVM |
+| ← | `41` + 7 bytes; everything after it is RFB |
+
+`response = md5(md5(user:realm:pass):nonce:nc:cnonce:qop:md5("POST:/RedirectionService"))`. A
+keep-alive `2B` + 7 bytes is skipped. Any other command before `41` ends the session.
+
+### RFB as Intel AMT speaks it
+
+RFB 3.8: the server version is answered with `RFB 003.008\n`, security type 1 (None, because
+redirection already authenticated), security result 0, shared flag 1, then ServerInit (width,
+height, pixel format, name). The browser keeps Intel AMT's default 16-bit RGB565 little-endian
+format, sends `SetEncodings` 16 (ZRLE), 0 (RAW, which Intel AMT requires) and -223 (DesktopSize),
+and requests updates with `03 incremental 0 0 width height` after every drawn update. MeshPilot does
+the same, except that it asks for a full (non-incremental) first frame and does not list encoding 1092,
+upstream's in-band data channel to a Mesh Agent. Upstream's Intel AMT variant of ZRLE:
+
+- rectangles are at most 64x64 and each is one tile;
+- the zlib stream is raw deflate (`inflateInit(-15)`), continuous across tiles; a single stored block
+  whose length equals the data length minus 5 is decoded in place without touching the stream;
+- subencodings 0 raw, 1 solid, 2-16 packed palette (1, 2 or 4 bits, read as one continuous bit stream
+  without row padding), 128 plain RLE, 130-255 palette RLE; others are invalid.
+
+The decoder also accepts a standard zlib header on the first compressed tile. FramebufferUpdate,
+Bell and ServerCutText (ignored) are handled; any other message ends the session.
+
+The web panel only notes frame buffers above 9,216,000 bytes (16-bit 2560x1800) as ones Intel AMT
+may not handle (disconnect code 50002); it refuses nothing. MeshPilot bounds memory instead: it checks
+the total size before allocating anything and refuses screens above 3840x2160 pixels; a
+DesktopSize change drops the old buffer first and restarts the changed region at the new size, and the
+bitmap is always recreated at the decoded size before pixels are copied.
+
+Input policy: the server's Intel AMT relay checks only remote control and "no Intel AMT"; it does not
+enforce view-only. The web panel's `inputAllowed` is applied at every input event: no input when
+`features2 & 0x2000` (domain `desktop.viewonly`), otherwise full rights or remote control without
+256 (view only) and 4096 (limited input). Unknown rights or features allow no input. The admission
+refusal (no remote control, "no Intel AMT", "no desktop") is the same check, so it also denies input,
+and a confirmed revocation for a listed device ends the running session. Upstream's single `tls1only`
+retry is reserved for an established relay that closed without Intel AMT data; a WebSocket that never
+opened, such as a rejected server certificate, keeps its typed error for the app's trust handling.
+
+Input: `04 down 00 00 keysym:u32` and `05 mask x:u16 y:u16` (mask 1 left, 2 middle, 4 right, 8/16
+wheel). Intel AMT accepts Latin-1 and miscellany keysyms. The app's Windows virtual-key codes are
+mapped to the keysyms upstream sends (letters lower case unless Shift is held, number pad as digits,
+Windows keys `FFE7`/`FFE8`); typed text outside Latin-1 cannot be sent. Ctrl+Alt+Del is
+`FFE3 FFE9 FFFF` down and up in reverse order. There is no clipboard, quality or scaling channel.
+
+### Power actions
+
+`poweraction` with `actiontype` 302 (power on, needs wake 64), 308 (power off), 310 (reset) and
+312 (reset to BIOS) (the others need reset/off 0x40000) for an activated device with `conn & 6`;
+"no Intel AMT" refuses them unless the account has full rights. `meshuser.js` turns them into an
+`amtpoweraction` event that only the server's Intel AMT manager executes (`serverinfo.features2 & 1`),
+and it always answers `ok`. The app offers these actions only when that bit is reported and reports
+the request as sent and unconfirmed; agent connectivity says nothing about a hardware power state. Serial-over-LAN, IDE redirection, PXE boot, One Click Recovery and Intel AMT
+credential editing are not implemented.
+
+### Chosen approach and rejected alternatives
+
+- **Chosen:** the web panel's own path, a native client of `webrelay.ashx?p=2` with
+  `serverauth=1`. It reuses the existing desktop screen, viewport and input layer; the Intel AMT
+  session takes the single desktop slot instead of the Agent desktop.
+- Rejected: the raw Debug WebView of the web panel (no native input, gestures or lifecycle);
+  connecting from the phone to ports 16994/16995 (needs the phone on the device's network, exposes
+  Intel AMT credentials to the phone and bypasses MeshCentral rights and recording); entering Intel
+  AMT credentials in the app (the server already holds them, and the interceptor keeps them there);
+  `meshrelay.ashx` (Agent tunnels only).
+- Risks: no real Intel AMT hardware was available, so the handshake and decoder are verified only
+  against the upstream source and a fake relay. Client Control Mode can require a user-consent code
+  shown on the remote screen; the default web panel does not handle it and neither does the app (the
+  session fails with a KVM refusal). Intel AMT allows one KVM viewer at a time. Upstream's unpadded
+  palette rows are mirrored as is.
+
 ## Compatibility summary
 
-The client supports native Mesh Agent desktop, terminal and files, plus server-mediated SSH/SFTP.
-Intel AMT KVM, Web-RDP, Web-VNC and WebRTC remain unimplemented.
+The client supports native Mesh Agent desktop, terminal and files, server-mediated SSH/SFTP and the
+Intel AMT remote desktop through the server's redirection relay. Intel AMT Serial-over-LAN and IDE
+redirection, Web-RDP, Web-VNC and WebRTC remain unimplemented.
 
 A domain access key (`loginKey`) is supported as described in the 1.3.1 authentication section above.
 A server that blocks tool clients with `notools` or requires browser SSO can still refuse the native

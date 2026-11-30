@@ -717,6 +717,8 @@ fun MeshCentralApp(
                             onSelect = { tab ->
                                 if (tab == DeviceTab.Desktop) {
                                     if (sessionViewModel.connectDesktop(device)) currentDestination = AppDestination.Session
+                                } else if (tab == DeviceTab.IntelAmt) {
+                                    if (sessionViewModel.connectAmtDesktop(device)) currentDestination = AppDestination.Session
                                 } else sessionViewModel.selectDeviceTab(tab)
                             },
                             onBack = sessionViewModel::browseDevices,
@@ -821,7 +823,7 @@ fun MeshCentralApp(
                                         error = info.error?.asString(),
                                         pendingAction = info.notice?.takeIf { info.loading }?.asString(),
                                         notice = info.notice?.takeUnless { info.loading }?.asString(),
-                                        availablePowerActions = DeviceInspectorController.availablePowerActions(device, clientState.devicesCurrent),
+                                        availablePowerActions = DeviceInspectorController.availablePowerActions(device, clientState.devicesCurrent, clientState.serverCapabilities.features2),
                                         canManageServices = info.companionAvailable && device.rights?.let { it and ru.papajon.meshcentralmobile.mesh.MeshRights.REMOTE_COMMAND != 0 } == true,
                                         onRefresh = inspector::refresh,
                                         onLoadServices = inspector::loadServices,

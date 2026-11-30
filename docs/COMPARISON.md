@@ -14,6 +14,7 @@ A client manages other devices from a phone; an agent makes that phone a managed
 | Self-signed/private-CA server | Explicit SHA-256 public-key approval and per-profile pinning in all builds; rejection stops requests [3] | Not stated | Self-signed certificates: shows the SHA-256 fingerprint and asks for explicit confirmation | Agent pairing/trust model; not comparable to a client's sign-in |
 | Profiles, search and app lock | Up to 20 server profiles; favorites, recent devices, search; group/OS/tag filters and CSV export of the shown list; PIN/biometrics [4] | Multiple servers; biometric lock | Multiple servers with quick switching; groups, filters and search; fingerprint | Not a multi-server control client |
 | Computer desktop | Touch/trackpad, two-finger right click, clipboard text, monitors, fixed shortcuts and up to 12 saved combinations/profile [5] | Trackpad, gestures, key combinations, text | Touch/trackpad modes, gestures, special keys, saved combinations, rotation, full screen; view-only mode; can lock the computer's input and screen | Not a computer-control client |
+| Intel AMT (hardware KVM) | **Partial (unreleased, next version):** remote desktop through the server's Intel AMT relay over CIRA or the local network, including BIOS and boot screens without an agent; Intel AMT power on/off/reset/reset to BIOS. Verified against the upstream source and a fake relay only; no real Intel AMT hardware acceptance; no Serial-over-LAN or IDE redirection [22] | Not stated | Not stated | Not applicable |
 | Desktop extras | Picture-in-picture viewing; physical mouse, keyboard and DeX-like input, with a remote keyboard-layout option [13] | Not stated | Not stated | Not a control client |
 | Stylus / S Pen | Pen as an absolute mouse in every pointer mode: hover moves the cursor without clicking, side-button right/middle clicks, eraser as the right button, palm rejection; precise tap/hold/swipe on phones with remote input. **Partial:** no pressure or tilt (not carried by the MeshCentral protocol); emulator-tested, physical S Pen acceptance pending [12] | Not stated | Not stated | Not a control client |
 | Phone screen and battery | Screen viewing after Android capture consent; battery and cached system/network details. Emulator/file evidence; broad physical-phone acceptance pending [6] | Phone-specific support not stated | Phone-specific support not stated | Shares screen after consent; reports battery/system/network |
@@ -131,6 +132,9 @@ Historical reports keep their original versions; newer scoped evidence supersede
 21. [Agent ZIP download](../app/src/main/java/ru/papajon/meshcentralmobile/mesh/files/FilesController.kt),
     [ZIP validation](../app/src/main/java/ru/papajon/meshcentralmobile/mesh/files/ZipArchiveValidator.kt),
     [folder batches](../app/src/main/java/ru/papajon/meshcentralmobile/mesh/files/FilesBatch.kt).
+22. [Intel AMT client](../app/src/main/java/ru/papajon/meshcentralmobile/mesh/amt/),
+    [protocol audit](PROTOCOL.md#intel-amt-remote-desktop-meshcentral-132),
+    [validation scope](VALIDATION.md#intel-amt-remote-desktop--2026-11-30).
 
 ## Public sources
 
