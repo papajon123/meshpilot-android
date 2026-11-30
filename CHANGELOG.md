@@ -1,10 +1,5 @@
 # Unreleased
 
-- File sizes, transfer progress and the batch download total on the Files screen and in the transfer queue use the
-  system short size format (for example "4.5 GB" or "700 MB of 4.5 GB") instead of raw byte counts, in every app
-  language and for screen readers (GitHub issue 40).
-- A file session that the computer could not start is now closed with that reason, like a terminal session, instead
-  of showing "The file session has ended" and keeping one of the two session slots (GitHub issue 18).
 - Intel AMT remote desktop (GitHub issue 29): for a computer whose MeshCentral server reports Intel AMT, the device
   now has an **Intel AMT** entry that opens the computer's screen with mouse and keyboard through the server, as the
   web panel's hardware KVM does, including BIOS and boot screens when no agent runs. The server routes over CIRA or
@@ -14,6 +9,17 @@
 - Intel AMT power on, power off, reset and reset to BIOS in the power menu, when the server's Intel AMT manager runs.
 - Verified against the upstream MeshCentral 1.3.2 source and a fake Intel AMT relay; acceptance on a real Intel AMT
   device is still pending. Serial-over-LAN and IDE redirection are not included.
+
+# 0.13.1 — 2026-11-30
+
+- File sizes, transfer progress and the batch download total on the Files screen and in the transfer queue use the
+  system short size format (for example "4.5 GB" or "700 MB of 4.5 GB") instead of raw byte counts, in every app
+  language and for screen readers (GitHub issue 40).
+- A file session that the computer could not start is now closed with that reason, like a terminal session, instead
+  of showing "The file session has ended" and keeping one of the two session slots (GitHub issue 18).
+- Every tagged release also builds and verifies a signed APK of the new `rustore` flavor for submission to RuStore. It
+  has the same application ID and signing certificate, no GitHub update check and no support link. MeshPilot is not
+  yet available in RuStore (GitHub issue 30).
 
 # 0.13.0 — 2026-11-17
 
