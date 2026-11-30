@@ -70,8 +70,7 @@
     <string name="files_cancel">రద్దు చేయి</string>
     <string name="files_cancel_operation">ఆపరేషన్ రద్దు చేయి</string>
     <string name="files_folder">ఫోల్డర్</string>
-    <string name="files_size">%1$d బైట్లు</string>
-    <string name="files_progress">బదిలీ అయింది: %1$d బైట్లు</string>
+    <string name="files_progress">బదిలీ అయింది: %1$s</string>
     <string name="files_empty">ఈ ఫోల్డర్ ఖాళీగా ఉంది.</string>
     <string name="files_connecting">ఫైల్స్కు కనెక్ట్ అవుతోంది…</string>
     <string name="files_reopen">కొత్త సెషన్ ప్రారంభించడానికి పరికరానికి తిరిగి వెళ్లి ఫైల్స్ తెరవండి.</string>

@@ -8,7 +8,7 @@
     <string name="tools_select_item">Auswählen</string>
     <string name="tools_download_folder">Ordner herunterladen</string>
     <string name="tools_folder_notice">Mesh-Agent-Ordner werden als ZIP-Archive heruntergeladen. SFTP-Ordner werden Datei für Datei kopiert. Wählen Sie einen Zielordner.</string>
-    <string name="tools_batch_progress">Abgeschlossen: %1$d von %2$d · %3$d Byte</string>
+    <string name="tools_batch_progress">Abgeschlossen: %1$d von %2$d · %3$s</string>
     <string name="tools_retry">Wiederholen</string>
     <string name="tools_queued">In Warteschlange</string>
     <string name="tools_active">Wird heruntergeladen</string>

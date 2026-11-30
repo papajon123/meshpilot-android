@@ -1,5 +1,8 @@
 # Unreleased
 
+- File sizes, transfer progress and the batch download total on the Files screen and in the transfer queue use the
+  system short size format (for example "4.5 GB" or "700 MB of 4.5 GB") instead of raw byte counts, in every app
+  language and for screen readers (GitHub issue 40).
 - Intel AMT remote desktop (GitHub issue 29): for a computer whose MeshCentral server reports Intel AMT, the device
   now has an **Intel AMT** entry that opens the computer's screen with mouse and keyboard through the server, as the
   web panel's hardware KVM does, including BIOS and boot screens when no agent runs. The server routes over CIRA or

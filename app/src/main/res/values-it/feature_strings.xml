@@ -70,8 +70,7 @@
     <string name="files_cancel">Annulla</string>
     <string name="files_cancel_operation">Annulla operazione</string>
     <string name="files_folder">Cartella</string>
-    <string name="files_size">%1$d byte</string>
-    <string name="files_progress">Trasferito: %1$d byte</string>
+    <string name="files_progress">Trasferito: %1$s</string>
     <string name="files_empty">Questa cartella è vuota.</string>
     <string name="files_connecting">Connessione ai file…</string>
     <string name="files_reopen">Torna al dispositivo e apri File per avviare una nuova sessione.</string>

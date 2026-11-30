@@ -70,8 +70,7 @@
     <string name="files_cancel">Batal</string>
     <string name="files_cancel_operation">Batalkan operasi</string>
     <string name="files_folder">Folder</string>
-    <string name="files_size">%1$d byte</string>
-    <string name="files_progress">Ditransfer: %1$d byte</string>
+    <string name="files_progress">Ditransfer: %1$s</string>
     <string name="files_empty">Folder ini kosong.</string>
     <string name="files_connecting">Menghubungkan ke file…</string>
     <string name="files_reopen">Kembali ke perangkat dan buka File untuk memulai sesi baru.</string>

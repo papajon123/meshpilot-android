@@ -70,8 +70,7 @@
     <string name="files_cancel">منسوخ کریں</string>
     <string name="files_cancel_operation">کارروائی منسوخ کریں</string>
     <string name="files_folder">فولڈر</string>
-    <string name="files_size">%1$d بائٹس</string>
-    <string name="files_progress">منتقل: %1$d بائٹس</string>
+    <string name="files_progress">منتقل: %1$s</string>
     <string name="files_empty">یہ فولڈر خالی ہے۔</string>
     <string name="files_connecting">فائلوں سے رابطہ ہو رہا ہے…</string>
     <string name="files_reopen">ڈیوائس پر واپس جائیں اور نیا سیشن شروع کرنے کے لیے «فائلیں» کھولیں۔</string>

@@ -1,5 +1,6 @@
 package ru.papajon.meshcentralmobile.ui.screens.transfers
 
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -160,11 +162,12 @@ fun TransferQueueSheet(queue: TransferQueue, onClose: () -> Unit, onRetry: (Long
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TransferQueueRow(
+internal fun TransferQueueRow(
     row: QueuedTransfer,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    val context = LocalContext.current
     val status = when (row.status) {
         TransferStatus.Queued -> stringResource(R.string.transfer_status_queued)
         TransferStatus.Active -> stringResource(R.string.transfer_status_active)
@@ -208,13 +211,14 @@ private fun TransferQueueRow(
                 }
                 if (row.size != null) {
                     Text(
-                        text = stringResource(R.string.transfer_progress_size, row.bytes, row.size),
+                        text = stringResource(R.string.transfer_progress_size,
+                            Formatter.formatShortFileSize(context, row.bytes), Formatter.formatShortFileSize(context, row.size)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else if (row.status == TransferStatus.Active) {
                     Text(
-                        text = stringResource(R.string.transfer_progress, row.bytes),
+                        text = stringResource(R.string.transfer_progress, Formatter.formatShortFileSize(context, row.bytes)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

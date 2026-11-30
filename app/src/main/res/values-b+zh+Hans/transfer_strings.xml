@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">失败</string>
     <string name="transfer_status_cancelled">已取消</string>
 
-    <string name="transfer_progress">已传输 %1$d 字节</string>
-    <string name="transfer_progress_size">已传输 %1$d / %2$d 字节</string>
+    <string name="transfer_progress">已传输 %1$s</string>
+    <string name="transfer_progress_size">已传输 %1$s / %2$s</string>
     <string name="transfer_cancel">取消</string>
     <string name="transfer_cancel_all">全部取消</string>
     <string name="transfer_retry">重试</string>
