@@ -111,6 +111,107 @@ class Contents(unittest.TestCase):
             store.check_contents(self.apk, "rustore", (SUPPORT,))
 
 
+def flag(name, value="0x0", indent=6):
+    return " " * indent + f"A: android:{name}(0x{store.MANIFEST_FLAGS[name]:08x})=(type 0x12){value}"
+
+
+def dump(*lines):
+    return "\n".join(lines) + "\n"
+
+
+NS = "N: android=http://schemas.android.com/apk/res/android"
+MANIFEST = "  E: manifest (line=2)"
+APPLICATION = "    E: application (line=32)"
+APP_ATTRS = ('      A: android:label(0x01010001)=@0x7f0e0042', flag("allowBackup"))
+
+
+class ManifestStructure(unittest.TestCase):
+    """Only the own attributes of the single <application> under the single <manifest> count."""
+
+    def flags(self, *lines):
+        return store.manifest_flags(dump(*lines))
+
+    def test_real_layout_with_nested_components(self):
+        flags = self.flags(
+            NS, MANIFEST, '    A: android:versionCode(0x0101021b)=(type 0x10)0x31',
+            '    A: package="io.example.app" (Raw: "io.example.app")',
+            "    E: uses-sdk (line=7)", '      A: android:minSdkVersion(0x0101020c)=(type 0x10)0x1a',
+            APPLICATION, *APP_ATTRS,
+            "      E: activity (line=44)", '        A: android:name(0x01010003)="x:testOnly=1" (Raw: "x:testOnly=1")',
+            "        E: intent-filter (line=50)", "          E: action (line=51)",
+            '            A: android:name(0x01010003)="android.intent.action.MAIN" (Raw: "android.intent.action.MAIN")',
+            '      C: "text"')
+        self.assertEqual({"debuggable": False, "testOnly": False, "allowBackup": False}, flags)
+
+    def test_nested_attribute_does_not_satisfy_the_application(self):
+        for component in ("activity", "provider", "meta-data", "service"):
+            with self.subTest(component=component), self.assertRaisesRegex(SystemExit, "explicitly"):
+                self.flags(NS, MANIFEST, APPLICATION, '      A: android:label(0x01010001)=@0x7f0e0042',
+                           f"      E: {component} (line=40)", flag("allowBackup", indent=8))
+
+    def test_manifest_attribute_does_not_satisfy_the_application(self):
+        with self.assertRaisesRegex(SystemExit, "explicitly"):
+            self.flags(NS, MANIFEST, flag("allowBackup", indent=4), APPLICATION,
+                       '      A: android:label(0x01010001)=@0x7f0e0042')
+
+    def test_same_values_on_application_and_components_are_not_duplicates(self):
+        flags = self.flags(
+            NS, MANIFEST, flag("debuggable", indent=4), APPLICATION, *APP_ATTRS, flag("testOnly"),
+            "      E: activity (line=44)", flag("allowBackup", indent=8), flag("testOnly", indent=8),
+            "      E: provider (line=60)", flag("debuggable", indent=8),
+            "        E: meta-data (line=61)", flag("allowBackup", indent=10))
+        self.assertEqual({"debuggable": False, "testOnly": False, "allowBackup": False}, flags)
+
+    def test_component_flags_never_reach_the_report(self):
+        # A nested true is not the application's setting: the report reflects <application> only.
+        flags = self.flags(NS, MANIFEST, APPLICATION, *APP_ATTRS,
+                           "      E: activity (line=44)", flag("debuggable", "0xffffffff", indent=8))
+        self.assertIs(False, flags["debuggable"])
+
+    def test_application_count_must_be_exactly_one(self):
+        cases = {
+            "none": (NS, MANIFEST, '    A: package="io.example.app" (Raw: "io.example.app")'),
+            "two": (NS, MANIFEST, APPLICATION, *APP_ATTRS, APPLICATION, *APP_ATTRS),
+            "only nested": (NS, MANIFEST, "    E: activity (line=3)", "      E: application (line=4)",
+                            flag("allowBackup", indent=8)),
+        }
+        for label, lines in cases.items():
+            with self.subTest(case=label), self.assertRaisesRegex(SystemExit, "exactly one <application>"):
+                self.flags(*lines)
+
+    def test_application_inside_a_namespace_scope_is_found(self):
+        flags = self.flags(NS, MANIFEST, "    N: tools=http://schemas.android.com/tools",
+                           "      E: application (line=32)", flag("allowBackup", indent=8))
+        self.assertIs(False, flags["allowBackup"])
+
+    def test_root_must_be_one_manifest(self):
+        for lines in ((NS, "  E: package (line=2)", "    E: application (line=3)", flag("allowBackup")),
+                      (NS, MANIFEST, APPLICATION, *APP_ATTRS, MANIFEST, APPLICATION, *APP_ATTRS),
+                      ("",)):
+            with self.subTest(lines=lines), self.assertRaisesRegex(SystemExit, "exactly one root <manifest>"):
+                self.flags(*lines)
+
+    def test_unexpected_output_fails_closed(self):
+        cases = {
+            "unknown line": (NS, MANIFEST, APPLICATION, *APP_ATTRS, "      X: something"),
+            "unprefixed text": (NS, MANIFEST, APPLICATION, *APP_ATTRS, "garbage"),
+            "attribute outside an element": (NS, "  A: android:allowBackup(0x01010280)=(type 0x12)0x0", MANIFEST),
+            "unreadable element": (NS, "  E: manifest", APPLICATION, *APP_ATTRS),
+            "unreadable attribute": (NS, MANIFEST, APPLICATION, *APP_ATTRS, "      A: =(type 0x12)0x0"),
+        }
+        for label, lines in cases.items():
+            with self.subTest(case=label), self.assertRaises(SystemExit):
+                self.flags(*lines)
+
+    def test_flag_named_by_resource_id_or_other_prefix_fails_closed(self):
+        for line in ("      A: http://schemas.android.com/apk/res/android:testOnly(0x01010272)=(type 0x12)0x0",
+                     "      A: a:testOnly(0x01010272)=(type 0x12)0x0",
+                     "      A: android:testOnly=(type 0x12)0x0",
+                     "      A: android:renamed(0x01010272)=(type 0x12)0x0"):
+            with self.subTest(line=line), self.assertRaisesRegex(SystemExit, "testOnly is not a readable"):
+                self.flags(NS, MANIFEST, APPLICATION, *APP_ATTRS, line)
+
+
 class StoreContract(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

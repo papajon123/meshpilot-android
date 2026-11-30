@@ -67,34 +67,101 @@ def parse_build_config(lines):
 
 # Framework resource IDs of the verified `<application>` attributes (android.R.attr).
 MANIFEST_FLAGS = {"debuggable": 0x0101000F, "testOnly": 0x01010272, "allowBackup": 0x01010280}
+# One line of `aapt dump xmltree`: namespace (N), element (E), attribute (A) or text (C).
+XMLTREE_LINE = re.compile(r"( *)([NEAC]): (.*)")
+ELEMENT = re.compile(r"([\w.:-]+) \(line=\d+\)")
+ATTRIBUTE = re.compile(r"(?:([^\s(=\"]+):)?([\w.-]+)(?:\((0x[0-9a-fA-F]{8})\))?=(.*)")
+BOOLEAN = re.compile(r"\(type 0x12\)0x(0|ffffffff)", re.I)
 
 
-def manifest_flag(xmltree, name):
-    """True/False for an attribute set to a boolean literal, None when the attribute is absent.
+class Node:
+    def __init__(self, kind, text, indent):
+        self.kind, self.text, self.indent, self.children = kind, text, indent, []
 
-    Any other declaration (a reference to a boolean resource, an unexpected type, a missing
-    resource ID or a duplicate) fails closed: the report must only confirm values actually read.
+    def elements(self):
+        """Child elements; namespace declarations only wrap their scope, so look through them."""
+        for child in self.children:
+            if child.kind == "E":
+                yield child
+            elif child.kind == "N":
+                yield from child.elements()
+
+    def name(self):
+        match = ELEMENT.fullmatch(self.text)
+        if not match:
+            raise SystemExit(f"Store APK manifest has an unreadable element line: {self.text}")
+        return match[1]
+
+
+def xml_tree(xmltree):
+    """The `aapt dump xmltree` output as a tree, nested by indentation; unknown lines fail closed."""
+    root = Node("root", "", -1)
+    stack = [root]
+    for line in xmltree.splitlines():
+        if not line.strip():
+            continue
+        match = XMLTREE_LINE.fullmatch(line)
+        if not match:
+            raise SystemExit(f"Store APK manifest dump has an unexpected line: {line.strip()}")
+        node = Node(match[2], match[3], len(match[1]))
+        while stack[-1].indent >= node.indent:
+            stack.pop()
+        parent = stack[-1]
+        if node.kind == "A" and parent.kind != "E":
+            raise SystemExit(f"Store APK manifest dump has an attribute outside an element: {line.strip()}")
+        parent.children.append(node)
+        if node.kind in ("N", "E"):
+            stack.append(node)
+    return root
+
+
+def application_element(xmltree):
+    """The single `<application>` that is a direct child of the single root `<manifest>`."""
+    roots = list(xml_tree(xmltree).elements())
+    if len(roots) != 1 or roots[0].name() != "manifest":
+        raise SystemExit("Store APK manifest dump must have exactly one root <manifest> element")
+    applications = [child for child in roots[0].elements() if child.name() == "application"]
+    if len(applications) != 1:
+        raise SystemExit(f"Store APK manifest must have exactly one <application>, found {len(applications)}")
+    return applications[0]
+
+
+def manifest_flag(application, name):
+    """True/False for an `<application>` attribute set to a boolean literal, None when absent.
+
+    Only the element's own attributes count, never those of `<manifest>` or nested components. Any
+    other declaration (a reference to a boolean resource, an unexpected type, a missing namespace
+    or resource ID, an unreadable line or a duplicate) fails closed: the report must only confirm
+    values actually read from `<application>`.
     """
-    resource = f"(0x{MANIFEST_FLAGS[name]:08x})"
-    declared = [line.strip() for line in xmltree.splitlines()
-                if re.match(r"\s*A: ", line)
-                and (re.search(rf"[:\s]{name}[(=]", line) or resource in line.lower())]
+    resource = MANIFEST_FLAGS[name]
+    declared = []
+    for attribute in application.children:
+        if attribute.kind != "A":
+            continue
+        match = ATTRIBUTE.fullmatch(attribute.text)
+        if not match:
+            raise SystemExit(f"Store APK <application> has an unreadable attribute line: {attribute.text}")
+        if match[2] == name or (match[3] and int(match[3], 16) == resource):
+            declared.append(match)
     if not declared:
         return None
     if len(declared) > 1:
-        raise SystemExit(f"Store APK manifest declares android:{name} more than once")
-    match = re.fullmatch(rf"A: android:{name}\(0x{MANIFEST_FLAGS[name]:08x}\)=\(type 0x12\)0x(0|ffffffff)",
-                         declared[0], re.I)
-    if not match:
-        raise SystemExit(f"Store APK manifest android:{name} is not a readable boolean literal: {declared[0]}")
-    return match[1] != "0"
+        raise SystemExit(f"Store APK <application> declares android:{name} more than once")
+    prefix, local, resource_id, value = declared[0].groups()
+    literal = BOOLEAN.fullmatch(value)
+    if prefix != "android" or local != name or resource_id is None or int(resource_id, 16) != resource or not literal:
+        raise SystemExit(f"Store APK manifest android:{name} is not a readable boolean literal: "
+                         f"{declared[0][0]}")
+    return literal[1] != "0"
 
 
 def manifest_flags(xmltree):
     """Verified `<application>` flags from `aapt dump xmltree`: debuggable and testOnly must not be
     true (Android defaults them to false) and allowBackup must be explicitly false (Android defaults
     it to true)."""
-    flags = {name: manifest_flag(xmltree, name) for name in MANIFEST_FLAGS}
+    application = application_element(xmltree)
+    flags = {name: manifest_flag(application, name) for name in MANIFEST_FLAGS}
     for name in ("debuggable", "testOnly"):
         if flags[name]:
             raise SystemExit(f"Store APK manifest sets android:{name}")
