@@ -70,8 +70,7 @@
     <string name="files_cancel">取消</string>
     <string name="files_cancel_operation">取消操作</string>
     <string name="files_folder">文件夹</string>
-    <string name="files_size">%1$d 字节</string>
-    <string name="files_progress">已传输：%1$d 字节</string>
+    <string name="files_progress">已传输：%1$s</string>
     <string name="files_empty">此文件夹为空。</string>
     <string name="files_connecting">正在连接文件…</string>
     <string name="files_reopen">请返回设备页面并打开“文件”以开始新会话。</string>

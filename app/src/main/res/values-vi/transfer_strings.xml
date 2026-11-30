@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">Thất bại</string>
     <string name="transfer_status_cancelled">Đã hủy</string>
 
-    <string name="transfer_progress">%1$d byte</string>
-    <string name="transfer_progress_size">%1$d trong %2$d byte</string>
+    <string name="transfer_progress">%1$s</string>
+    <string name="transfer_progress_size">%1$s trong %2$s</string>
     <string name="transfer_cancel">Hủy</string>
     <string name="transfer_cancel_all">Hủy tất cả</string>
     <string name="transfer_retry">Thử lại</string>

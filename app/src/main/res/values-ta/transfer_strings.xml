@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">தோல்வி</string>
     <string name="transfer_status_cancelled">ரத்து</string>
 
-    <string name="transfer_progress">%1$d பைட்டுகள்</string>
-    <string name="transfer_progress_size">%2$d இல் %1$d பைட்டுகள்</string>
+    <string name="transfer_progress">%1$s</string>
+    <string name="transfer_progress_size">%2$s இல் %1$s</string>
     <string name="transfer_cancel">ரத்து</string>
     <string name="transfer_cancel_all">அனைத்தையும் ரத்து</string>
     <string name="transfer_retry">மீண்டும் முயற்சி</string>

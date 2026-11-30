@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">Başarısız</string>
     <string name="transfer_status_cancelled">İptal edildi</string>
 
-    <string name="transfer_progress">%1$d bayt</string>
-    <string name="transfer_progress_size">%1$d / %2$d bayt</string>
+    <string name="transfer_progress">%1$s</string>
+    <string name="transfer_progress_size">%1$s / %2$s</string>
     <string name="transfer_cancel">İptal</string>
     <string name="transfer_cancel_all">Tümünü iptal et</string>
     <string name="transfer_retry">Yeniden dene</string>

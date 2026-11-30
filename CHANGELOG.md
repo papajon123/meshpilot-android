@@ -1,3 +1,9 @@
+# Unreleased
+
+- File sizes, transfer progress and the batch download total on the Files screen and in the transfer queue use the
+  system short size format (for example "4.5 GB" or "700 MB of 4.5 GB") instead of raw byte counts, in every app
+  language and for screen readers (GitHub issue 40).
+
 # 0.13.0 — 2026-11-17
 
 - Keep the remote desktop within the measured area between controls and the keyboard; all four edges remain reachable.

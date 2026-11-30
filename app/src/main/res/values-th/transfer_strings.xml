@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">ล้มเหลว</string>
     <string name="transfer_status_cancelled">ยกเลิกแล้ว</string>
 
-    <string name="transfer_progress">%1$d ไบต์</string>
-    <string name="transfer_progress_size">%1$d จาก %2$d ไบต์</string>
+    <string name="transfer_progress">%1$s</string>
+    <string name="transfer_progress_size">%1$s จาก %2$s</string>
     <string name="transfer_cancel">ยกเลิก</string>
     <string name="transfer_cancel_all">ยกเลิกทั้งหมด</string>
     <string name="transfer_retry">ลองอีกครั้ง</string>

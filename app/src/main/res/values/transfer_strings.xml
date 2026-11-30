@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">Failed</string>
     <string name="transfer_status_cancelled">Cancelled</string>
 
-    <string name="transfer_progress">%1$d bytes</string>
-    <string name="transfer_progress_size">%1$d of %2$d bytes</string>
+    <string name="transfer_progress">%1$s</string>
+    <string name="transfer_progress_size">%1$s of %2$s</string>
     <string name="transfer_cancel">Cancel</string>
     <string name="transfer_cancel_all">Cancel all</string>
     <string name="transfer_retry">Retry</string>

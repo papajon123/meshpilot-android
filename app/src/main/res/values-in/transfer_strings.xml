@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">Gagal</string>
     <string name="transfer_status_cancelled">Dibatalkan</string>
 
-    <string name="transfer_progress">%1$d bita</string>
-    <string name="transfer_progress_size">%1$d dari %2$d bita</string>
+    <string name="transfer_progress">%1$s</string>
+    <string name="transfer_progress_size">%1$s dari %2$s</string>
     <string name="transfer_cancel">Batal</string>
     <string name="transfer_cancel_all">Batalkan semua</string>
     <string name="transfer_retry">Coba lagi</string>

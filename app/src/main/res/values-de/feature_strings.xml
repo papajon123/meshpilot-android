@@ -70,8 +70,7 @@
     <string name="files_cancel">Abbrechen</string>
     <string name="files_cancel_operation">Vorgang abbrechen</string>
     <string name="files_folder">Ordner</string>
-    <string name="files_size">%1$d Byte</string>
-    <string name="files_progress">Übertragen: %1$d Byte</string>
+    <string name="files_progress">Übertragen: %1$s</string>
     <string name="files_empty">Dieser Ordner ist leer.</string>
     <string name="files_connecting">Verbindung zu Dateien wird hergestellt…</string>
     <string name="files_reopen">Kehren Sie zum Gerät zurück und öffnen Sie Dateien, um eine neue Sitzung zu starten.</string>
