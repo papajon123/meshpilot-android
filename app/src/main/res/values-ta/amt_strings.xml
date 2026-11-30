@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">சேவையகம் வழியாக Intel AMT உடன் இணைக்கிறது…</string>
+    <string name="amt_status_authenticating">சேவையகம் Intel AMT இல் உள்நுழைகிறது…</string>
+    <string name="amt_status_starting">Intel AMT தொலை டெஸ்க்டாப் தொடங்குகிறது…</string>
+    <string name="amt_error_no_route">இந்தக் கணினியில் உள்ள Intel AMT ஐ சேவையகத்தால் அடைய முடியவில்லை. Intel AMT, CIRA வழியாகவோ சேவையகத்தின் உள்ளூர் நெட்வொர்க்கிலோ இணைந்துள்ளதா எனச் சரிபார்த்து மீண்டும் முயலவும்.</string>
+    <string name="amt_error_session">Intel AMT க்கான உங்கள் அமர்வை சேவையகம் ஏற்கவில்லை. மீண்டும் உள்நுழைந்து மீண்டும் முயலவும்.</string>
+    <string name="amt_error_busy">Intel AMT தொலை டெஸ்க்டாப்பை நிராகரித்தது: அது பணியில் உள்ளது (வேறொரு பார்வையாளர் இணைந்திருக்கலாம்) அல்லது திசைதிருப்புதலை ஆதரிக்கவில்லை.</string>
+    <string name="amt_error_auth">சேவையகத்தில் சேமிக்கப்பட்ட கணக்கை Intel AMT நிராகரித்தது. MeshCentral வலைப் பலகத்தில் Intel AMT நற்சான்றுகளைப் புதுப்பிக்கவும்.</string>
+    <string name="amt_error_kvm_refused">Intel AMT தொலை டெஸ்க்டாப்பைத் தொடங்கவில்லை. KVM அணைக்கப்பட்டிருக்கலாம், பயனர் ஒப்புதலுக்காகக் காத்திருக்கலாம் அல்லது காட்சி முறை ஆதரிக்கப்படாமல் இருக்கலாம்.</string>
+    <string name="amt_error_protocol">பயன்பாட்டால் படிக்க முடியாத தரவை Intel AMT அனுப்பியது. மீண்டும் முயலவும் அல்லது வலைப் பலகத்தைப் பயன்படுத்தவும்.</string>
+    <string name="amt_error_lost">Intel AMT தொலை டெஸ்க்டாப் இணைப்பு துண்டிக்கப்பட்டது.</string>
+    <string name="amt_reason_available">வன்பொருள் தொலை டெஸ்க்டாப்; முகவர் இல்லாமல், BIOS மற்றும் துவக்கத் திரைகளிலும் வேலை செய்யும்</string>
+    <string name="amt_reason_denied">இந்தச் சாதனத்தை Intel AMT மூலம் தொலைவிலிருந்து கட்டுப்படுத்த உங்கள் கணக்குக்கு உரிமை இல்லை</string>
+    <string name="amt_reason_not_activated">Intel AMT உள்ளது, ஆனால் செயல்படுத்தப்படவில்லை</string>
+    <string name="amt_reason_no_kvm">இந்தக் கணினியின் Intel AMT தொலை டெஸ்க்டாப் (KVM) ஆதரவைத் தெரிவிக்கவில்லை</string>
+    <string name="amt_reason_no_credentials">இந்தக் கணினிக்கான Intel AMT நற்சான்றுகள் சேவையகத்தில் இல்லை; வலைப் பலகத்தில் சேர்க்கவும்</string>
+    <string name="amt_reason_not_connected">Intel AMT இப்போது சேவையகத்துடன் இணைக்கப்படவில்லை (CIRA அல்லது உள்ளூர் நெட்வொர்க்)</string>
+    <string name="amt_options_hardware">Intel AMT கணினியின் சொந்தத் திரையை 16-பிட் வண்ணத்தில் காட்டுகிறது. படத் தரம், அளவிடல், கிளிப்போர்டு கிடைக்காது.</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · சேவையகம் பதிவு செய்கிறது</string>
+    <string name="amt_power_on">இயக்கு (Intel AMT)</string>
+    <string name="amt_power_off">அணை (Intel AMT)</string>
+    <string name="amt_power_reset">மீட்டமை (Intel AMT)</string>
+    <string name="amt_power_reset_bios">BIOS க்கு மீட்டமை (Intel AMT)</string>
+    <string name="amt_confirm_power_on">Intel AMT மூலம் %1$s ஐ இயக்கவும்.</string>
+    <string name="amt_confirm_power_off">Intel AMT மூலம் %1$s ஐ அணைக்கவும். இது கட்டாய அணைப்பு: சேமிக்காத வேலை இழக்கப்படும்.</string>
+    <string name="amt_confirm_reset">Intel AMT மூலம் %1$s ஐ மீட்டமைக்கவும். இது கட்டாய மீட்டமைப்பு: சேமிக்காத வேலை இழக்கப்படும்.</string>
+    <string name="amt_confirm_reset_bios">Intel AMT மூலம் %1$s ஐ BIOS அமைப்புக்கு மீட்டமைக்கவும். இது கட்டாய மீட்டமைப்பு: சேமிக்காத வேலை இழக்கப்படும்.</string>
+</resources>

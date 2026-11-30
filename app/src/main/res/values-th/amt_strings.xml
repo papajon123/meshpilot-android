@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">กำลังเชื่อมต่อกับ Intel AMT ผ่านเซิร์ฟเวอร์…</string>
+    <string name="amt_status_authenticating">เซิร์ฟเวอร์กำลังลงชื่อเข้าใช้ Intel AMT…</string>
+    <string name="amt_status_starting">กำลังเริ่มเดสก์ท็อประยะไกลของ Intel AMT…</string>
+    <string name="amt_error_no_route">เซิร์ฟเวอร์ไม่สามารถเข้าถึง Intel AMT บนคอมพิวเตอร์นี้ได้ ตรวจสอบว่า Intel AMT เชื่อมต่อผ่าน CIRA หรืออยู่ในเครือข่ายภายในของเซิร์ฟเวอร์ แล้วลองอีกครั้ง</string>
+    <string name="amt_error_session">เซิร์ฟเวอร์ไม่ยอมรับเซสชันของคุณสำหรับ Intel AMT ลงชื่อเข้าใช้อีกครั้ง แล้วลองใหม่</string>
+    <string name="amt_error_busy">Intel AMT ปฏิเสธเดสก์ท็อประยะไกล: กำลังไม่ว่าง (อาจมีผู้ดูรายอื่นเชื่อมต่ออยู่) หรือไม่รองรับการเปลี่ยนเส้นทาง</string>
+    <string name="amt_error_auth">Intel AMT ปฏิเสธบัญชีที่บันทึกไว้บนเซิร์ฟเวอร์ อัปเดตข้อมูลรับรอง Intel AMT ในเว็บพาเนล MeshCentral</string>
+    <string name="amt_error_kvm_refused">Intel AMT ไม่ได้เริ่มเดสก์ท็อประยะไกล KVM อาจปิดอยู่ กำลังรอความยินยอมจากผู้ใช้ หรือไม่รองรับโหมดการแสดงผล</string>
+    <string name="amt_error_protocol">Intel AMT ส่งข้อมูลที่แอปอ่านไม่ได้ ลองอีกครั้งหรือใช้เว็บพาเนล</string>
+    <string name="amt_error_lost">การเชื่อมต่อเดสก์ท็อประยะไกลของ Intel AMT ขาดหาย</string>
+    <string name="amt_reason_available">เดสก์ท็อประยะไกลระดับฮาร์ดแวร์ ทำงานได้โดยไม่ต้องใช้เอเจนต์ รวมถึงใน BIOS และหน้าจอบูต</string>
+    <string name="amt_reason_denied">บัญชีของคุณไม่มีสิทธิ์ควบคุมอุปกรณ์นี้จากระยะไกลผ่าน Intel AMT</string>
+    <string name="amt_reason_not_activated">มี Intel AMT แต่ยังไม่ได้เปิดใช้งาน</string>
+    <string name="amt_reason_no_kvm">Intel AMT บนคอมพิวเตอร์นี้ไม่ได้รายงานว่ารองรับเดสก์ท็อประยะไกล (KVM)</string>
+    <string name="amt_reason_no_credentials">เซิร์ฟเวอร์ไม่มีข้อมูลรับรอง Intel AMT สำหรับคอมพิวเตอร์นี้ เพิ่มได้ในเว็บพาเนล</string>
+    <string name="amt_reason_not_connected">ขณะนี้ Intel AMT ไม่ได้เชื่อมต่อกับเซิร์ฟเวอร์ (CIRA หรือเครือข่ายภายใน)</string>
+    <string name="amt_options_hardware">Intel AMT แสดงหน้าจอของคอมพิวเตอร์เองด้วยสี 16 บิต ไม่สามารถใช้คุณภาพภาพ การปรับขนาด และคลิปบอร์ดได้</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · เซิร์ฟเวอร์กำลังบันทึก</string>
+    <string name="amt_power_on">เปิดเครื่อง (Intel AMT)</string>
+    <string name="amt_power_off">ปิดเครื่อง (Intel AMT)</string>
+    <string name="amt_power_reset">รีเซ็ต (Intel AMT)</string>
+    <string name="amt_power_reset_bios">รีเซ็ตเข้า BIOS (Intel AMT)</string>
+    <string name="amt_confirm_power_on">เปิดเครื่อง %1$s ผ่าน Intel AMT</string>
+    <string name="amt_confirm_power_off">ปิดเครื่อง %1$s ผ่าน Intel AMT นี่คือการปิดเครื่องแบบบังคับ งานที่ยังไม่บันทึกจะสูญหาย</string>
+    <string name="amt_confirm_reset">รีเซ็ต %1$s ผ่าน Intel AMT นี่คือการรีเซ็ตแบบบังคับ งานที่ยังไม่บันทึกจะสูญหาย</string>
+    <string name="amt_confirm_reset_bios">รีเซ็ต %1$s เข้าสู่การตั้งค่า BIOS ผ่าน Intel AMT นี่คือการรีเซ็ตแบบบังคับ งานที่ยังไม่บันทึกจะสูญหาย</string>
+</resources>

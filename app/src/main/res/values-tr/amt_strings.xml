@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">Sunucu üzerinden Intel AMT\'ye bağlanılıyor…</string>
+    <string name="amt_status_authenticating">Sunucu Intel AMT\'de oturum açıyor…</string>
+    <string name="amt_status_starting">Intel AMT uzak masaüstü başlatılıyor…</string>
+    <string name="amt_error_no_route">Sunucu bu bilgisayardaki Intel AMT\'ye ulaşamadı. Intel AMT\'nin CIRA üzerinden veya sunucunun yerel ağında bağlı olduğunu kontrol edip yeniden deneyin.</string>
+    <string name="amt_error_session">Sunucu Intel AMT için oturumunuzu kabul etmedi. Yeniden oturum açıp tekrar deneyin.</string>
+    <string name="amt_error_busy">Intel AMT uzak masaüstünü reddetti: meşgul (başka bir izleyici bağlı olabilir) veya yeniden yönlendirmeyi desteklemiyor.</string>
+    <string name="amt_error_auth">Intel AMT sunucuda kayıtlı hesabı reddetti. Intel AMT kimlik bilgilerini MeshCentral web panelinde güncelleyin.</string>
+    <string name="amt_error_kvm_refused">Intel AMT uzak masaüstünü başlatmadı. KVM kapalı olabilir, kullanıcı onayı bekliyor olabilir veya ekran modu desteklenmiyor olabilir.</string>
+    <string name="amt_error_protocol">Intel AMT uygulamanın okuyamadığı veriler gönderdi. Yeniden deneyin veya web panelini kullanın.</string>
+    <string name="amt_error_lost">Intel AMT uzak masaüstü bağlantısı kesildi.</string>
+    <string name="amt_reason_available">Donanım tabanlı uzak masaüstü; aracı olmadan, BIOS ve açılış ekranlarında da çalışır</string>
+    <string name="amt_reason_denied">Hesabınızın bu cihazda Intel AMT ile uzaktan denetim izni yok</string>
+    <string name="amt_reason_not_activated">Intel AMT mevcut ancak etkinleştirilmemiş</string>
+    <string name="amt_reason_no_kvm">Bu bilgisayardaki Intel AMT uzak masaüstü (KVM) desteği bildirmiyor</string>
+    <string name="amt_reason_no_credentials">Sunucuda bu bilgisayar için Intel AMT kimlik bilgisi yok; web panelinde ekleyin</string>
+    <string name="amt_reason_not_connected">Intel AMT şu anda sunucuya bağlı değil (CIRA veya yerel ağ)</string>
+    <string name="amt_options_hardware">Intel AMT bilgisayarın kendi ekranını 16 bit renkte gösterir. Görüntü kalitesi, ölçekleme ve pano kullanılamaz.</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · sunucu tarafından kaydediliyor</string>
+    <string name="amt_power_on">Aç (Intel AMT)</string>
+    <string name="amt_power_off">Kapat (Intel AMT)</string>
+    <string name="amt_power_reset">Sıfırla (Intel AMT)</string>
+    <string name="amt_power_reset_bios">BIOS\'a yeniden başlat (Intel AMT)</string>
+    <string name="amt_confirm_power_on">%1$s Intel AMT üzerinden açılsın.</string>
+    <string name="amt_confirm_power_off">%1$s Intel AMT üzerinden kapatılsın. Bu zorla kapatmadır: kaydedilmemiş çalışmalar kaybolur.</string>
+    <string name="amt_confirm_reset">%1$s Intel AMT üzerinden sıfırlansın. Bu zorla sıfırlamadır: kaydedilmemiş çalışmalar kaybolur.</string>
+    <string name="amt_confirm_reset_bios">%1$s Intel AMT üzerinden BIOS kurulumuna yeniden başlatılsın. Bu zorla sıfırlamadır: kaydedilmemiş çalışmalar kaybolur.</string>
+</resources>

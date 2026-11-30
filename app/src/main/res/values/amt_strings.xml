@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">Connecting to Intel AMT through the server…</string>
+    <string name="amt_status_authenticating">The server is signing in to Intel AMT…</string>
+    <string name="amt_status_starting">Starting the Intel AMT remote desktop…</string>
+    <string name="amt_error_no_route">The server could not reach Intel AMT on this computer. Check that Intel AMT is connected over CIRA or on the server\'s local network, then try again.</string>
+    <string name="amt_error_session">The server did not accept your session for Intel AMT. Sign in again, then try again.</string>
+    <string name="amt_error_busy">Intel AMT refused the remote desktop: it is busy (another viewer may be connected) or does not support redirection.</string>
+    <string name="amt_error_auth">Intel AMT rejected the account stored on the server. Update the Intel AMT credentials in the MeshCentral web panel.</string>
+    <string name="amt_error_kvm_refused">Intel AMT did not start the remote desktop. KVM may be turned off, waiting for user consent, or the display mode is not supported.</string>
+    <string name="amt_error_protocol">Intel AMT sent data the app could not read. Try again or use the web panel.</string>
+    <string name="amt_error_lost">The Intel AMT remote desktop connection was lost.</string>
+    <string name="amt_reason_available">Hardware remote desktop; works without the agent, including BIOS and boot screens</string>
+    <string name="amt_reason_denied">Your account has no Intel AMT remote control rights for this device</string>
+    <string name="amt_reason_not_activated">Intel AMT is present but not activated</string>
+    <string name="amt_reason_no_kvm">Intel AMT on this computer does not report remote desktop (KVM) support</string>
+    <string name="amt_reason_no_credentials">The server has no Intel AMT credentials for this computer; add them in the web panel</string>
+    <string name="amt_reason_not_connected">Intel AMT is not connected to the server right now (CIRA or local network)</string>
+    <string name="amt_options_hardware">Intel AMT shows the computer\'s own screen in 16-bit colour. Image quality, scaling and the clipboard are not available.</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · recorded by the server</string>
+    <string name="amt_power_on">Power on (Intel AMT)</string>
+    <string name="amt_power_off">Power off (Intel AMT)</string>
+    <string name="amt_power_reset">Reset (Intel AMT)</string>
+    <string name="amt_power_reset_bios">Reset to BIOS (Intel AMT)</string>
+    <string name="amt_confirm_power_on">Power on %1$s through Intel AMT.</string>
+    <string name="amt_confirm_power_off">Power off %1$s through Intel AMT. This is a hard power-off: unsaved work is lost.</string>
+    <string name="amt_confirm_reset">Reset %1$s through Intel AMT. This is a hard reset: unsaved work is lost.</string>
+    <string name="amt_confirm_reset_bios">Reset %1$s into BIOS setup through Intel AMT. This is a hard reset: unsaved work is lost.</string>
+</resources>

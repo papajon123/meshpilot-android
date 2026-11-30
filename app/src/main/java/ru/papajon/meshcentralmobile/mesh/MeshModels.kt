@@ -27,6 +27,7 @@ object MeshRights {
     const val REMOTE_VIEW = 256
     const val NO_TERMINAL = 512
     const val NO_FILES = 1024
+    const val NO_AMT = 0x800
     const val DESKTOP_LIMITED_INPUT = 4096
     const val CHAT_NOTIFY = 16384
     const val UNINSTALL = 32768
@@ -96,6 +97,8 @@ data class MeshDevice(
     val remoteInput: PhoneRemoteInput = PhoneRemoteInput.Unknown,
     val description: String = "",
     val tags: List<String> = emptyList(),
+    /** `node.intelamt`; null when the server reports no Intel AMT. Holds no credentials. */
+    val intelAmt: ru.papajon.meshcentralmobile.mesh.amt.IntelAmtInfo? = null,
 ) {
     fun sessionAvailability(protocol: RelayProtocol, serverCapabilities: MeshServerCapabilities = MeshServerCapabilities()): SessionAvailability =
         availabilityFor(this, protocol, serverCapabilities)
@@ -304,6 +307,8 @@ data class ClipboardTransfer(
     val detail: UiText? = null,
 )
 
+enum class DesktopTransport { Agent, IntelAmt }
+
 data class RemoteDesktopState(
     val connectionState: ConnectionState = ConnectionState.Offline,
     val device: MeshDevice? = null,
@@ -327,6 +332,10 @@ data class RemoteDesktopState(
     val quality: DesktopQuality = DesktopQuality(),
     val clipboard: ClipboardTransfer? = null,
     val attempt: Int = 0,
+    /** Which remote desktop owns this state: the Mesh Agent or Intel AMT (hardware KVM). */
+    val transport: DesktopTransport = DesktopTransport.Agent,
+    /** The server announced that it records this session (Intel AMT `0xF0`). */
+    val recorded: Boolean = false,
 ) {
     val hasFrame: Boolean
         get() = framebuffer != null && remoteWidth > 0 && remoteHeight > 0

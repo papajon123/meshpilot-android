@@ -346,9 +346,13 @@ class MeshCentralClient(
     }
     private var clipboardTimeoutJob: Job? = null
 
+    /** One desktop slot: the Mesh Agent relay and the Intel AMT session take turns writing it. */
+    private val sharedDesktopState = MutableStateFlow(RemoteDesktopState())
+
     private val relay = MeshDesktopRelay(
         okHttpClient = socketFactory,
         scope = scope,
+        _desktopState = sharedDesktopState,
         sendControlMessage = ::sendControlJson,
         onCertificateFailure = ::reportRelayCertificateFailure,
         phoneInputAllowed = { device ->
@@ -357,6 +361,16 @@ class MeshCentralClient(
                 state.devices.firstOrNull { it.nodeId == device.nodeId }?.phoneInputAllowed == true
         },
     )
+
+    private val amtDesktop = ru.papajon.meshcentralmobile.mesh.amt.AmtDesktopSession(
+        socketFactory = socketFactory,
+        state = sharedDesktopState,
+        authCookie = { authCookie },
+        onCertificateFailure = ::reportRelayCertificateFailure,
+    )
+
+    /** Intel AMT owns the desktop slot; input and session controls go to it instead of the agent relay. */
+    private val amtOwnsDesktop: Boolean get() = amtDesktop.active
 
     private val _clientState = MutableStateFlow(MeshClientState())
     private val nodesPager = NodesPager()
@@ -644,6 +658,7 @@ class MeshCentralClient(
         closeChats()
         disconnectControl(manual = true)
         relay.disconnect()
+        amtDesktop.disconnect()
         pendingDesktopResume = false
         cookieJar.clear()
         authCookie = null
@@ -708,6 +723,7 @@ class MeshCentralClient(
         }
         disconnectControl(manual = true)
         relay.disconnect()
+        amtDesktop.disconnect()
         cookieJar.clear()
         sessionUsername = null
         sessionPassword = null
@@ -763,6 +779,7 @@ class MeshCentralClient(
             if (previousUser != null && previousUser != username.trim()) forgetRememberedDevice()
             rememberCookieDays = 30
             relay.disconnect()
+            amtDesktop.disconnect()
             isSiteAdmin = false
             userRemoveRights = null
             userGroupIds = emptySet()
@@ -1032,12 +1049,14 @@ class MeshCentralClient(
         appForeground = false
         nodesRefreshJob?.cancel()
         relay.setPaused(true)
+        amtDesktop.setPaused(true)
     }
 
     fun onAppForeground() {
         appForeground = true
         startMembershipWorker()
         if (networkAvailable && waitingForNetwork) onNetworkAvailable()
+        if (amtOwnsDesktop) amtDesktop.setPaused(false)
         if (relay.hasActiveSession()) {
             pendingDesktopResume = !controlConnected
             if (controlConnected) relay.resumeAfterBackground(controlReady = true)
@@ -1059,6 +1078,7 @@ class MeshCentralClient(
             return
         }
         val target = _clientState.value.devices.firstOrNull { it.nodeId == device.nodeId } ?: device
+        amtDesktop.disconnect()
         relay.connect(url, if (target.isAndroidAgent) target.copy(remoteInput = PhoneRemoteInput.Unknown) else target,
             requestConsent = requestUserConsent())
         if (target.isAndroidAgent) refreshPhoneInput(target.nodeId)
@@ -1069,6 +1089,32 @@ class MeshCentralClient(
                 message = UiText.resource(R.string.runtime_opening_device, device.name),
             )
         }
+    }
+
+    /**
+     * Opens the Intel AMT remote desktop through the server (`webrelay.ashx?p=2`), as the web panel's
+     * hardware KVM does. Returns false without a session or when [IntelAmtPolicy] rules it out.
+     */
+    fun connectAmtDesktop(device: MeshDevice): Boolean {
+        val url = baseUrl ?: return false
+        if (!controlConnected || !_clientState.value.devicesCurrent || authCookie.isNullOrBlank()) {
+            _clientState.update {
+                it.copy(connectionState = ConnectionState.Failed, message = UiText.Resource(R.string.runtime_sign_in_before_desktop))
+            }
+            return false
+        }
+        val target = _clientState.value.devices.firstOrNull { it.nodeId == device.nodeId } ?: device
+        if (ru.papajon.meshcentralmobile.mesh.amt.IntelAmtPolicy.kvm(target)?.canConnect != true) return false
+        pendingDesktopResume = false
+        relay.disconnect()
+        amtDesktop.connect(url, target)
+        _clientState.update {
+            it.copy(
+                connectionState = ConnectionState.LoadingRemoteDesktop,
+                message = UiText.resource(R.string.runtime_opening_device, target.name),
+            )
+        }
+        return true
     }
 
     /** Creates a single-use connection. Unknown metadata leaves the decision to the server. */
@@ -1181,32 +1227,38 @@ class MeshCentralClient(
     }
 
     fun reconnectDesktop() {
+        if (amtOwnsDesktop) { amtDesktop.reconnect(); return }
         desktopState.value.device?.takeIf { it.isAndroidAgent }?.let { refreshPhoneInput(it.nodeId) }
         relay.reconnect()
     }
 
-    fun requestRemoteRefresh(): Boolean = relay.requestRefresh()
+    fun requestRemoteRefresh(): Boolean = if (amtOwnsDesktop) amtDesktop.requestRefresh() else relay.requestRefresh()
 
     fun setRemoteQuality(jpegQuality: Int, frameRate: Int, scaling: Int = desktopState.value.quality.scaling): Boolean =
         relay.setQuality(jpegQuality, frameRate, scaling)
 
-    fun setAppLocked(locked: Boolean) = relay.setAppLocked(locked)
+    fun setAppLocked(locked: Boolean) { relay.setAppLocked(locked); amtDesktop.setAppLocked(locked) }
 
-    fun setRemoteInputSuppressed(suppressed: Boolean) = relay.setInputSuppressed(suppressed)
+    fun setRemoteInputSuppressed(suppressed: Boolean) { relay.setInputSuppressed(suppressed); amtDesktop.setInputSuppressed(suppressed) }
 
-    fun setRemotePaused(paused: Boolean): Boolean = relay.setPaused(paused)
+    fun setRemotePaused(paused: Boolean): Boolean {
+        amtDesktop.setPaused(paused)
+        return if (amtOwnsDesktop) true else relay.setPaused(paused)
+    }
 
     fun selectRemoteDisplay(display: Int): Boolean = relay.selectDisplay(display)
 
     fun requestRemoteDisplays(): Boolean = relay.requestDisplays()
 
-    fun sendRemoteDoubleClick(x: Int, y: Int): Boolean = relay.sendDoubleClick(x, y)
+    fun sendRemoteDoubleClick(x: Int, y: Int): Boolean =
+        if (amtOwnsDesktop) amtDesktop.sendMouseDoubleClick(x, y) else relay.sendDoubleClick(x, y)
 
-    fun sendRemoteCtrlShiftEsc(): Boolean = relay.sendCtrlShiftEsc()
+    fun sendRemoteCtrlShiftEsc(): Boolean = if (amtOwnsDesktop) amtDesktop.sendCtrlShiftEsc() else relay.sendCtrlShiftEsc()
 
     fun disconnectDesktop() {
         pendingDesktopResume = false
         relay.disconnect()
+        amtDesktop.disconnect()
         _clientState.update {
             it.copy(connectionState = if (controlConnected) ConnectionState.Authenticated else ConnectionState.Offline)
         }
@@ -1223,6 +1275,7 @@ class MeshCentralClient(
         userRemoveRights = null
         userGroupIds = emptySet()
         relay.disconnect()
+        amtDesktop.disconnect()
         disconnectControl(manual = true)
         cookieJar.clear()
         sessionUsername = null
@@ -1259,6 +1312,7 @@ class MeshCentralClient(
         deviceListPollJob?.cancel()
         phoneDesktopSyncJob.cancel()
         relay.disconnect()
+        amtDesktop.disconnect()
         disconnectControl(manual = true)
         concurrentSnapshot(transportSockets).forEach { it.cancel() }
         transportSockets.clear()
@@ -1422,30 +1476,36 @@ class MeshCentralClient(
     // endregion
 
     override fun sendRemoteKey(remoteKeyCode: Int, down: Boolean, extended: Boolean): Boolean {
+        if (amtOwnsDesktop) return amtDesktop.sendRemoteKey(remoteKeyCode, down, extended)
         return relay.sendRemoteKey(remoteKeyCode, down, extended)
     }
 
     override fun sendUnicodeText(text: String): Int {
-        val sent = relay.sendUnicodeText(text)
+        val sent = if (amtOwnsDesktop) amtDesktop.sendUnicodeText(text) else relay.sendUnicodeText(text)
         if (BuildConfig.DEBUG && sent > 0) {
             Log.d(TAG, "Forwarded $sent unicode key events to the remote session")
         }
         return sent
     }
 
-    override fun sendCtrlAltDel(): Boolean = relay.sendCtrlAltDel()
+    override fun sendCtrlAltDel(): Boolean = if (amtOwnsDesktop) amtDesktop.sendCtrlAltDel() else relay.sendCtrlAltDel()
 
-    override fun sendMouseMove(x: Int, y: Int): Boolean = relay.sendMouseMove(x, y)
+    override fun sendMouseMove(x: Int, y: Int): Boolean =
+        if (amtOwnsDesktop) amtDesktop.sendMouseMove(x, y) else relay.sendMouseMove(x, y)
 
     override fun sendMouseButton(x: Int, y: Int, button: MouseButton, down: Boolean): Boolean {
+        if (amtOwnsDesktop) return amtDesktop.sendMouseButton(x, y, button, down)
         return relay.sendMouseButton(x, y, button, down)
     }
 
-    override fun sendMouseClick(x: Int, y: Int, button: MouseButton): Boolean = relay.sendMouseClick(x, y, button)
+    override fun sendMouseClick(x: Int, y: Int, button: MouseButton): Boolean =
+        if (amtOwnsDesktop) amtDesktop.sendMouseClick(x, y, button) else relay.sendMouseClick(x, y, button)
 
-    override fun sendMouseDoubleClick(x: Int, y: Int): Boolean = relay.sendDoubleClick(x, y)
+    override fun sendMouseDoubleClick(x: Int, y: Int): Boolean =
+        if (amtOwnsDesktop) amtDesktop.sendMouseDoubleClick(x, y) else relay.sendDoubleClick(x, y)
 
     override fun sendMouseScroll(x: Int, y: Int, delta: Float): Boolean {
+        if (amtOwnsDesktop) return amtDesktop.sendMouseScroll(x, y, delta)
         return relay.sendMouseScroll(x, y, delta)
     }
 
@@ -1635,6 +1695,7 @@ class MeshCentralClient(
             windowsSecurity = existing.windowsSecurity.updatedBy(incoming.windowsSecurity),
             lastBootMillis = if (incoming.lastBootKnown) incoming.lastBootMillis else existing.lastBootMillis,
             lastBootKnown = incoming.lastBootKnown || existing.lastBootKnown,
+            intelAmt = ru.papajon.meshcentralmobile.mesh.amt.IntelAmtInfo.merge(existing.intelAmt, incoming.intelAmt),
             remoteInput = existing.remoteInput.takeUnless { incoming.connectivityKnown && incoming.conn and 1 == 0 }
                 ?: PhoneRemoteInput.Unknown,
         )

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">Đang kết nối với Intel AMT qua máy chủ…</string>
+    <string name="amt_status_authenticating">Máy chủ đang đăng nhập vào Intel AMT…</string>
+    <string name="amt_status_starting">Đang khởi động màn hình từ xa Intel AMT…</string>
+    <string name="amt_error_no_route">Máy chủ không thể kết nối tới Intel AMT trên máy tính này. Hãy kiểm tra Intel AMT đã kết nối qua CIRA hoặc nằm trong mạng cục bộ của máy chủ, rồi thử lại.</string>
+    <string name="amt_error_session">Máy chủ không chấp nhận phiên của bạn cho Intel AMT. Hãy đăng nhập lại rồi thử lại.</string>
+    <string name="amt_error_busy">Intel AMT từ chối màn hình từ xa: đang bận (có thể có người xem khác đang kết nối) hoặc không hỗ trợ chuyển hướng.</string>
+    <string name="amt_error_auth">Intel AMT từ chối tài khoản được lưu trên máy chủ. Hãy cập nhật thông tin đăng nhập Intel AMT trong bảng web MeshCentral.</string>
+    <string name="amt_error_kvm_refused">Intel AMT không khởi động màn hình từ xa. KVM có thể đang tắt, đang chờ người dùng đồng ý, hoặc chế độ hiển thị không được hỗ trợ.</string>
+    <string name="amt_error_protocol">Intel AMT gửi dữ liệu mà ứng dụng không đọc được. Hãy thử lại hoặc dùng bảng web.</string>
+    <string name="amt_error_lost">Kết nối màn hình từ xa Intel AMT đã bị mất.</string>
+    <string name="amt_reason_available">Màn hình từ xa bằng phần cứng; hoạt động không cần tác nhân, kể cả trong BIOS và khi khởi động</string>
+    <string name="amt_reason_denied">Tài khoản của bạn không có quyền điều khiển từ xa qua Intel AMT trên thiết bị này</string>
+    <string name="amt_reason_not_activated">Có Intel AMT nhưng chưa được kích hoạt</string>
+    <string name="amt_reason_no_kvm">Intel AMT trên máy tính này không báo hỗ trợ màn hình từ xa (KVM)</string>
+    <string name="amt_reason_no_credentials">Máy chủ không có thông tin đăng nhập Intel AMT cho máy tính này; hãy thêm trong bảng web</string>
+    <string name="amt_reason_not_connected">Intel AMT hiện không kết nối với máy chủ (CIRA hoặc mạng cục bộ)</string>
+    <string name="amt_options_hardware">Intel AMT hiển thị chính màn hình của máy tính với màu 16 bit. Chất lượng hình ảnh, tỷ lệ và bộ nhớ tạm không khả dụng.</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · máy chủ đang ghi lại</string>
+    <string name="amt_power_on">Bật nguồn (Intel AMT)</string>
+    <string name="amt_power_off">Tắt nguồn (Intel AMT)</string>
+    <string name="amt_power_reset">Khởi động lại (Intel AMT)</string>
+    <string name="amt_power_reset_bios">Khởi động lại vào BIOS (Intel AMT)</string>
+    <string name="amt_confirm_power_on">Bật nguồn %1$s qua Intel AMT.</string>
+    <string name="amt_confirm_power_off">Tắt nguồn %1$s qua Intel AMT. Đây là tắt cưỡng bức: công việc chưa lưu sẽ bị mất.</string>
+    <string name="amt_confirm_reset">Khởi động lại %1$s qua Intel AMT. Đây là khởi động lại cưỡng bức: công việc chưa lưu sẽ bị mất.</string>
+    <string name="amt_confirm_reset_bios">Khởi động lại %1$s vào phần thiết lập BIOS qua Intel AMT. Đây là khởi động lại cưỡng bức: công việc chưa lưu sẽ bị mất.</string>
+</resources>

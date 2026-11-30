@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">सर्वर के माध्यम से Intel AMT से कनेक्ट हो रहा है…</string>
+    <string name="amt_status_authenticating">सर्वर Intel AMT में साइन इन कर रहा है…</string>
+    <string name="amt_status_starting">Intel AMT रिमोट डेस्कटॉप शुरू हो रहा है…</string>
+    <string name="amt_error_no_route">सर्वर इस कंप्यूटर पर Intel AMT तक नहीं पहुँच सका। जाँचें कि Intel AMT, CIRA के माध्यम से या सर्वर के स्थानीय नेटवर्क पर कनेक्ट है, फिर दोबारा कोशिश करें।</string>
+    <string name="amt_error_session">सर्वर ने Intel AMT के लिए आपका सत्र स्वीकार नहीं किया। फिर से साइन इन करें और दोबारा कोशिश करें।</string>
+    <string name="amt_error_busy">Intel AMT ने रिमोट डेस्कटॉप अस्वीकार कर दिया: यह व्यस्त है (शायद कोई दूसरा दर्शक कनेक्ट है) या रीडायरेक्शन का समर्थन नहीं करता।</string>
+    <string name="amt_error_auth">Intel AMT ने सर्वर पर सहेजा गया खाता अस्वीकार कर दिया। MeshCentral वेब पैनल में Intel AMT क्रेडेंशियल अपडेट करें।</string>
+    <string name="amt_error_kvm_refused">Intel AMT ने रिमोट डेस्कटॉप शुरू नहीं किया। हो सकता है KVM बंद हो, उपयोगकर्ता की सहमति की प्रतीक्षा में हो, या डिस्प्ले मोड समर्थित न हो।</string>
+    <string name="amt_error_protocol">Intel AMT ने ऐसा डेटा भेजा जिसे ऐप पढ़ नहीं सका। दोबारा कोशिश करें या वेब पैनल इस्तेमाल करें।</string>
+    <string name="amt_error_lost">Intel AMT रिमोट डेस्कटॉप का कनेक्शन टूट गया।</string>
+    <string name="amt_reason_available">हार्डवेयर रिमोट डेस्कटॉप; एजेंट के बिना, BIOS और बूट स्क्रीन में भी काम करता है</string>
+    <string name="amt_reason_denied">आपके खाते के पास इस डिवाइस पर Intel AMT से रिमोट कंट्रोल के अधिकार नहीं हैं</string>
+    <string name="amt_reason_not_activated">Intel AMT मौजूद है लेकिन सक्रिय नहीं है</string>
+    <string name="amt_reason_no_kvm">इस कंप्यूटर का Intel AMT रिमोट डेस्कटॉप (KVM) समर्थन नहीं बताता</string>
+    <string name="amt_reason_no_credentials">सर्वर के पास इस कंप्यूटर के Intel AMT क्रेडेंशियल नहीं हैं; उन्हें वेब पैनल में जोड़ें</string>
+    <string name="amt_reason_not_connected">Intel AMT अभी सर्वर से कनेक्ट नहीं है (CIRA या स्थानीय नेटवर्क)</string>
+    <string name="amt_options_hardware">Intel AMT कंप्यूटर की अपनी स्क्रीन 16-बिट रंग में दिखाता है। छवि गुणवत्ता, स्केलिंग और क्लिपबोर्ड उपलब्ध नहीं हैं।</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · सर्वर रिकॉर्ड कर रहा है</string>
+    <string name="amt_power_on">चालू करें (Intel AMT)</string>
+    <string name="amt_power_off">बंद करें (Intel AMT)</string>
+    <string name="amt_power_reset">रीसेट करें (Intel AMT)</string>
+    <string name="amt_power_reset_bios">BIOS में रीसेट करें (Intel AMT)</string>
+    <string name="amt_confirm_power_on">Intel AMT के माध्यम से %1$s चालू करें।</string>
+    <string name="amt_confirm_power_off">Intel AMT के माध्यम से %1$s बंद करें। यह ज़बरदस्ती बंद करना है: बिना सहेजा काम खो जाएगा।</string>
+    <string name="amt_confirm_reset">Intel AMT के माध्यम से %1$s रीसेट करें। यह ज़बरदस्ती रीसेट है: बिना सहेजा काम खो जाएगा।</string>
+    <string name="amt_confirm_reset_bios">Intel AMT के माध्यम से %1$s को BIOS सेटअप में रीसेट करें। यह ज़बरदस्ती रीसेट है: बिना सहेजा काम खो जाएगा।</string>
+</resources>

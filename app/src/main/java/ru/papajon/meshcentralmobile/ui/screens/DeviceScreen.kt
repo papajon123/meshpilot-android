@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.DeveloperBoard
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Lock
@@ -63,6 +64,8 @@ import ru.papajon.meshcentralmobile.forward.canForwardPorts
 import ru.papajon.meshcentralmobile.localization.asString
 import ru.papajon.meshcentralmobile.mesh.MeshDevice
 import ru.papajon.meshcentralmobile.mesh.MeshServerCapabilities
+import ru.papajon.meshcentralmobile.mesh.amt.AmtKvmAvailability
+import ru.papajon.meshcentralmobile.mesh.amt.IntelAmtPolicy
 import ru.papajon.meshcentralmobile.mesh.session.SessionAvailability
 import ru.papajon.meshcentralmobile.ui.DeviceTab
 import ru.papajon.meshcentralmobile.ui.components.IconBadge
@@ -98,6 +101,8 @@ fun DeviceScreen(
         // An agent without a display (headless Linux) never offers a desktop, so the tab is not shown at all, as in
         // the MeshCentral web UI; the overview card still explains why.
         .filter { it != DeviceTab.Desktop || !device.reportsNoDisplay || selected == DeviceTab.Desktop }
+        // Intel AMT appears only for devices the server reports with Intel AMT, as in the web panel.
+        .filter { it != DeviceTab.IntelAmt || device.intelAmt != null }
     fun available(tab: DeviceTab): Boolean = when (tab) {
         DeviceTab.Processes, DeviceTab.Services -> taskToolsSupported
         DeviceTab.Overview -> true
@@ -105,6 +110,7 @@ fun DeviceScreen(
         DeviceTab.Chat -> hasChat || ru.papajon.meshcentralmobile.mesh.chat.ChatProtocol.allowed(device, current)
         DeviceTab.PortForwarding -> current && device.canForwardPorts()
         DeviceTab.Desktop -> current && device.canOpenNativeDesktop
+        DeviceTab.IntelAmt -> current && IntelAmtPolicy.kvm(device)?.canConnect == true
         else -> current && device.sessionAvailability(tab.protocol!!, server).canAttempt
     }
     val statusColor = when {
@@ -243,6 +249,7 @@ private fun DeviceOverview(
                 )
             }
             val tools = DeviceTab.entries.filter { taskToolsSupported || it !in setOf(DeviceTab.Processes, DeviceTab.Services) }.filter { it != DeviceTab.Overview && (it != DeviceTab.Chat || available(it)) }
+                .filter { it != DeviceTab.IntelAmt || device.intelAmt != null }
             if (twoColumns) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (rowTabs in tools.chunked(2)) {
@@ -484,6 +491,16 @@ private fun toolReason(
     if (tab == DeviceTab.Desktop && !device.canOpenNativeDesktop) {
         return desktopCapabilityReason(device.desktopCapability)
     }
+    if (tab == DeviceTab.IntelAmt) {
+        return stringResource(when (IntelAmtPolicy.kvm(device)) {
+            AmtKvmAvailability.Available, null -> R.string.amt_reason_available
+            AmtKvmAvailability.Denied -> R.string.amt_reason_denied
+            AmtKvmAvailability.NotActivated -> R.string.amt_reason_not_activated
+            AmtKvmAvailability.NoKvm -> R.string.amt_reason_no_kvm
+            AmtKvmAvailability.NoCredentials -> R.string.amt_reason_no_credentials
+            AmtKvmAvailability.NotConnected -> R.string.amt_reason_not_connected
+        })
+    }
     val availability = tab.protocol?.let { device.sessionAvailability(it, server) }
     return availability?.label?.asString() ?: SessionAvailability.Available.label.asString()
 }
@@ -491,6 +508,7 @@ private fun toolReason(
 private fun DeviceTab.icon(): ImageVector = when (this) {
     DeviceTab.Overview -> Icons.Outlined.DesktopWindows
     DeviceTab.Desktop -> Icons.Outlined.DesktopWindows
+    DeviceTab.IntelAmt -> Icons.Outlined.DeveloperBoard
     DeviceTab.Terminal -> Icons.Outlined.Terminal
     DeviceTab.Files -> Icons.Outlined.Folder
     DeviceTab.Ssh -> Icons.Outlined.VpnKey

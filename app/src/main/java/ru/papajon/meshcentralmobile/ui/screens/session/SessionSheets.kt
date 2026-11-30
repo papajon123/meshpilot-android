@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -662,6 +663,10 @@ fun SessionOptionsSheet(
                     Icon(Icons.Outlined.FitScreen, contentDescription = stringResource(R.string.common_action_fit_to_screen))
                 }
             }
+            if (state.transport == ru.papajon.meshcentralmobile.mesh.DesktopTransport.IntelAmt) {
+                Text(stringResource(R.string.amt_options_hardware), modifier = Modifier.padding(horizontal = 16.dp).testTag("amt-options-note"),
+                    style = MaterialTheme.typography.bodySmall)
+            } else {
             Text(stringResource(R.string.desktop_rate_help), modifier = Modifier.padding(horizontal = 16.dp),
                 style = MaterialTheme.typography.bodySmall)
             SectionLabel(stringResource(R.string.session_options_stream_quality))
@@ -701,6 +706,8 @@ fun SessionOptionsSheet(
                 OutlinedButton(onClick = { quality = 85f; frameRate = 50f; onQuality(85, 50) }, shape = PillShape) {
                     Text(stringResource(R.string.session_options_preset_sharp))
                 }
+            }
+
             }
 
             DesktopExtraOptions(state, onScaling, twoFingerAction, onTwoFingerAction, pinchEnabled,

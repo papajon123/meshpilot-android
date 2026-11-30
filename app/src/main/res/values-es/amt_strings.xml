@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="amt_tab">Intel AMT</string>
+    <string name="amt_status_opening">Conectando con Intel AMT a través del servidor…</string>
+    <string name="amt_status_authenticating">El servidor está iniciando sesión en Intel AMT…</string>
+    <string name="amt_status_starting">Iniciando el escritorio remoto de Intel AMT…</string>
+    <string name="amt_error_no_route">El servidor no pudo comunicarse con Intel AMT en este equipo. Comprueba que Intel AMT esté conectado mediante CIRA o en la red local del servidor y vuelve a intentarlo.</string>
+    <string name="amt_error_session">El servidor no aceptó tu sesión para Intel AMT. Vuelve a iniciar sesión y vuelve a intentarlo.</string>
+    <string name="amt_error_busy">Intel AMT rechazó el escritorio remoto: está ocupado (puede que haya otro espectador conectado) o no admite la redirección.</string>
+    <string name="amt_error_auth">Intel AMT rechazó la cuenta guardada en el servidor. Actualiza las credenciales de Intel AMT en el panel web de MeshCentral.</string>
+    <string name="amt_error_kvm_refused">Intel AMT no inició el escritorio remoto. Puede que KVM esté desactivado, esperando el consentimiento del usuario o que el modo de pantalla no sea compatible.</string>
+    <string name="amt_error_protocol">Intel AMT envió datos que la aplicación no pudo leer. Vuelve a intentarlo o usa el panel web.</string>
+    <string name="amt_error_lost">Se perdió la conexión con el escritorio remoto de Intel AMT.</string>
+    <string name="amt_reason_available">Escritorio remoto por hardware; funciona sin agente, incluso en la BIOS y durante el arranque</string>
+    <string name="amt_reason_denied">Tu cuenta no tiene permisos de control remoto mediante Intel AMT en este dispositivo</string>
+    <string name="amt_reason_not_activated">Intel AMT está presente pero no activado</string>
+    <string name="amt_reason_no_kvm">Intel AMT en este equipo no indica compatibilidad con escritorio remoto (KVM)</string>
+    <string name="amt_reason_no_credentials">El servidor no tiene credenciales de Intel AMT para este equipo; añádelas en el panel web</string>
+    <string name="amt_reason_not_connected">Intel AMT no está conectado al servidor en este momento (CIRA o red local)</string>
+    <string name="amt_options_hardware">Intel AMT muestra la propia pantalla del equipo en color de 16 bits. La calidad de imagen, la escala y el portapapeles no están disponibles.</string>
+    <string name="amt_session_label">Intel AMT</string>
+    <string name="amt_session_recorded">Intel AMT · grabado por el servidor</string>
+    <string name="amt_power_on">Encender (Intel AMT)</string>
+    <string name="amt_power_off">Apagar (Intel AMT)</string>
+    <string name="amt_power_reset">Reiniciar (Intel AMT)</string>
+    <string name="amt_power_reset_bios">Reiniciar en la BIOS (Intel AMT)</string>
+    <string name="amt_confirm_power_on">Encender %1$s mediante Intel AMT.</string>
+    <string name="amt_confirm_power_off">Apagar %1$s mediante Intel AMT. Es un apagado forzado: se perderá el trabajo no guardado.</string>
+    <string name="amt_confirm_reset">Reiniciar %1$s mediante Intel AMT. Es un reinicio forzado: se perderá el trabajo no guardado.</string>
+    <string name="amt_confirm_reset_bios">Reiniciar %1$s en la configuración de la BIOS mediante Intel AMT. Es un reinicio forzado: se perderá el trabajo no guardado.</string>
+</resources>

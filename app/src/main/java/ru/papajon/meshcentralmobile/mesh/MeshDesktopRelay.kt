@@ -39,6 +39,8 @@ class MeshDesktopRelay(
     private val onCertificateFailure: (ServerCertificateFailure) -> Unit = {},
     private val phoneInputAllowed: (MeshDevice) -> Boolean = { true },
     private val consentTimeoutMillis: Long = 90_000,
+    /** Shared with the Intel AMT desktop; only the transport that owns the desktop slot writes it. */
+    private val _desktopState: MutableStateFlow<RemoteDesktopState> = MutableStateFlow(RemoteDesktopState()),
     private val sendControlMessage: (JSONObject) -> Boolean,
 ) : NativeRemoteInputSink {
     private val framebuffer = KvmFramebuffer()
@@ -77,7 +79,6 @@ class MeshDesktopRelay(
     @Volatile private var preferredDisplay: Int? = null
     @Volatile private var displayListReceived = false
 
-    private val _desktopState = MutableStateFlow(RemoteDesktopState())
     val desktopState: StateFlow<RemoteDesktopState> = _desktopState
 
     /** Update capability/rights without reconnecting or replacing the framebuffer. */
@@ -236,7 +237,7 @@ class MeshDesktopRelay(
             displayListReceived = false
             currentDevice = null
             framebuffer.clear()
-            _desktopState.value = RemoteDesktopState()
+            if (_desktopState.value.transport == DesktopTransport.Agent) _desktopState.value = RemoteDesktopState()
         }
     }
 
@@ -255,6 +256,8 @@ class MeshDesktopRelay(
         if (appLocked == locked) return
         if (locked) releaseMouseButtons()
         appLocked = locked
+        // The lock flag is remembered for a later session; the shared state belongs to this relay only with a session.
+        if (currentDevice == null) return
         if (locked) {
             resumeWatchdogJob?.cancel()
             framebuffer.clear()

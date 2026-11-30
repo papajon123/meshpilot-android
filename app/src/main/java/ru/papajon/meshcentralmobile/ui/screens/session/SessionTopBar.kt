@@ -56,7 +56,11 @@ internal fun SessionTopBar(
                 Column(Modifier.weight(1f)) {
                     Text(state.device?.name ?: stringResource(R.string.session_title_fallback),
                         style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(sessionTrafficRate(state.bytesPerSecond),
+                    if (state.transport == ru.papajon.meshcentralmobile.mesh.DesktopTransport.IntelAmt) {
+                        Text(stringResource(if (state.recorded) R.string.amt_session_recorded else R.string.amt_session_label),
+                            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("session-amt-label"))
+                    } else Text(sessionTrafficRate(state.bytesPerSecond),
                         style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("session-stream-rate"))
                 }
