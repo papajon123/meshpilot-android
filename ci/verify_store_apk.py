@@ -1,0 +1,141 @@
+"""Fail closed on the store contract of a MeshPilot store APK (the RuStore distribution).
+
+On top of the public release identity checked by verify_apk.py (package, version, signing
+certificate, v2 signature, debug/test flags), a store APK must:
+
+- be built from the expected product flavor as a release build;
+- keep the external GitHub update check disabled and the support link empty;
+- bundle the offline privacy policy of that flavor, byte for byte as in the source tree;
+- contain no reference to another app store and not the direct build's support link.
+
+`--unsigned` checks an unsigned CI build of the same variant; it skips only the signature checks.
+"""
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import zipfile
+from pathlib import Path
+
+import verify_apk
+
+ROOT = Path(__file__).resolve().parent.parent
+BUILD_CONFIG = "Lru/papajon/meshcentralmobile/BuildConfig;"
+POLICY_LANGUAGES = ("en", "ru")
+# Links or names of other app stores must not ship in a store build.
+STORE_REFERENCES = (b"play.google.com", b"market://", b"Google Play", b"apps.apple.com")
+
+
+def literal(value):
+    """A dexdump field value: quoted string, boolean or number; anything else stays raw text."""
+    try:
+        return json.loads(value)
+    except ValueError:
+        return value
+
+
+def parse_build_config(lines):
+    """Static field values of the app's BuildConfig from `dexdump` output lines."""
+    fields, inside, name = {}, False, None
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("Class descriptor"):
+            if inside:
+                break
+            inside = stripped.endswith(f"'{BUILD_CONFIG}'")
+            continue
+        if not inside:
+            continue
+        if stripped.startswith("Instance fields") or stripped.startswith("Direct methods"):
+            break
+        key, _, value = stripped.partition(":")
+        key, value = key.strip(), value.strip()
+        if key == "name":
+            name = value.strip("'")
+        elif key == "value" and name is not None:
+            fields[name] = literal(value)
+            name = None
+    if not inside and not fields:
+        raise SystemExit("APK has no MeshPilot BuildConfig class")
+    return fields
+
+
+def build_config(apk):
+    with subprocess.Popen([verify_apk.tool("dexdump"), str(apk)], stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace") as dump:
+        return parse_build_config(dump.stdout)
+
+
+def direct_support_url(gradle):
+    match = re.search(r'buildConfigField\("String", "SUPPORT_URL", "\\"(https://[^"\\]+)\\""\)', gradle)
+    if not match:
+        raise SystemExit("Direct support URL not found in app/build.gradle.kts; update the store verifier")
+    return match[1]
+
+
+def check_contents(apk, flavor, forbidden):
+    """Bundled policy hashes; fails on another store's reference or a forbidden string."""
+    policies = {}
+    with zipfile.ZipFile(apk) as archive:
+        for entry in archive.infolist():
+            data = archive.read(entry)
+            for needle in (*STORE_REFERENCES, *forbidden):
+                if needle in data:
+                    raise SystemExit(f"Store APK contains {needle.decode()!r} in {entry.filename}")
+        for language in POLICY_LANGUAGES:
+            name = f"assets/privacy.{language}.txt"
+            source = ROOT / f"app/src/{flavor}/assets/privacy.{language}.txt"
+            try:
+                bundled = archive.read(name)
+            except KeyError:
+                raise SystemExit(f"Store APK has no bundled privacy policy {name}") from None
+            if bundled != source.read_bytes():
+                raise SystemExit(f"Bundled {name} differs from app/src/{flavor}/assets")
+            policies[language] = hashlib.sha256(bundled).hexdigest()
+    return policies
+
+
+def verify(apk, flavor, version, code=None, signed=True):
+    gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+    report = verify_apk.verify(apk, version, require_signed=signed)
+    if code is not None and report["versionCode"] != code:
+        raise SystemExit(f"Store APK version code {report['versionCode']} differs from the release ({code})")
+    fields = build_config(apk)
+    expected = {"APPLICATION_ID": report["applicationId"], "BUILD_TYPE": "release", "DEBUG": False,
+                "FLAVOR": flavor, "EXTERNAL_UPDATES_ENABLED": False, "SUPPORT_URL": "",
+                "VERSION_NAME": version, "VERSION_CODE": report["versionCode"]}
+    for field, value in expected.items():
+        if fields.get(field) != value:
+            raise SystemExit(f"Store APK BuildConfig.{field} is {fields.get(field)!r}, expected {value!r}")
+    support = direct_support_url(gradle)
+    policies = check_contents(apk, flavor, (support.encode(),))
+    return {**report, "distribution": flavor, "signed": signed, "externalUpdatesEnabled": False,
+            "supportUrl": "", "storeReferences": [], "privacyPolicySha256": policies}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("apk", type=Path)
+    parser.add_argument("--flavor", default="rustore", choices=("rustore",))
+    parser.add_argument("--version", help="defaults to versionName in app/build.gradle.kts")
+    parser.add_argument("--code", type=int, help="expected versionCode, e.g. from release-info.json")
+    parser.add_argument("--unsigned", action="store_true", help="unsigned CI build: skip signature checks")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args(argv)
+    version = args.version
+    if version is None:
+        match = re.search(r'versionName\s*=\s*"([^"]+)"', (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8"))
+        if not match:
+            raise SystemExit("versionName not found in app/build.gradle.kts")
+        version = match[1]
+    report = verify(args.apk, args.flavor, version, args.code, signed=not args.unsigned)
+    text = json.dumps(report, indent=2) + "\n"
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(text, encoding="utf-8")
+    print(text, end="")
+
+
+if __name__ == "__main__":
+    main()

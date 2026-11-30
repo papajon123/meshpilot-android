@@ -34,10 +34,14 @@ android {
             dimension = "distribution"
             isDefault = true
         }
-        create("play") {
-            dimension = "distribution"
-            buildConfigField("boolean", "EXTERNAL_UPDATES_ENABLED", "false")
-            buildConfigField("String", "SUPPORT_URL", "\"\"")
+        // Store distributions deliver updates through their store: no GitHub update check and no
+        // support link. They differ only in the bundled privacy policy naming the store.
+        listOf("play", "rustore").forEach { store ->
+            create(store) {
+                dimension = "distribution"
+                buildConfigField("boolean", "EXTERNAL_UPDATES_ENABLED", "false")
+                buildConfigField("String", "SUPPORT_URL", "\"\"")
+            }
         }
     }
 

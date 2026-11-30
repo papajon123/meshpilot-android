@@ -31,7 +31,10 @@ jobs:
           python3 -m unittest discover -s ci -p 'test_*.py'
           # Free lint/UAST memory before APK/AAB packaging on bounded CI hosts.
           ./gradlew --no-daemon --max-workers=2 --stacktrace testDirectDebugUnitTest testPlayDebugUnitTest lintDirectDebug lintPlayDebug
-          ./gradlew --no-daemon --max-workers=2 --stacktrace assembleDirectDebug assemblePlayDebug bundlePlayRelease
+          ./gradlew --no-daemon --max-workers=2 --stacktrace assembleDirectDebug assemblePlayDebug bundlePlayRelease assembleRustoreRelease
+          # Same store contract as the signed release, minus the signature checks of an unsigned build.
+          python3 ci/verify_store_apk.py app/build/outputs/apk/rustore/release/app-rustore-release-unsigned.apk \
+            --flavor rustore --unsigned --output app/build/reports/rustore-apk-report.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

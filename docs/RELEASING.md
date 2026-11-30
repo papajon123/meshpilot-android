@@ -23,9 +23,17 @@ either here.
    the evidence in the release issue.
 6. Keep previews marked as prereleases until the documented compatibility checks pass.
    Mark a release as a full release only after that evidence exists.
+7. Store artifacts are retained by the workflow for 30 days and are not attached to the GitHub
+   release: `google-play-bundle` (signed AAB and its report, see
+   [distribution/google-play/README.md](../distribution/google-play/README.md)) and `rustore-apk`
+   (signed APK of the `rustore` flavor, `rustore-apk-report.json` and `SHA256SUMS`, see
+   [distribution/rustore/README.md](../distribution/rustore/README.md)). Upload the RuStore APK
+   from **every** release: RuStore may block an app whose version is lower than in other stores.
 
 The workflow checks that the tag belongs to `main` and rejects an unexpected package, version,
-signing certificate, missing v2 signature or debug/test flags. A successful build alone is not
+signing certificate, missing v2 signature or debug/test flags. For the RuStore APK,
+`ci/verify_store_apk.py` also rejects an enabled external update check, a support link, a policy
+other than the bundled RuStore one, and references to other app stores. A successful build alone is not
 permission to change a signing identity or to claim unperformed device tests.
 
 Keep at least one independent, encrypted recovery copy of the keystore **and** its password.
