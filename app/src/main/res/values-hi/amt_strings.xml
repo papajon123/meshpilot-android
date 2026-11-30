@@ -4,7 +4,7 @@
     <string name="amt_status_opening">सर्वर के माध्यम से Intel AMT से कनेक्ट हो रहा है…</string>
     <string name="amt_status_authenticating">सर्वर Intel AMT में साइन इन कर रहा है…</string>
     <string name="amt_status_starting">Intel AMT रिमोट डेस्कटॉप शुरू हो रहा है…</string>
-    <string name="amt_error_no_route">सर्वर इस कंप्यूटर पर Intel AMT तक नहीं पहुँच सका। जाँचें कि Intel AMT, CIRA के माध्यम से या सर्वर के स्थानीय नेटवर्क पर कनेक्ट है, फिर दोबारा कोशिश करें।</string>
+    <string name="amt_error_no_route">सर्वर इस कंप्यूटर पर Intel AMT तक नहीं पहुँच सका, या Intel AMT ने सत्र अस्वीकार कर दिया, जैसे कि कोई दूसरा दर्शक कनेक्ट होने पर। जाँचें कि Intel AMT, CIRA के माध्यम से या सर्वर के स्थानीय नेटवर्क पर कनेक्ट है, फिर दोबारा कोशिश करें।</string>
     <string name="amt_error_session">सर्वर ने Intel AMT के लिए आपका सत्र स्वीकार नहीं किया। फिर से साइन इन करें और दोबारा कोशिश करें।</string>
     <string name="amt_error_busy">Intel AMT ने रिमोट डेस्कटॉप अस्वीकार कर दिया: यह व्यस्त है (शायद कोई दूसरा दर्शक कनेक्ट है) या रीडायरेक्शन का समर्थन नहीं करता।</string>
     <string name="amt_error_auth">Intel AMT ने सर्वर पर सहेजा गया खाता अस्वीकार कर दिया। MeshCentral वेब पैनल में Intel AMT क्रेडेंशियल अपडेट करें।</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">Intel AMT के माध्यम से %1$s बंद करें। यह ज़बरदस्ती बंद करना है: बिना सहेजा काम खो जाएगा।</string>
     <string name="amt_confirm_reset">Intel AMT के माध्यम से %1$s रीसेट करें। यह ज़बरदस्ती रीसेट है: बिना सहेजा काम खो जाएगा।</string>
     <string name="amt_confirm_reset_bios">Intel AMT के माध्यम से %1$s को BIOS सेटअप में रीसेट करें। यह ज़बरदस्ती रीसेट है: बिना सहेजा काम खो जाएगा।</string>
+    <string name="amt_error_timeout">Intel AMT ने समय पर रिमोट डेस्कटॉप शुरू नहीं किया। बाद में दोबारा कोशिश करें।</string>
+    <string name="amt_error_auth_method">Intel AMT वह साइन-इन तरीका (डाइजेस्ट प्रमाणीकरण) नहीं देता जिसका MeshCentral उपयोग करता है। वेब पैनल में Intel AMT सेटिंग्स जाँचें।</string>
+    <string name="amt_error_interrupted">सर्वर के Intel AMT में साइन इन करते समय कनेक्शन बंद हो गया। दोबारा कोशिश करें।</string>
+    <string name="amt_error_screen_too_large">कंप्यूटर की स्क्रीन उससे बड़ी है जितनी ऐप Intel AMT से दिखा सकता है। रिज़ॉल्यूशन कम करें या वेब पैनल इस्तेमाल करें।</string>
+    <string name="amt_power_unconfirmed">अनुरोध सर्वर के Intel AMT प्रबंधक को भेज दिया गया। सर्वर परिणाम नहीं बताता, इसलिए इसकी पुष्टि नहीं हुई है।</string>
 </resources>

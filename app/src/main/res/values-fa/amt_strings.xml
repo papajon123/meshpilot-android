@@ -4,7 +4,7 @@
     <string name="amt_status_opening">در حال اتصال به Intel AMT از طریق سرور…</string>
     <string name="amt_status_authenticating">سرور در حال ورود به Intel AMT است…</string>
     <string name="amt_status_starting">در حال راه‌اندازی دسکتاپ راه دور Intel AMT…</string>
-    <string name="amt_error_no_route">سرور نتوانست به Intel AMT روی این رایانه دسترسی پیدا کند. بررسی کنید Intel AMT از طریق CIRA یا در شبکه محلی سرور متصل باشد و دوباره تلاش کنید.</string>
+    <string name="amt_error_no_route">سرور نتوانست به Intel AMT روی این رایانه دسترسی پیدا کند، یا Intel AMT نشست را رد کرد؛ برای مثال چون بیننده دیگری متصل است. بررسی کنید Intel AMT از طریق CIRA یا در شبکه محلی سرور متصل باشد و دوباره تلاش کنید.</string>
     <string name="amt_error_session">سرور نشست شما را برای Intel AMT نپذیرفت. دوباره وارد شوید و دوباره تلاش کنید.</string>
     <string name="amt_error_busy">Intel AMT دسکتاپ راه دور را رد کرد: مشغول است (شاید بیننده دیگری متصل باشد) یا از هدایت پشتیبانی نمی‌کند.</string>
     <string name="amt_error_auth">Intel AMT حساب ذخیره‌شده روی سرور را رد کرد. اطلاعات ورود Intel AMT را در پنل وب MeshCentral به‌روز کنید.</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">خاموش کردن %1$s از طریق Intel AMT. این خاموشی اجباری است: کارهای ذخیره‌نشده از بین می‌روند.</string>
     <string name="amt_confirm_reset">بازنشانی %1$s از طریق Intel AMT. این بازنشانی اجباری است: کارهای ذخیره‌نشده از بین می‌روند.</string>
     <string name="amt_confirm_reset_bios">بازنشانی %1$s به تنظیمات BIOS از طریق Intel AMT. این بازنشانی اجباری است: کارهای ذخیره‌نشده از بین می‌روند.</string>
+    <string name="amt_error_timeout">Intel AMT دسکتاپ راه دور را به‌موقع آغاز نکرد. بعداً دوباره تلاش کنید.</string>
+    <string name="amt_error_auth_method">Intel AMT روش ورودی را که MeshCentral به کار می‌برد (احراز هویت digest) ارائه نمی‌دهد. تنظیمات Intel AMT را در پنل وب بررسی کنید.</string>
+    <string name="amt_error_interrupted">اتصال هنگام ورود سرور به Intel AMT بسته شد. دوباره تلاش کنید.</string>
+    <string name="amt_error_screen_too_large">صفحه رایانه بزرگ‌تر از چیزی است که برنامه می‌تواند از طریق Intel AMT نشان دهد. وضوح صفحه را کاهش دهید یا از پنل وب استفاده کنید.</string>
+    <string name="amt_power_unconfirmed">درخواست به مدیر Intel AMT سرور فرستاده شد. سرور نتیجه را گزارش نمی‌کند، بنابراین اجرای آن تأیید نشده است.</string>
 </resources>

@@ -4,7 +4,7 @@
     <string name="amt_status_opening">సర్వర్ ద్వారా Intel AMT కు కనెక్ట్ అవుతోంది…</string>
     <string name="amt_status_authenticating">సర్వర్ Intel AMT లోకి సైన్ ఇన్ అవుతోంది…</string>
     <string name="amt_status_starting">Intel AMT రిమోట్ డెస్క్‌టాప్ ప్రారంభమవుతోంది…</string>
-    <string name="amt_error_no_route">ఈ కంప్యూటర్‌లోని Intel AMT ను సర్వర్ చేరుకోలేకపోయింది. Intel AMT, CIRA ద్వారా లేదా సర్వర్ స్థానిక నెట్‌వర్క్‌లో కనెక్ట్ అయి ఉందో లేదో తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.</string>
+    <string name="amt_error_no_route">ఈ కంప్యూటర్‌లోని Intel AMT ను సర్వర్ చేరుకోలేకపోయింది, లేదా Intel AMT సెషన్‌ను తిరస్కరించింది (ఉదా. మరో వీక్షకుడు కనెక్ట్ అయి ఉండటం వల్ల). Intel AMT, CIRA ద్వారా లేదా సర్వర్ స్థానిక నెట్‌వర్క్‌లో కనెక్ట్ అయి ఉందో లేదో తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.</string>
     <string name="amt_error_session">Intel AMT కోసం మీ సెషన్‌ను సర్వర్ అంగీకరించలేదు. మళ్లీ సైన్ ఇన్ చేసి మళ్లీ ప్రయత్నించండి.</string>
     <string name="amt_error_busy">Intel AMT రిమోట్ డెస్క్‌టాప్‌ను తిరస్కరించింది: అది బిజీగా ఉంది (మరో వీక్షకుడు కనెక్ట్ అయి ఉండవచ్చు) లేదా రీడైరెక్షన్‌కు మద్దతు ఇవ్వదు.</string>
     <string name="amt_error_auth">సర్వర్‌లో సేవ్ చేసిన ఖాతాను Intel AMT తిరస్కరించింది. MeshCentral వెబ్ ప్యానెల్‌లో Intel AMT ఆధారాలను నవీకరించండి.</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">Intel AMT ద్వారా %1$s ను ఆఫ్ చేయండి. ఇది బలవంతపు ఆఫ్: సేవ్ చేయని పని పోతుంది.</string>
     <string name="amt_confirm_reset">Intel AMT ద్వారా %1$s ను రీసెట్ చేయండి. ఇది బలవంతపు రీసెట్: సేవ్ చేయని పని పోతుంది.</string>
     <string name="amt_confirm_reset_bios">Intel AMT ద్వారా %1$s ను BIOS సెటప్‌లోకి రీసెట్ చేయండి. ఇది బలవంతపు రీసెట్: సేవ్ చేయని పని పోతుంది.</string>
+    <string name="amt_error_timeout">Intel AMT సమయానికి రిమోట్ డెస్క్‌టాప్‌ను ప్రారంభించలేదు. తర్వాత మళ్లీ ప్రయత్నించండి.</string>
+    <string name="amt_error_auth_method">MeshCentral ఉపయోగించే సైన్-ఇన్ పద్ధతిని (డైజెస్ట్ ప్రామాణీకరణ) Intel AMT అందించదు. వెబ్ ప్యానెల్‌లో Intel AMT సెట్టింగ్‌లను తనిఖీ చేయండి.</string>
+    <string name="amt_error_interrupted">సర్వర్ Intel AMT లోకి సైన్ ఇన్ అవుతున్నప్పుడు కనెక్షన్ మూసివేయబడింది. మళ్లీ ప్రయత్నించండి.</string>
+    <string name="amt_error_screen_too_large">Intel AMT ద్వారా యాప్ చూపగలిగే దానికంటే కంప్యూటర్ స్క్రీన్ పెద్దది. రిజల్యూషన్ తగ్గించండి లేదా వెబ్ ప్యానెల్ ఉపయోగించండి.</string>
+    <string name="amt_power_unconfirmed">అభ్యర్థన సర్వర్‌లోని Intel AMT నిర్వాహకుడికి పంపబడింది. సర్వర్ ఫలితాన్ని తెలియజేయదు, కాబట్టి అమలు నిర్ధారించబడలేదు.</string>
 </resources>

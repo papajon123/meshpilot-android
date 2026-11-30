@@ -11,17 +11,31 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 /** Progress of one Intel AMT KVM WebSocket, as the session reports it to the user. */
 enum class AmtConnectionPhase { Opening, Redirecting, Authenticating, StartingKvm, Negotiating, Streaming }
 
 /** How an Intel AMT KVM WebSocket ended. */
 sealed interface AmtConnectionEnd {
-    /** The relay closed before Intel AMT sent anything: the server could not route to it. */
-    data object NoRoute : AmtConnectionEnd
+    /**
+     * The relay closed before Intel AMT answered StartRedirectionSession. Either the server could not
+     * route to Intel AMT, or Intel AMT refused the session: the server's interceptor
+     * (`interceptor.js`, `processAmtDataEx`) forwards only a successful start reply, so BUSY and
+     * UNSUPPORTED arrive as zero bytes followed by a closed relay. The two cannot be told apart.
+     */
+    data object NoRouteOrRefused : AmtConnectionEnd
+    /** Intel AMT did not finish the handshake and RFB negotiation within the deadline. */
+    data object Timeout : AmtConnectionEnd
     /** The server refused the WebSocket session itself (expired or rejected sign-in). */
     data object SessionRejected : AmtConnectionEnd
+    /** Intel AMT answered with an explicit refusal or data the client cannot accept. */
     data class Protocol(val failure: AmtFailure) : AmtConnectionEnd
+    /** The connection failed or closed during sign-in or KVM start, without an explicit refusal. */
+    data class Interrupted(val error: Throwable?) : AmtConnectionEnd
     /** The WebSocket failed or closed after the desktop was shown. */
     data class Lost(val error: Throwable?) : AmtConnectionEnd
     data object Closed : AmtConnectionEnd
@@ -34,12 +48,18 @@ sealed interface AmtConnectionEnd {
  * (`connectDesktop`, `contype == 2`): `host` is the device node id, `port` 16994 (16995 with TLS),
  * `serverauth=1` asks the server to authenticate to Intel AMT, and `auth` is the user's
  * server-issued authcookie. Inbound data is decoded on OkHttp's reader thread; callbacks run there.
+ *
+ * A healthy WebSocket can keep answering pings while Intel AMT makes no progress, so the
+ * redirection handshake and RFB negotiation share one deadline. [open] and [close] are atomic: a
+ * connection closed before or during [open] cancels the socket it created and reports nothing.
  */
 class AmtKvmConnection(
     private val socketFactory: WebSocket.Factory,
     private val frame: AmtFrame,
     private val listener: Listener,
     private val handshake: AmtRedirectionHandshake = AmtRedirectionHandshake(),
+    private val negotiationTimeoutMillis: Long = NEGOTIATION_TIMEOUT_MILLIS,
+    private val scheduler: ScheduledExecutorService = DEADLINES,
 ) {
     interface Listener {
         fun onPhase(phase: AmtConnectionPhase)
@@ -49,19 +69,35 @@ class AmtKvmConnection(
         fun onEnded(end: AmtConnectionEnd)
     }
 
+    private val lock = Any()
     private val decoder = AmtRfbDecoder(frame)
     @Volatile private var socket: WebSocket? = null
     @Volatile private var ended = false
+    @Volatile private var opened = false
     @Volatile private var paused = false
+    private var deadline: ScheduledFuture<*>? = null
     @Volatile var receivedData = false
         private set
     @Volatile var streaming = false
         private set
 
     fun open(url: String) {
-        check(socket == null) { "Already opened" }
+        synchronized(lock) {
+            check(!opened) { "Already opened" }
+            opened = true
+            if (ended) return
+        }
         listener.onPhase(AmtConnectionPhase.Opening)
-        socket = socketFactory.newWebSocket(Request.Builder().url(url).build(), Callbacks())
+        val created = socketFactory.newWebSocket(Request.Builder().url(url).build(), Callbacks())
+        synchronized(lock) {
+            if (ended) {
+                // Closed while the socket was being created: its owner has already discarded us.
+                created.cancel()
+                return
+            }
+            socket = created
+            deadline = scheduler.schedule({ if (!streaming) end(AmtConnectionEnd.Timeout) }, negotiationTimeoutMillis, TimeUnit.MILLISECONDS)
+        }
     }
 
     /** Sends an RFB client message once the desktop is negotiated. */
@@ -76,45 +112,68 @@ class AmtKvmConnection(
 
     fun requestFull(): Boolean = frame.width > 0 && send(AmtInputEncoder.updateRequest(frame.width, frame.height, incremental = false))
 
+    /** Ends the session on the owner's request; reports [AmtConnectionEnd.Closed] once. */
     fun close() {
-        if (ended) return
-        ended = true
-        socket?.close(NORMAL_CLOSURE, null)
-        socket = null
-        synchronized(decoder) { decoder.close() }
+        val previous = synchronized(lock) {
+            if (ended) return
+            ended = true
+            deadline?.cancel(false)
+            socket.also { socket = null }
+        }
+        previous?.close(NORMAL_CLOSURE, null)
+        releaseDecoder()
         listener.onEnded(AmtConnectionEnd.Closed)
     }
 
     private fun end(value: AmtConnectionEnd) {
-        if (ended) return
-        ended = true
-        socket?.cancel()
-        socket = null
-        synchronized(decoder) { decoder.close() }
+        val previous = synchronized(lock) {
+            if (ended) return
+            ended = true
+            deadline?.cancel(false)
+            socket.also { socket = null }
+        }
+        previous?.cancel()
+        releaseDecoder()
         listener.onEnded(value)
     }
 
+    private fun releaseDecoder() {
+        // A frame being decoded on the reader thread finishes first; the inflater is then released.
+        synchronized(decoder) { decoder.close() }
+    }
+
+    /** Each connection owns exactly one socket, so only the end of the connection matters. */
+    @Suppress("UNUSED_PARAMETER")
+    private fun current(webSocket: WebSocket) = !ended
+
     private inner class Callbacks : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            if (ended || webSocket !== socket) return
+            // onOpen can race with the assignment after newWebSocket returns; adopt the socket here.
+            synchronized(lock) {
+                if (ended) { webSocket.cancel(); return }
+                socket = webSocket
+            }
             listener.onPhase(AmtConnectionPhase.Redirecting)
             webSocket.send(handshake.start().toByteString())
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
-            if (ended || webSocket !== socket) return
+            if (!current(webSocket)) return
             // PerformWSRelayAuth reports a refused session as `{action:'close', cause, msg}`.
             val action = runCatching { JSONObject(text).optString("action") }.getOrNull()
             if (action == "close") end(AmtConnectionEnd.SessionRejected)
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-            if (ended || webSocket !== socket) return
+            if (!current(webSocket)) return
             receivedData = true
             try {
-                synchronized(decoder) { handle(webSocket, bytes.toByteArray()) }
+                synchronized(decoder) { if (!ended) handle(webSocket, bytes.toByteArray()) }
             } catch (error: AmtProtocolException) {
                 end(AmtConnectionEnd.Protocol(error.failure))
+            } catch (error: RuntimeException) {
+                // Never let a decoding or drawing failure escape OkHttp's reader thread.
+                end(AmtConnectionEnd.Protocol(AmtFailure.Protocol))
             }
         }
 
@@ -124,24 +183,23 @@ class AmtKvmConnection(
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            if (ended || webSocket !== socket) return
+            if (!current(webSocket)) return
             end(closedEnd(null))
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            if (ended || webSocket !== socket) return
+            if (!current(webSocket)) return
             end(if (response?.code == 401 || response?.code == 403) AmtConnectionEnd.SessionRejected else closedEnd(t))
         }
     }
 
-    private fun closedEnd(error: Throwable?): AmtConnectionEnd = when {
+    /** Only an explicit Intel AMT message proves a refusal; a closed or failed transport does not. */
+    internal fun closedEnd(error: Throwable?): AmtConnectionEnd = when {
         streaming -> AmtConnectionEnd.Lost(error)
-        !receivedData && error == null -> AmtConnectionEnd.NoRoute
-        handshake.phase == AmtRedirectionHandshake.Phase.Streaming -> AmtConnectionEnd.Protocol(AmtFailure.KvmRefused)
-        handshake.phase == AmtRedirectionHandshake.Phase.AwaitAuthResult ||
-            handshake.phase == AmtRedirectionHandshake.Phase.AwaitChallenge -> AmtConnectionEnd.Protocol(AmtFailure.AuthenticationRejected)
-        error != null -> AmtConnectionEnd.Lost(error)
-        else -> AmtConnectionEnd.NoRoute
+        handshake.phase == AmtRedirectionHandshake.Phase.AwaitStartReply ->
+            if (error != null && receivedData) AmtConnectionEnd.Interrupted(error) else AmtConnectionEnd.NoRouteOrRefused
+        handshake.phase == AmtRedirectionHandshake.Phase.Streaming && error == null -> AmtConnectionEnd.Protocol(AmtFailure.KvmRefused)
+        else -> AmtConnectionEnd.Interrupted(error)
     }
 
     private fun handle(webSocket: WebSocket, bytes: ByteArray) {
@@ -174,6 +232,7 @@ class AmtKvmConnection(
                 is AmtRfbDecoder.Event.Send -> webSocket.send(event.bytes.toByteString())
                 is AmtRfbDecoder.Event.Ready -> {
                     streaming = true
+                    synchronized(lock) { deadline?.cancel(false) }
                     listener.onPhase(AmtConnectionPhase.Streaming)
                     listener.onScreen(event.width, event.height)
                 }
@@ -191,6 +250,12 @@ class AmtKvmConnection(
 
     companion object {
         private const val NORMAL_CLOSURE = 1000
+        /** Covers routing, the digest exchange, KVM start and RFB negotiation. */
+        const val NEGOTIATION_TIMEOUT_MILLIS = 45_000L
+
+        private val DEADLINES: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { task ->
+            Thread(task, "amt-deadline").apply { isDaemon = true }
+        }
 
         /** `wss://<server>/<domain>/webrelay.ashx?p=2&host=<nodeid>&port=&tls=&serverauth=1&auth=`. */
         fun url(baseUrl: HttpUrl, nodeId: String, port: Int, tls: Int, authCookie: String, tls1Only: Boolean = false): String {

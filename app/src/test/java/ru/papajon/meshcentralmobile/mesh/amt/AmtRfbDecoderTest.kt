@@ -145,4 +145,44 @@ class AmtRfbDecoderTest {
         assertEquals(argbWhite, AmtRfbDecoder.rgb565(0xFFFF))
         assertEquals(0xFF848284.toInt(), AmtRfbDecoder.rgb565(0x8410))
     }
+
+    @Test fun screenSizeIsBoundedByTotalPixelsBeforeAnyAllocation() {
+        // Each axis is within the old per-axis limit; together they would need 256 MiB.
+        for (wire in listOf(AmtTestWire.serverInit(8192, 8192), AmtTestWire.serverInit(3841, 2160))) {
+            val frame = AmtFrame()
+            val decoder = AmtRfbDecoder(frame)
+            try {
+                decoder.receive(AmtTestWire.rfbVersion + AmtTestWire.securityTypes + AmtTestWire.securityOk + wire)
+                fail()
+            } catch (error: AmtProtocolException) {
+                assertEquals(AmtFailure.ScreenTooLarge, error.failure)
+            }
+            assertEquals(0, frame.pixels.size)
+        }
+        val (decoder, _) = negotiated()
+        try {
+            decoder.receive(AmtTestWire.updateHeader(1) + AmtTestWire.rect(0, 0, 8192, 8192, -223))
+            fail()
+        } catch (error: AmtProtocolException) {
+            assertEquals(AmtFailure.ScreenTooLarge, error.failure)
+        }
+        val (fits, frame) = negotiated()
+        fits.receive(AmtTestWire.updateHeader(1) + AmtTestWire.rect(0, 0, 3840, 2160, -223))
+        assertEquals(3840 * 2160, frame.pixels.size)
+        frame.release()
+        assertEquals(0, frame.pixels.size)
+        assertEquals(null, frame.takeDirty())
+    }
+
+    @Test fun shrinkingTwiceKeepsTheDirtyRegionInsideTheNewScreen() {
+        val (decoder, frame) = negotiated(width = 64, height = 64)
+        frame.takeDirty()
+        // A display-mode switch: two DesktopSize rectangles and a tile, all in one update.
+        decoder.receive(AmtTestWire.updateHeader(3) + AmtTestWire.rect(0, 0, 1024, 768, -223) +
+            AmtTestWire.rect(0, 0, 640, 480, -223) + AmtTestWire.zrleStored(600, 440, 64, 64, bytes(1) + pixel(red)))
+        assertEquals(640 to 480, frame.width to frame.height)
+        val dirty = frame.takeDirty()!!
+        assertTrue(dirty.contentToString(), dirty[2] <= 640 && dirty[3] <= 480)
+        assertEquals(argbRed, frame.pixel(639, 479))
+    }
 }

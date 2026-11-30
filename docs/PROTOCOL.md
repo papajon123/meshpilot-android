@@ -1227,10 +1227,13 @@ Audited from upstream source at `Ylianst/MeshCentral` 1.3.2 (commit `0befd04`):
 `nodes`/`changenode` carry `node.intelamt`: `state` (0 not activated, 1 in provisioning,
 2 activated), `flags` (2 = Client Control Mode, 4 = Admin Control Mode), `ver`, `sku`, `tls`,
 `user` and `pass`. `CloneSafeNode` replaces a stored password with `pass: 1`; the browser and this
-app never receive it. `node.conn` bit 2 is a CIRA connection, bit 4 a local-network route.
+app never receive it. `node.conn` bit 2 is a CIRA connection, bit 4 a local-network route. A
+`changenode` that carries `intelamt` updates only the fields it sends, except `user`: the web panel
+deletes it when absent, and the Intel AMT manager removes stored credentials by deleting it.
 
 The web panel shows **HW Connect** for an activated device (`state == 2`); for an agent-managed
-device (`mtype != 1`) it also needs `ver` and either no `sku` or `sku & 8` (KVM). The button is enabled
+device it also needs `ver`; a reported `sku` must include 8 (KVM) on every device, including an
+agentless one, whose desktop the web panel shows when the SKU is unknown. The button is enabled
 only with `conn & 6`. Rights: remote control (8); the desktop tab is hidden by "no desktop" (0x10000)
 and the Intel AMT tab by "no Intel AMT" (0x800) unless the account has full rights. Without a stored
 `intelamt.user` the web panel first asks for credentials (`changedevice` with `intelamt.user/pass`,
@@ -1260,6 +1263,14 @@ digest messages with its own, computed from the stored account. The browser ther
 placeholder account `*` with password `*`; MeshPilot does the same and never holds an Intel AMT
 password. After `AuthenticateSessionReply` success the interceptor passes bytes through unchanged.
 If the server has recording enabled for protocol 101 it first sends `0xF0`.
+
+The interceptor forwards a `StartRedirectionSessionReply` only when its status is success
+(`processAmtDataEx`); for BUSY, UNSUPPORTED or ERROR it forwards nothing and keeps the bytes, so the
+client sees no reply and then, when Intel AMT or the server closes, a closed relay. A refusal is
+therefore indistinguishable from a missing route, and a session can also stall with a healthy
+WebSocket. MeshPilot reports "unreachable or refused" and ends any handshake and RFB negotiation that
+has not finished within 45 seconds. A transport failure during sign-in is reported as an interruption;
+only an explicit second challenge or failure status means the stored account was rejected.
 
 ### Redirection handshake (client view)
 
@@ -1298,6 +1309,17 @@ upstream's in-band data channel to a Mesh Agent. Upstream's Intel AMT variant of
 The decoder also accepts a standard zlib header on the first compressed tile. FramebufferUpdate,
 Bell and ServerCutText (ignored) are handled; any other message ends the session.
 
+The web panel only notes frame buffers above 9,216,000 bytes (16-bit 2560x1800) as ones Intel AMT
+may not handle (disconnect code 50002); it refuses nothing. MeshPilot bounds memory instead: it checks
+the total size before allocating anything and refuses screens above 3840x2160 pixels; a
+DesktopSize change drops the old buffer first and restarts the changed region at the new size, and the
+bitmap is always recreated at the decoded size before pixels are copied.
+
+Input policy: the server's Intel AMT relay checks only remote control and "no Intel AMT"; it does not
+enforce view-only. The web panel's `inputAllowed` is applied at every input event: no input when
+`features2 & 0x2000` (domain `desktop.viewonly`), otherwise full rights or remote control without
+256 (view only) and 4096 (limited input). Unknown rights or features allow no input.
+
 Input: `04 down 00 00 keysym:u32` and `05 mask x:u16 y:u16` (mask 1 left, 2 middle, 4 right, 8/16
 wheel). Intel AMT accepts Latin-1 and miscellany keysyms. The app's Windows virtual-key codes are
 mapped to the keysyms upstream sends (letters lower case unless Shift is held, number pad as digits,
@@ -1310,8 +1332,8 @@ Windows keys `FFE7`/`FFE8`); typed text outside Latin-1 cannot be sent. Ctrl+Alt
 312 (reset to BIOS) (the others need reset/off 0x40000) for an activated device with `conn & 6`;
 "no Intel AMT" refuses them unless the account has full rights. `meshuser.js` turns them into an
 `amtpoweraction` event that only the server's Intel AMT manager executes (`serverinfo.features2 & 1`),
-and it always answers `ok`, so the app reports a request sent and then observes the device as for
-agent power actions. Serial-over-LAN, IDE redirection, PXE boot, One Click Recovery and Intel AMT
+and it always answers `ok`. The app offers these actions only when that bit is reported and reports
+the request as sent and unconfirmed; agent connectivity says nothing about a hardware power state. Serial-over-LAN, IDE redirection, PXE boot, One Click Recovery and Intel AMT
 credential editing are not implemented.
 
 ### Chosen approach and rejected alternatives

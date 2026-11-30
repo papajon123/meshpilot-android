@@ -52,7 +52,13 @@ data class IntelAmtInfo(
             )
         }
 
-        /** A partial update keeps fields the server did not resend. */
+        /**
+         * A `changenode` that carries `intelamt` updates it as the web panel does
+         * (`default.handlebars`, node change handler): absent state, flags, version, SKU and TLS keep
+         * their values, but an absent `user` deletes it. The Intel AMT manager removes the stored
+         * account by deleting `intelamt.user` (`amtmanager.js`), so keeping the old name would offer a
+         * session the server can no longer authenticate.
+         */
         fun merge(existing: IntelAmtInfo?, incoming: IntelAmtInfo?): IntelAmtInfo? {
             if (incoming == null) return existing
             if (existing == null) return incoming
@@ -62,7 +68,7 @@ data class IntelAmtInfo(
                 version = incoming.version ?: existing.version,
                 sku = incoming.sku ?: existing.sku,
                 tls = incoming.tls ?: existing.tls,
-                user = incoming.user ?: existing.user,
+                user = incoming.user,
             )
         }
 
@@ -109,11 +115,11 @@ object IntelAmtPolicy {
                 rights and MeshRights.NO_DESKTOP != 0) return AmtKvmAvailability.Denied
         }
         if (!amt.activated) return AmtKvmAvailability.NotActivated
-        // An Intel AMT-only device (mtype 1) does not report version/SKU through an agent.
-        if (device.mtype != MTYPE_AMT_ONLY) {
-            if (amt.version == null) return AmtKvmAvailability.NoKvm
-            if (amt.sku != null && amt.sku and IntelAmtInfo.SKU_KVM == 0) return AmtKvmAvailability.NoKvm
-        }
+        // A reported SKU without the KVM bit rules KVM out on every device. An agent-managed device
+        // also needs the version (web panel "HW Connect"); an agentless Intel AMT device may report
+        // neither, and the web panel still shows its desktop when the SKU is unknown.
+        if (amt.sku != null && amt.sku and IntelAmtInfo.SKU_KVM == 0) return AmtKvmAvailability.NoKvm
+        if (!agentless(device) && amt.version == null) return AmtKvmAvailability.NoKvm
         if (!amt.credentialsStored) return AmtKvmAvailability.NoCredentials
         if (!routable(device)) return AmtKvmAvailability.NotConnected
         return AmtKvmAvailability.Available
@@ -123,13 +129,26 @@ object IntelAmtPolicy {
     fun routable(device: MeshDevice): Boolean =
         device.conn and (MeshConnectivity.CIRA or MeshConnectivity.AMT_LOCAL) != 0
 
-    /** View-only and limited-input grants open the screen without sending keyboard or pointer input. */
-    fun inputAllowed(device: MeshDevice): Boolean {
-        val rights = device.rights ?: return true
+    /** `agent == null` in the web panel: an Intel AMT-only device without a Mesh Agent. */
+    fun agentless(device: MeshDevice): Boolean = device.mtype == MTYPE_AMT_ONLY || device.agentId == null
+
+    /**
+     * The web panel's `inputAllowed` (`default.handlebars`, `deskUpdateButtons`): no input when the
+     * domain makes the desktop view-only (`features2 & 0x2000`, `webserver.js`
+     * `getDomainUserFeatures`), otherwise full rights or remote control without "remote view only"
+     * (256) and "limited input" (4096). The server's Intel AMT relay does not enforce view-only, so
+     * this check is the only one; unknown rights or features therefore allow no input.
+     */
+    fun inputAllowed(device: MeshDevice?, features2: Long?): Boolean {
+        if (device == null || features2 == null || features2 and FEATURE2_DESKTOP_VIEW_ONLY != 0L) return false
+        val rights = device.rights ?: return false
         if (rights == MeshRights.FULL) return true
         return rights and MeshRights.REMOTE_CONTROL != 0 &&
             rights and (MeshRights.REMOTE_VIEW or MeshRights.DESKTOP_LIMITED_INPUT) == 0
     }
+
+    const val FEATURE2_AMT_MANAGER = 0x1L
+    const val FEATURE2_DESKTOP_VIEW_ONLY = 0x2000L
 
     /**
      * The web panel opens the TLS redirection port only when the device is reached on the local

@@ -210,6 +210,12 @@ class DeviceInspectorController(private val client: MeshCentralClient, val nodeI
         ru.papajon.meshcentralmobile.mesh.control.ControlReplyPolicy.failure(command.getString("action"), reply)?.let {
             throw ru.papajon.meshcentralmobile.mesh.control.ControlRequestException("server_rejected", it)
         }
+        if (action.intelAmt) {
+            // The server dispatches Intel AMT power to its manager and answers before anything happens;
+            // agent connectivity says nothing about a hardware power state (an AMT-only computer has no agent).
+            mutable.update { it.copy(notice = UiText.resource(R.string.amt_power_unconfirmed)) }
+            return@perform
+        }
         mutable.update { it.copy(notice = UiText.resource(R.string.workspace_power_pending)) }
         var sawOffline = target.conn and 1 == 0
         var observedReturn = false

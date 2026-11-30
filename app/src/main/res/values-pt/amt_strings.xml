@@ -4,7 +4,7 @@
     <string name="amt_status_opening">Conectando ao Intel AMT pelo servidor…</string>
     <string name="amt_status_authenticating">O servidor está entrando no Intel AMT…</string>
     <string name="amt_status_starting">Iniciando a área de trabalho remota do Intel AMT…</string>
-    <string name="amt_error_no_route">O servidor não conseguiu alcançar o Intel AMT neste computador. Verifique se o Intel AMT está conectado via CIRA ou na rede local do servidor e tente novamente.</string>
+    <string name="amt_error_no_route">O servidor não conseguiu alcançar o Intel AMT neste computador, ou o Intel AMT recusou a sessão, por exemplo porque outro visualizador está conectado. Verifique se o Intel AMT está conectado via CIRA ou na rede local do servidor e tente novamente.</string>
     <string name="amt_error_session">O servidor não aceitou sua sessão para o Intel AMT. Entre novamente e tente de novo.</string>
     <string name="amt_error_busy">O Intel AMT recusou a área de trabalho remota: está ocupado (outro visualizador pode estar conectado) ou não oferece suporte a redirecionamento.</string>
     <string name="amt_error_auth">O Intel AMT rejeitou a conta salva no servidor. Atualize as credenciais do Intel AMT no painel web do MeshCentral.</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">Desligar %1$s pelo Intel AMT. É um desligamento forçado: trabalhos não salvos serão perdidos.</string>
     <string name="amt_confirm_reset">Reiniciar %1$s pelo Intel AMT. É uma reinicialização forçada: trabalhos não salvos serão perdidos.</string>
     <string name="amt_confirm_reset_bios">Reiniciar %1$s na configuração da BIOS pelo Intel AMT. É uma reinicialização forçada: trabalhos não salvos serão perdidos.</string>
+    <string name="amt_error_timeout">O Intel AMT não iniciou a área de trabalho remota a tempo. Tente novamente mais tarde.</string>
+    <string name="amt_error_auth_method">O Intel AMT não oferece o método de entrada usado pelo MeshCentral (autenticação digest). Verifique as configurações do Intel AMT no painel web.</string>
+    <string name="amt_error_interrupted">A conexão foi fechada enquanto o servidor entrava no Intel AMT. Tente novamente.</string>
+    <string name="amt_error_screen_too_large">A tela do computador é maior do que o aplicativo consegue mostrar pelo Intel AMT. Reduza a resolução ou use o painel web.</string>
+    <string name="amt_power_unconfirmed">A solicitação foi enviada ao gerenciador do Intel AMT no servidor. O servidor não informa o resultado, então ela não está confirmada.</string>
 </resources>

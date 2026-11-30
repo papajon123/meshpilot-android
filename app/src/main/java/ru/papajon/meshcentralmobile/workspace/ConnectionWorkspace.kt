@@ -408,7 +408,10 @@ class ConnectionWorkspace private constructor(private val application: Applicati
             OpenSession(id, device.nodeId, device.name, DeviceTab.Desktop, onClose = client::disconnectDesktop)
         } == null) { message = UiText.resource(R.string.workspace_capacity); return false }
         // The same computer's desktop slot may hold an Intel AMT session; the agent desktop replaces it.
-        if (client.desktopState.value.transport == ru.papajon.meshcentralmobile.mesh.DesktopTransport.IntelAmt) client.connectDesktop(device)
+        if (client.desktopState.value.transport == ru.papajon.meshcentralmobile.mesh.DesktopTransport.IntelAmt) {
+            refusalWatchers.remove(id)?.cancel()
+            client.connectDesktop(device)
+        }
         return showDesktop(device)
     }
 
@@ -426,12 +429,30 @@ class ConnectionWorkspace private constructor(private val application: Applicati
         if (existing == null && registry.admit(id) {
             OpenSession(id, device.nodeId, device.name, DeviceTab.Desktop, onClose = client::disconnectDesktop)
         } == null) { message = UiText.resource(R.string.workspace_capacity); return false }
-        if (!client.connectAmtDesktop(device)) {
+        val generation = client.connectAmtDesktop(device)
+        if (generation == null) {
             if (existing == null) registry.close(id)
             sessions = registry.values()
             return false
         }
+        watchAmtFailure(id, device.nodeId, generation)
         return showDesktop(device)
+    }
+
+    /**
+     * Intel AMT refused, timed out or could not be reached: a terminal end that only a new attempt can
+     * change. Release the desktop slot, as a refused terminal or file session does, and keep the reason.
+     */
+    private fun watchAmtFailure(id: String, nodeId: String, since: Long) {
+        refusalWatchers.remove(id)?.cancel()
+        refusalWatchers[id] = scope.launch {
+            val failure = ru.papajon.meshcentralmobile.mesh.amt.awaitAmtTerminalFailure(client.amtFailures, nodeId, since)
+            refusalWatchers.remove(id)
+            if (registry.get(id) != null) {
+                closeSession(id)
+                message = failure.reason
+            }
+        }
     }
 
     private fun showDesktop(device: MeshDevice): Boolean {

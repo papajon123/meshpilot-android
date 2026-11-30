@@ -125,9 +125,11 @@ Physical-phone acceptance, Windows/systemd service mutations, TalkBack, OEM back
 - Intel AMT credentials stay on the server: the app does not show, enter or change them. Without stored credentials the device explains that they must be added in the web panel.
 - The Intel AMT entry appears only when the server reports Intel AMT for the device. Activation, the KVM edition, rights and a CIRA or local-network connection decide whether it can be opened; each refusal is shown in words.
 - Intel AMT in Client Control Mode can require a user-consent code shown on the remote screen. The app, like the default web panel, does not enter it; the session then fails with an explanation.
-- Intel AMT allows one KVM viewer at a time. There is no automatic reconnect; Retry opens a new session.
+- Intel AMT allows one KVM viewer at a time. The server forwards only a successful start reply, so a busy or refusing Intel AMT looks the same as an unreachable one; the message names both. The handshake and negotiation must finish within 45 seconds. A refusal, timeout or sign-in failure closes the session and frees the desktop slot with the reason; a desktop dropped after it was shown keeps its slot for Retry. There is no automatic reconnect apart from upstream's single TLS 1.0 retry.
+- Keyboard and pointer input follow the web panel: none in a domain configured for view-only desktops, with "remote view only" or "limited input" rights, or while the rights or server features are unknown. The policy is re-read at every input event and on Retry, because the server's Intel AMT relay does not enforce view-only itself.
+- Screens above 3840x2160 pixels are refused with an explanation, so the frame and its bitmap stay within 64 MiB; both are freed when the session ends.
 - The image is Intel AMT's 16-bit colour stream. Quality, scaling, monitor selection and the clipboard are Mesh Agent features and are hidden for Intel AMT. Typed text is limited to Latin-1; other characters are skipped.
-- Intel AMT power on, power off, reset and reset to BIOS need the server's Intel AMT manager. The server answers before acting, so the app reports a request, not a result. Serial-over-LAN, IDE redirection, PXE boot and One Click Recovery are not implemented.
+- Intel AMT power on, power off, reset and reset to BIOS are offered only when the server reports its Intel AMT manager. The server answers before acting and the app cannot observe a hardware power state, so it reports the request as sent and unconfirmed. Serial-over-LAN, IDE redirection, PXE boot and One Click Recovery are not implemented.
 
 ## Clipboard and text input
 

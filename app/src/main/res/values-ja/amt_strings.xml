@@ -4,7 +4,7 @@
     <string name="amt_status_opening">サーバー経由で Intel AMT に接続しています…</string>
     <string name="amt_status_authenticating">サーバーが Intel AMT にサインインしています…</string>
     <string name="amt_status_starting">Intel AMT リモートデスクトップを開始しています…</string>
-    <string name="amt_error_no_route">サーバーがこのコンピューターの Intel AMT に到達できませんでした。Intel AMT が CIRA 経由またはサーバーのローカルネットワークで接続されていることを確認して、もう一度お試しください。</string>
+    <string name="amt_error_no_route">サーバーがこのコンピューターの Intel AMT に到達できなかったか、Intel AMT がセッションを拒否しました（別のビューアーが接続している場合など）。Intel AMT が CIRA 経由またはサーバーのローカルネットワークで接続されていることを確認して、もう一度お試しください。</string>
     <string name="amt_error_session">サーバーは Intel AMT 用のセッションを受け付けませんでした。もう一度サインインしてから再試行してください。</string>
     <string name="amt_error_busy">Intel AMT がリモートデスクトップを拒否しました: 使用中（別のビューアーが接続している可能性があります）か、リダイレクトに対応していません。</string>
     <string name="amt_error_auth">Intel AMT がサーバーに保存されたアカウントを拒否しました。MeshCentral の Web パネルで Intel AMT の資格情報を更新してください。</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">Intel AMT で %1$s の電源を切ります。強制電源オフのため、保存されていない作業は失われます。</string>
     <string name="amt_confirm_reset">Intel AMT で %1$s をリセットします。強制リセットのため、保存されていない作業は失われます。</string>
     <string name="amt_confirm_reset_bios">Intel AMT で %1$s をリセットして BIOS セットアップを開きます。強制リセットのため、保存されていない作業は失われます。</string>
+    <string name="amt_error_timeout">Intel AMT が時間内にリモートデスクトップを開始しませんでした。しばらくしてからもう一度お試しください。</string>
+    <string name="amt_error_auth_method">Intel AMT は MeshCentral が使うサインイン方式（ダイジェスト認証）に対応していません。Web パネルで Intel AMT の設定を確認してください。</string>
+    <string name="amt_error_interrupted">サーバーが Intel AMT にサインインしている間に接続が閉じられました。もう一度お試しください。</string>
+    <string name="amt_error_screen_too_large">コンピューターの画面が、アプリが Intel AMT で表示できるサイズを超えています。解像度を下げるか、Web パネルを使用してください。</string>
+    <string name="amt_power_unconfirmed">要求はサーバーの Intel AMT マネージャーに送信されました。サーバーは結果を報告しないため、実行は確認されていません。</string>
 </resources>

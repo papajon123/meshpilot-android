@@ -4,7 +4,7 @@
     <string name="amt_status_opening">Menghubungkan ke Intel AMT melalui server…</string>
     <string name="amt_status_authenticating">Server sedang masuk ke Intel AMT…</string>
     <string name="amt_status_starting">Memulai desktop jarak jauh Intel AMT…</string>
-    <string name="amt_error_no_route">Server tidak dapat menjangkau Intel AMT di komputer ini. Pastikan Intel AMT terhubung melalui CIRA atau berada di jaringan lokal server, lalu coba lagi.</string>
+    <string name="amt_error_no_route">Server tidak dapat menjangkau Intel AMT di komputer ini, atau Intel AMT menolak sesi, misalnya karena penampil lain sedang terhubung. Pastikan Intel AMT terhubung melalui CIRA atau berada di jaringan lokal server, lalu coba lagi.</string>
     <string name="amt_error_session">Server tidak menerima sesi Anda untuk Intel AMT. Masuk lagi, lalu coba lagi.</string>
     <string name="amt_error_busy">Intel AMT menolak desktop jarak jauh: sedang sibuk (mungkin ada penampil lain yang terhubung) atau tidak mendukung pengalihan.</string>
     <string name="amt_error_auth">Intel AMT menolak akun yang tersimpan di server. Perbarui kredensial Intel AMT di panel web MeshCentral.</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">Matikan %1$s melalui Intel AMT. Ini adalah pematian paksa: pekerjaan yang belum disimpan akan hilang.</string>
     <string name="amt_confirm_reset">Reset %1$s melalui Intel AMT. Ini adalah reset paksa: pekerjaan yang belum disimpan akan hilang.</string>
     <string name="amt_confirm_reset_bios">Reset %1$s ke pengaturan BIOS melalui Intel AMT. Ini adalah reset paksa: pekerjaan yang belum disimpan akan hilang.</string>
+    <string name="amt_error_timeout">Intel AMT tidak memulai desktop jarak jauh tepat waktu. Coba lagi nanti.</string>
+    <string name="amt_error_auth_method">Intel AMT tidak menawarkan metode masuk yang digunakan MeshCentral (autentikasi digest). Periksa pengaturan Intel AMT di panel web.</string>
+    <string name="amt_error_interrupted">Koneksi tertutup saat server sedang masuk ke Intel AMT. Coba lagi.</string>
+    <string name="amt_error_screen_too_large">Layar komputer lebih besar dari yang dapat ditampilkan aplikasi melalui Intel AMT. Turunkan resolusi layar atau gunakan panel web.</string>
+    <string name="amt_power_unconfirmed">Permintaan dikirim ke pengelola Intel AMT di server. Server tidak melaporkan hasilnya, jadi belum dikonfirmasi.</string>
 </resources>

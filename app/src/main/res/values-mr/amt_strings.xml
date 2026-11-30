@@ -4,7 +4,7 @@
     <string name="amt_status_opening">सर्व्हरद्वारे Intel AMT शी जोडत आहे…</string>
     <string name="amt_status_authenticating">सर्व्हर Intel AMT मध्ये साइन इन करत आहे…</string>
     <string name="amt_status_starting">Intel AMT रिमोट डेस्कटॉप सुरू करत आहे…</string>
-    <string name="amt_error_no_route">सर्व्हर या संगणकावरील Intel AMT पर्यंत पोहोचू शकला नाही. Intel AMT, CIRA द्वारे किंवा सर्व्हरच्या स्थानिक नेटवर्कवर जोडलेला आहे का ते तपासा आणि पुन्हा प्रयत्न करा.</string>
+    <string name="amt_error_no_route">सर्व्हर या संगणकावरील Intel AMT पर्यंत पोहोचू शकला नाही, किंवा Intel AMT ने सत्र नाकारले, उदा. दुसरा दर्शक जोडलेला असल्यामुळे. Intel AMT, CIRA द्वारे किंवा सर्व्हरच्या स्थानिक नेटवर्कवर जोडलेला आहे का ते तपासा आणि पुन्हा प्रयत्न करा.</string>
     <string name="amt_error_session">सर्व्हरने Intel AMT साठी तुमचे सत्र स्वीकारले नाही. पुन्हा साइन इन करा आणि पुन्हा प्रयत्न करा.</string>
     <string name="amt_error_busy">Intel AMT ने रिमोट डेस्कटॉप नाकारला: तो व्यस्त आहे (कदाचित दुसरा दर्शक जोडलेला आहे) किंवा रीडायरेक्शनला समर्थन देत नाही.</string>
     <string name="amt_error_auth">Intel AMT ने सर्व्हरवर जतन केलेले खाते नाकारले. MeshCentral वेब पॅनेलमध्ये Intel AMT क्रेडेन्शियल्स अपडेट करा.</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">Intel AMT द्वारे %1$s बंद करा. हे सक्तीने बंद करणे आहे: जतन न केलेले काम गमावले जाईल.</string>
     <string name="amt_confirm_reset">Intel AMT द्वारे %1$s रीसेट करा. हे सक्तीचे रीसेट आहे: जतन न केलेले काम गमावले जाईल.</string>
     <string name="amt_confirm_reset_bios">Intel AMT द्वारे %1$s ला BIOS सेटअपमध्ये रीसेट करा. हे सक्तीचे रीसेट आहे: जतन न केलेले काम गमावले जाईल.</string>
+    <string name="amt_error_timeout">Intel AMT ने वेळेत रिमोट डेस्कटॉप सुरू केला नाही. नंतर पुन्हा प्रयत्न करा.</string>
+    <string name="amt_error_auth_method">MeshCentral वापरत असलेली साइन-इन पद्धत (डायजेस्ट प्रमाणीकरण) Intel AMT देत नाही. वेब पॅनेलमध्ये Intel AMT सेटिंग्ज तपासा.</string>
+    <string name="amt_error_interrupted">सर्व्हर Intel AMT मध्ये साइन इन करत असताना कनेक्शन बंद झाले. पुन्हा प्रयत्न करा.</string>
+    <string name="amt_error_screen_too_large">संगणकाची स्क्रीन ॲप Intel AMT द्वारे दाखवू शकते त्यापेक्षा मोठी आहे. रिझोल्यूशन कमी करा किंवा वेब पॅनेल वापरा.</string>
+    <string name="amt_power_unconfirmed">विनंती सर्व्हरच्या Intel AMT व्यवस्थापकाकडे पाठवली. सर्व्हर निकाल कळवत नाही, त्यामुळे अंमलबजावणीची पुष्टी झालेली नाही.</string>
 </resources>

@@ -4,7 +4,7 @@
     <string name="amt_status_opening">Verbindung zu Intel AMT über den Server…</string>
     <string name="amt_status_authenticating">Der Server meldet sich bei Intel AMT an…</string>
     <string name="amt_status_starting">Intel-AMT-Remotedesktop wird gestartet…</string>
-    <string name="amt_error_no_route">Der Server konnte Intel AMT auf diesem Computer nicht erreichen. Prüfen Sie, ob Intel AMT über CIRA oder im lokalen Netz des Servers verbunden ist, und versuchen Sie es erneut.</string>
+    <string name="amt_error_no_route">Der Server konnte Intel AMT auf diesem Computer nicht erreichen, oder Intel AMT hat die Sitzung abgelehnt, etwa weil ein anderer Betrachter verbunden ist. Prüfen Sie, ob Intel AMT über CIRA oder im lokalen Netz des Servers verbunden ist, und versuchen Sie es erneut.</string>
     <string name="amt_error_session">Der Server hat Ihre Sitzung für Intel AMT nicht akzeptiert. Melden Sie sich erneut an und versuchen Sie es noch einmal.</string>
     <string name="amt_error_busy">Intel AMT hat den Remotedesktop abgelehnt: Es ist belegt (möglicherweise ist ein anderer Betrachter verbunden) oder unterstützt keine Umleitung.</string>
     <string name="amt_error_auth">Intel AMT hat das auf dem Server gespeicherte Konto abgelehnt. Aktualisieren Sie die Intel-AMT-Zugangsdaten im MeshCentral-Webportal.</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">%1$s über Intel AMT ausschalten. Dies ist ein hartes Ausschalten: Nicht gespeicherte Arbeit geht verloren.</string>
     <string name="amt_confirm_reset">%1$s über Intel AMT zurücksetzen. Dies ist ein harter Reset: Nicht gespeicherte Arbeit geht verloren.</string>
     <string name="amt_confirm_reset_bios">%1$s über Intel AMT in das BIOS-Setup neu starten. Dies ist ein harter Reset: Nicht gespeicherte Arbeit geht verloren.</string>
+    <string name="amt_error_timeout">Intel AMT hat den Remotedesktop nicht rechtzeitig gestartet. Versuchen Sie es später erneut.</string>
+    <string name="amt_error_auth_method">Intel AMT bietet die Anmeldemethode von MeshCentral (Digest-Authentifizierung) nicht an. Prüfen Sie die Intel-AMT-Einstellungen im Webportal.</string>
+    <string name="amt_error_interrupted">Die Verbindung wurde geschlossen, während sich der Server bei Intel AMT anmeldete. Versuchen Sie es erneut.</string>
+    <string name="amt_error_screen_too_large">Der Bildschirm des Computers ist größer, als die App über Intel AMT anzeigen kann. Verringern Sie die Auflösung oder verwenden Sie das Webportal.</string>
+    <string name="amt_power_unconfirmed">Die Anfrage wurde an den Intel-AMT-Manager des Servers gesendet. Der Server meldet kein Ergebnis, daher ist sie nicht bestätigt.</string>
 </resources>

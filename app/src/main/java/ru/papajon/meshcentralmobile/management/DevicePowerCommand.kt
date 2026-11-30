@@ -9,7 +9,8 @@ import ru.papajon.meshcentralmobile.mesh.amt.IntelAmtPolicy
 object DevicePowerCommand {
     /**
      * [amtManager] is `features2 & 1` from `serverinfo`: the server only executes Intel AMT power
-     * actions (`amtpoweraction`) when its Intel AMT manager runs. Null means not reported.
+     * actions (`amtpoweraction`, `amtmanager.js`) when its Intel AMT manager runs, yet `meshuser.js`
+     * answers `ok` either way. Intel AMT actions are therefore offered only when the bit is reported set.
      */
     fun available(device: MeshDevice, current: Boolean, amtManager: Boolean? = null): Set<DevicePowerAction> = buildSet {
         val rights = device.rights ?: return@buildSet
@@ -31,7 +32,7 @@ object DevicePowerCommand {
      */
     private fun amtActions(device: MeshDevice, rights: Int, amtManager: Boolean?): Set<DevicePowerAction> = buildSet {
         val amt = device.intelAmt ?: return@buildSet
-        if (amtManager == false || !amt.activated || !IntelAmtPolicy.routable(device)) return@buildSet
+        if (amtManager != true || !amt.activated || !IntelAmtPolicy.routable(device)) return@buildSet
         if (rights != MeshRights.FULL && rights and MeshRights.NO_AMT != 0) return@buildSet
         if (rights and MeshRights.WAKE_DEVICE != 0) add(DevicePowerAction.AmtPowerOn)
         if (rights and MeshRights.RESET_OFF != 0) {

@@ -29,10 +29,15 @@ class IntelAmtPolicyTest {
         assertNull(MeshControlParser.parseNode(JSONObject("""{"_id":"node//x","conn":1}"""), "")!!.intelAmt)
     }
 
-    @Test fun partialChangeKeepsEarlierFields() {
-        val merged = IntelAmtInfo.merge(activated, IntelAmtInfo(state = 2))
-        assertEquals(activated, merged)
-        assertEquals("", IntelAmtInfo.merge(activated, IntelAmtInfo(user = ""))!!.user)
+    @Test fun partialChangeKeepsFieldsButAnAbsentUserClearsTheStoredAccount() {
+        // default.handlebars deletes intelamt.user when a changenode omits it; amtmanager.js removes it that way.
+        val merged = IntelAmtInfo.merge(activated, IntelAmtInfo(state = 2))!!
+        assertEquals(activated.copy(user = null), merged)
+        assertFalse(merged.credentialsStored)
+        assertEquals("admin", IntelAmtInfo.merge(activated, IntelAmtInfo(user = "admin"))!!.user)
+        assertEquals(activated, IntelAmtInfo.merge(activated, null))
+        val device = device(amt = merged)
+        assertEquals(AmtKvmAvailability.NoCredentials, IntelAmtPolicy.kvm(device))
     }
 
     @Test fun availabilityFollowsTheWebPanelHardwareConnectRules() {
@@ -45,8 +50,9 @@ class IntelAmtPolicyTest {
         assertEquals(AmtKvmAvailability.NotActivated, IntelAmtPolicy.kvm(device(amt = activated.copy(state = 0))))
         assertEquals(AmtKvmAvailability.NoKvm, IntelAmtPolicy.kvm(device(amt = activated.copy(sku = 16))))
         assertEquals(AmtKvmAvailability.NoKvm, IntelAmtPolicy.kvm(device(amt = activated.copy(version = null))))
-        // An Intel AMT-only device (mtype 1) does not need version/SKU.
+        // An agentless Intel AMT device does not need version/SKU, but a reported non-KVM SKU still rules KVM out.
         assertEquals(AmtKvmAvailability.Available, IntelAmtPolicy.kvm(device(amt = activated.copy(version = null, sku = null), mtype = 1, agent = null)))
+        assertEquals(AmtKvmAvailability.NoKvm, IntelAmtPolicy.kvm(device(amt = activated.copy(version = null, sku = 16), mtype = 1, agent = null)))
         assertEquals(AmtKvmAvailability.NoCredentials, IntelAmtPolicy.kvm(device(amt = activated.copy(user = ""))))
         assertEquals(AmtKvmAvailability.Denied, IntelAmtPolicy.kvm(device(rights = MeshRights.REMOTE_VIEW)))
         assertEquals(AmtKvmAvailability.Denied, IntelAmtPolicy.kvm(device(rights = MeshRights.REMOTE_CONTROL or MeshRights.NO_AMT)))
@@ -54,10 +60,18 @@ class IntelAmtPolicyTest {
         assertEquals(AmtKvmAvailability.Available, IntelAmtPolicy.kvm(device(rights = MeshRights.REMOTE_CONTROL)))
     }
 
-    @Test fun limitedGrantsDoNotSendInput() {
-        assertTrue(IntelAmtPolicy.inputAllowed(device(rights = MeshRights.REMOTE_CONTROL)))
-        assertFalse(IntelAmtPolicy.inputAllowed(device(rights = MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW)))
-        assertFalse(IntelAmtPolicy.inputAllowed(device(rights = MeshRights.REMOTE_CONTROL or MeshRights.DESKTOP_LIMITED_INPUT)))
+    @Test fun inputFollowsTheWebPanelPolicy() {
+        val open = 0L
+        assertTrue(IntelAmtPolicy.inputAllowed(device(rights = MeshRights.FULL), open))
+        assertTrue(IntelAmtPolicy.inputAllowed(device(rights = MeshRights.REMOTE_CONTROL), open))
+        assertFalse(IntelAmtPolicy.inputAllowed(device(rights = MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW), open))
+        assertFalse(IntelAmtPolicy.inputAllowed(device(rights = MeshRights.REMOTE_CONTROL or MeshRights.DESKTOP_LIMITED_INPUT), open))
+        // A view-only domain (features2 & 0x2000) blocks input even with full rights.
+        assertFalse(IntelAmtPolicy.inputAllowed(device(rights = MeshRights.FULL), 0x2000L))
+        // The Intel AMT relay does not enforce view-only, so unknown rights or features allow nothing.
+        assertFalse(IntelAmtPolicy.inputAllowed(device(rights = null), open))
+        assertFalse(IntelAmtPolicy.inputAllowed(device(rights = MeshRights.FULL), null))
+        assertFalse(IntelAmtPolicy.inputAllowed(null, open))
     }
 
     @Test fun tlsPortOnlyForTheLocalNetworkWithTls() {
@@ -104,18 +118,20 @@ class IntelAmtPolicyTest {
     @Test fun powerActionsUseIntelAmtActionTypes() {
         val online = device(conn = 2, agent = null, mtype = 1)
         assertEquals(setOf(DevicePowerAction.AmtPowerOn, DevicePowerAction.AmtPowerOff, DevicePowerAction.AmtReset, DevicePowerAction.AmtResetToBios),
-            DevicePowerCommand.available(online, true))
+            DevicePowerCommand.available(online, true, amtManager = true))
+        // Only the server's Intel AMT manager executes these, and the server answers ok regardless.
         assertTrue(DevicePowerCommand.available(online, true, amtManager = false).isEmpty())
-        assertEquals(setOf(DevicePowerAction.AmtPowerOn), DevicePowerCommand.available(online.copy(rights = MeshRights.WAKE_DEVICE), true))
-        assertTrue(DevicePowerCommand.available(online.copy(rights = MeshRights.RESET_OFF or MeshRights.NO_AMT), true).isEmpty())
-        assertTrue(DevicePowerCommand.available(online.copy(conn = 0), true).isEmpty())
-        val command = DevicePowerCommand.create(online, true, DevicePowerAction.AmtResetToBios)
+        assertTrue(DevicePowerCommand.available(online, true, amtManager = null).isEmpty())
+        assertEquals(setOf(DevicePowerAction.AmtPowerOn), DevicePowerCommand.available(online.copy(rights = MeshRights.WAKE_DEVICE), true, true))
+        assertTrue(DevicePowerCommand.available(online.copy(rights = MeshRights.RESET_OFF or MeshRights.NO_AMT), true, true).isEmpty())
+        assertTrue(DevicePowerCommand.available(online.copy(conn = 0), true, true).isEmpty())
+        val command = DevicePowerCommand.create(online, true, DevicePowerAction.AmtResetToBios, amtManager = true)
         assertEquals("poweraction", command.getString("action"))
         assertEquals(312, command.getInt("actiontype"))
         assertEquals(listOf(302, 308, 310, 312), listOf(DevicePowerAction.AmtPowerOn, DevicePowerAction.AmtPowerOff,
             DevicePowerAction.AmtReset, DevicePowerAction.AmtResetToBios).map(DevicePowerCommand::actionType))
         // An agent with Intel AMT keeps its agent actions alongside the Intel AMT ones.
-        val both = DevicePowerCommand.available(device(conn = 1 or 4), true)
+        val both = DevicePowerCommand.available(device(conn = 1 or 4), true, amtManager = true)
         assertTrue(DevicePowerAction.Restart in both && DevicePowerAction.AmtReset in both)
     }
 }

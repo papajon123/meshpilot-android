@@ -13,14 +13,23 @@ Scope: GitHub issue #29, the development branch before any release.
   keysym mapping and Intel AMT power action types.
 - **Fake relay.** `AmtKvmConnectionTest` runs a real OkHttp WebSocket against a MockWebServer that
   plays MeshCentral's `webrelay.ashx?p=2` with Intel AMT behind it: query parameters, the complete
-  handshake, RFB negotiation, two frames, a screen-size change, input, and the no-route, rejected
-  account and refused-session endings.
+  handshake, RFB negotiation, two frames, a screen-size change, input, the negotiation deadline, a
+  refusal swallowed by the server's interceptor (zero bytes, then a closed relay), a transport failure
+  during sign-in that must not read as rejected credentials, a rejected account, a refused session and
+  a close that races socket creation.
+- **Android session on the JVM.** `AmtDesktopSessionTest` drives `AmtDesktopSession` with fake
+  WebSockets and a surface that enforces `Bitmap.setPixels` bounds: full rights in a view-only domain,
+  a grant restricted during the session, retry with revoked credentials, both frame buffers freed,
+  two shrinking screen-size changes in one message, an oversized screen, a terminal refusal that
+  releases the desktop slot, a dropped desktop kept for Retry, network loss, Close during the
+  automatic TLS retry and late callbacks after switching transports. Each of these tests was checked
+  to fail when its fix is reverted.
 - **UI tests.** `IntelAmtEntryTest` (instrumented): the entry exists only for Intel AMT devices, opens
   when available, and each unavailable state shows its reason.
-- **Real hardware: not checked.** The owner's test server (read-only check) has 8 devices and none with
-  Intel AMT; its Intel AMT manager is enabled. CIRA and local-network routes, TLS, firmware versions,
-  BIOS and boot screens, Client Control Mode consent, keyboard layouts and power actions still need a
-  real Intel AMT device.
+- **Real hardware: not checked.** Verified on a fake relay only; no real Intel AMT device was
+  available. CIRA and local-network routes, TLS, firmware versions, BIOS and boot screens, Client
+  Control Mode consent, keyboard layouts, a second viewer and power actions still need a real Intel
+  AMT device.
 
 ## 0.9.9
 

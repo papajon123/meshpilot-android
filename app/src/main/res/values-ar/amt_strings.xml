@@ -4,7 +4,7 @@
     <string name="amt_status_opening">جارٍ الاتصال بـ Intel AMT عبر الخادم…</string>
     <string name="amt_status_authenticating">يسجّل الخادم الدخول إلى Intel AMT…</string>
     <string name="amt_status_starting">جارٍ بدء سطح المكتب البعيد عبر Intel AMT…</string>
-    <string name="amt_error_no_route">تعذّر على الخادم الوصول إلى Intel AMT على هذا الكمبيوتر. تحقّق من أن Intel AMT متصل عبر CIRA أو موجود على الشبكة المحلية للخادم، ثم أعد المحاولة.</string>
+    <string name="amt_error_no_route">تعذّر على الخادم الوصول إلى Intel AMT على هذا الكمبيوتر، أو رفض Intel AMT الجلسة، مثلاً لأن عارضًا آخر متصل. تحقّق من أن Intel AMT متصل عبر CIRA أو موجود على الشبكة المحلية للخادم، ثم أعد المحاولة.</string>
     <string name="amt_error_session">لم يقبل الخادم جلستك لـ Intel AMT. سجّل الدخول مرة أخرى ثم أعد المحاولة.</string>
     <string name="amt_error_busy">رفض Intel AMT سطح المكتب البعيد: إنه مشغول (قد يكون عارض آخر متصلاً) أو لا يدعم إعادة التوجيه.</string>
     <string name="amt_error_auth">رفض Intel AMT الحساب المحفوظ على الخادم. حدّث بيانات اعتماد Intel AMT في لوحة الويب الخاصة بـ MeshCentral.</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">إيقاف تشغيل %1$s عبر Intel AMT. هذا إيقاف قسري: سيُفقد العمل غير المحفوظ.</string>
     <string name="amt_confirm_reset">إعادة ضبط %1$s عبر Intel AMT. هذه إعادة ضبط قسرية: سيُفقد العمل غير المحفوظ.</string>
     <string name="amt_confirm_reset_bios">إعادة ضبط %1$s إلى إعداد BIOS عبر Intel AMT. هذه إعادة ضبط قسرية: سيُفقد العمل غير المحفوظ.</string>
+    <string name="amt_error_timeout">لم يبدأ Intel AMT سطح المكتب البعيد في الوقت المحدد. أعد المحاولة لاحقًا.</string>
+    <string name="amt_error_auth_method">لا يوفّر Intel AMT طريقة تسجيل الدخول التي يستخدمها MeshCentral (مصادقة digest). تحقّق من إعدادات Intel AMT في لوحة الويب.</string>
+    <string name="amt_error_interrupted">أُغلق الاتصال أثناء تسجيل الخادم الدخول إلى Intel AMT. أعد المحاولة.</string>
+    <string name="amt_error_screen_too_large">شاشة الكمبيوتر أكبر مما يستطيع التطبيق عرضه عبر Intel AMT. خفّض دقة الشاشة أو استخدم لوحة الويب.</string>
+    <string name="amt_power_unconfirmed">أُرسل الطلب إلى مدير Intel AMT في الخادم. لا يُبلغ الخادم عن النتيجة، لذا لم يُؤكَّد التنفيذ.</string>
 </resources>

@@ -4,7 +4,7 @@
     <string name="amt_status_opening">กำลังเชื่อมต่อกับ Intel AMT ผ่านเซิร์ฟเวอร์…</string>
     <string name="amt_status_authenticating">เซิร์ฟเวอร์กำลังลงชื่อเข้าใช้ Intel AMT…</string>
     <string name="amt_status_starting">กำลังเริ่มเดสก์ท็อประยะไกลของ Intel AMT…</string>
-    <string name="amt_error_no_route">เซิร์ฟเวอร์ไม่สามารถเข้าถึง Intel AMT บนคอมพิวเตอร์นี้ได้ ตรวจสอบว่า Intel AMT เชื่อมต่อผ่าน CIRA หรืออยู่ในเครือข่ายภายในของเซิร์ฟเวอร์ แล้วลองอีกครั้ง</string>
+    <string name="amt_error_no_route">เซิร์ฟเวอร์ไม่สามารถเข้าถึง Intel AMT บนคอมพิวเตอร์นี้ได้ หรือ Intel AMT ปฏิเสธเซสชัน เช่น เพราะมีผู้ดูรายอื่นเชื่อมต่ออยู่ ตรวจสอบว่า Intel AMT เชื่อมต่อผ่าน CIRA หรืออยู่ในเครือข่ายภายในของเซิร์ฟเวอร์ แล้วลองอีกครั้ง</string>
     <string name="amt_error_session">เซิร์ฟเวอร์ไม่ยอมรับเซสชันของคุณสำหรับ Intel AMT ลงชื่อเข้าใช้อีกครั้ง แล้วลองใหม่</string>
     <string name="amt_error_busy">Intel AMT ปฏิเสธเดสก์ท็อประยะไกล: กำลังไม่ว่าง (อาจมีผู้ดูรายอื่นเชื่อมต่ออยู่) หรือไม่รองรับการเปลี่ยนเส้นทาง</string>
     <string name="amt_error_auth">Intel AMT ปฏิเสธบัญชีที่บันทึกไว้บนเซิร์ฟเวอร์ อัปเดตข้อมูลรับรอง Intel AMT ในเว็บพาเนล MeshCentral</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">ปิดเครื่อง %1$s ผ่าน Intel AMT นี่คือการปิดเครื่องแบบบังคับ งานที่ยังไม่บันทึกจะสูญหาย</string>
     <string name="amt_confirm_reset">รีเซ็ต %1$s ผ่าน Intel AMT นี่คือการรีเซ็ตแบบบังคับ งานที่ยังไม่บันทึกจะสูญหาย</string>
     <string name="amt_confirm_reset_bios">รีเซ็ต %1$s เข้าสู่การตั้งค่า BIOS ผ่าน Intel AMT นี่คือการรีเซ็ตแบบบังคับ งานที่ยังไม่บันทึกจะสูญหาย</string>
+    <string name="amt_error_timeout">Intel AMT ไม่ได้เริ่มเดสก์ท็อประยะไกลภายในเวลาที่กำหนด ลองอีกครั้งภายหลัง</string>
+    <string name="amt_error_auth_method">Intel AMT ไม่รองรับวิธีลงชื่อเข้าใช้ที่ MeshCentral ใช้ (การยืนยันตัวตนแบบไดเจสต์) ตรวจสอบการตั้งค่า Intel AMT ในเว็บพาเนล</string>
+    <string name="amt_error_interrupted">การเชื่อมต่อถูกปิดระหว่างที่เซิร์ฟเวอร์กำลังลงชื่อเข้าใช้ Intel AMT ลองอีกครั้ง</string>
+    <string name="amt_error_screen_too_large">หน้าจอของคอมพิวเตอร์ใหญ่เกินกว่าที่แอปจะแสดงผ่าน Intel AMT ได้ ลดความละเอียดหน้าจอหรือใช้เว็บพาเนล</string>
+    <string name="amt_power_unconfirmed">ส่งคำขอไปยังตัวจัดการ Intel AMT ของเซิร์ฟเวอร์แล้ว เซิร์ฟเวอร์ไม่รายงานผล จึงยังไม่ได้รับการยืนยัน</string>
 </resources>

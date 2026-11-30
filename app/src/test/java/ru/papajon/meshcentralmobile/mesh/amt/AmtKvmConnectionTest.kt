@@ -135,13 +135,13 @@ class AmtKvmConnectionTest {
         assertEquals(AmtConnectionEnd.Closed, recorder.ended.poll(5, TimeUnit.SECONDS))
     }
 
-    @Test fun relayClosingWithoutDataMeansNoRoute() {
+    @Test fun relayClosingWithoutDataMeansNoRouteOrRefusal() {
         val fake = object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) { webSocket.close(1000, null) }
         }
         val recorder = Recorder()
         open(fake, recorder)
-        assertEquals(AmtConnectionEnd.NoRoute, recorder.ended.poll(5, TimeUnit.SECONDS))
+        assertEquals(AmtConnectionEnd.NoRouteOrRefused, recorder.ended.poll(5, TimeUnit.SECONDS))
     }
 
     @Test fun rejectedAccountEndsTheSessionWithAReason() {
@@ -170,5 +170,66 @@ class AmtKvmConnectionTest {
         val recorder = Recorder()
         open(fake, recorder)
         assertEquals(AmtConnectionEnd.SessionRejected, recorder.ended.poll(5, TimeUnit.SECONDS))
+    }
+
+    @Test fun aStalledHandshakeEndsAtTheDeadline() {
+        // The socket stays healthy, but Intel AMT never answers StartRedirectionSession.
+        val fake = object : WebSocketListener() {
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = Unit
+        }
+        val recorder = Recorder()
+        server.enqueue(MockResponse().withWebSocketUpgrade(fake))
+        server.start()
+        val connection = AmtKvmConnection(client, AmtFrame(), recorder, AmtRedirectionHandshake(), negotiationTimeoutMillis = 300)
+        connection.open(AmtKvmConnection.url(server.url("/"), "node//fixture", 16994, 0, "synthetic-cookie"))
+        assertEquals(AmtConnectionEnd.Timeout, recorder.ended.poll(5, TimeUnit.SECONDS))
+        assertTrue(!connection.streaming)
+    }
+
+    @Test fun refusalSwallowedByTheServerInterceptorIsNotCalledNoRoute() {
+        // interceptor.js forwards only a successful start reply: BUSY is zero bytes, then the relay closes.
+        // The recording marker can precede it; the result must still name both possibilities.
+        val fake = FakeAmt { if (index == 0) { send(bytes(0xF0)); socket.close(1000, null) } }
+        val recorder = Recorder()
+        open(fake, recorder)
+        assertEquals(AmtConnectionEnd.NoRouteOrRefused, recorder.ended.poll(5, TimeUnit.SECONDS))
+        assertTrue(recorder.recorded)
+    }
+
+    @Test fun transportFailureDuringSignInIsNotACredentialRejection() {
+        val fake = FakeAmt {
+            when (index) {
+                0 -> send(AmtTestWire.startReply)
+                1 -> send(AmtTestWire.authQueryReply)
+                2 -> socket.cancel() // the relay drops while the challenge is awaited
+                else -> Unit
+            }
+        }
+        val recorder = Recorder()
+        open(fake, recorder)
+        val end = recorder.ended.poll(5, TimeUnit.SECONDS)
+        assertTrue("$end", end is AmtConnectionEnd.Interrupted)
+    }
+
+    @Test fun closingBeforeTheSocketExistsCancelsTheLateSocket() {
+        val cancelled = CopyOnWriteArrayList<Boolean>()
+        val recorder = Recorder()
+        lateinit var connection: AmtKvmConnection
+        // The owner closes while newWebSocket is still running, as a retry racing a user Close would.
+        val factory = WebSocket.Factory { request, listener ->
+            connection.close()
+            val real = client.newWebSocket(request, listener)
+            object : WebSocket by real {
+                override fun cancel() { cancelled += true; real.cancel() }
+            }
+        }
+        server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {}))
+        server.start()
+        connection = AmtKvmConnection(factory, AmtFrame(), recorder)
+        connection.open(AmtKvmConnection.url(server.url("/"), "node//fixture", 16994, 0, "synthetic-cookie"))
+        assertEquals(AmtConnectionEnd.Closed, recorder.ended.poll(5, TimeUnit.SECONDS))
+        assertEquals(listOf(true), cancelled.toList())
+        assertEquals(null, recorder.ended.poll(300, TimeUnit.MILLISECONDS))
     }
 }

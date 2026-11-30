@@ -366,8 +366,14 @@ class MeshCentralClient(
         socketFactory = socketFactory,
         state = sharedDesktopState,
         authCookie = { authCookie },
+        // The current, rights-resolved device; null when it left the list or the list is stale.
+        currentDevice = { nodeId -> _clientState.value.takeIf { it.devicesCurrent }?.devices?.firstOrNull { it.nodeId == nodeId } },
+        features2 = { _clientState.value.serverCapabilities.features2 },
         onCertificateFailure = ::reportRelayCertificateFailure,
     )
+
+    /** Intel AMT sessions that ended for good; the workspace releases their desktop slot. */
+    val amtFailures: kotlinx.coroutines.flow.SharedFlow<ru.papajon.meshcentralmobile.mesh.amt.AmtSessionFailure> get() = amtDesktop.failures
 
     /** Intel AMT owns the desktop slot; input and session controls go to it instead of the agent relay. */
     private val amtOwnsDesktop: Boolean get() = amtDesktop.active
@@ -584,6 +590,9 @@ class MeshCentralClient(
     }
 
     private val forwardSessionWatch = scope.launch { clientState.collect { portForwards.validateSession() } }
+
+    /** Rights, the device list and the domain's view-only flag apply to a running Intel AMT desktop at once. */
+    private val amtPolicyWatch = scope.launch { clientState.collect { amtDesktop.refreshPolicy() } }
 
     private val _clipboardState = MutableStateFlow<ClipboardTransfer?>(null)
     val clipboardState: StateFlow<ClipboardTransfer?> = _clipboardState
@@ -1031,6 +1040,7 @@ class MeshCentralClient(
         networkAvailable = false
         concurrentSnapshot(chats).forEach { it.onNetworkLost() }
         relay.onNetworkLost()
+        amtDesktop.onNetworkLost()
         if (manualClose || authRejected || certificateRejected || controlRetry.exhausted || sessionUsername == null) return
         val previous = controlSocket
         disconnectControl(manual = false)
@@ -1095,26 +1105,26 @@ class MeshCentralClient(
      * Opens the Intel AMT remote desktop through the server (`webrelay.ashx?p=2`), as the web panel's
      * hardware KVM does. Returns false without a session or when [IntelAmtPolicy] rules it out.
      */
-    fun connectAmtDesktop(device: MeshDevice): Boolean {
-        val url = baseUrl ?: return false
+    fun connectAmtDesktop(device: MeshDevice): Long? {
+        val url = baseUrl ?: return null
         if (!controlConnected || !_clientState.value.devicesCurrent || authCookie.isNullOrBlank()) {
             _clientState.update {
                 it.copy(connectionState = ConnectionState.Failed, message = UiText.Resource(R.string.runtime_sign_in_before_desktop))
             }
-            return false
+            return null
         }
         val target = _clientState.value.devices.firstOrNull { it.nodeId == device.nodeId } ?: device
-        if (ru.papajon.meshcentralmobile.mesh.amt.IntelAmtPolicy.kvm(target)?.canConnect != true) return false
+        if (ru.papajon.meshcentralmobile.mesh.amt.IntelAmtPolicy.kvm(target)?.canConnect != true) return null
         pendingDesktopResume = false
         relay.disconnect()
-        amtDesktop.connect(url, target)
+        val generation = amtDesktop.connect(url, target)
         _clientState.update {
             it.copy(
                 connectionState = ConnectionState.LoadingRemoteDesktop,
                 message = UiText.resource(R.string.runtime_opening_device, target.name),
             )
         }
-        return true
+        return generation
     }
 
     /** Creates a single-use connection. Unknown metadata leaves the decision to the server. */

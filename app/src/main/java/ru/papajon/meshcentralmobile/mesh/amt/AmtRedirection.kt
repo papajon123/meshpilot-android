@@ -19,6 +19,8 @@ enum class AmtFailure {
     KvmRefused,
     /** Unexpected or malformed data on the wire. */
     Protocol,
+    /** The remote screen exceeds the app's frame buffer budget ([AmtFrame.MAX_PIXELS]). */
+    ScreenTooLarge,
 }
 
 class AmtProtocolException(val failure: AmtFailure, message: String) : Exception(message)

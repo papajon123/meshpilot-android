@@ -4,7 +4,7 @@
     <string name="amt_status_opening">Connecting to Intel AMT through the server…</string>
     <string name="amt_status_authenticating">The server is signing in to Intel AMT…</string>
     <string name="amt_status_starting">Starting the Intel AMT remote desktop…</string>
-    <string name="amt_error_no_route">The server could not reach Intel AMT on this computer. Check that Intel AMT is connected over CIRA or on the server\'s local network, then try again.</string>
+    <string name="amt_error_no_route">The server could not reach Intel AMT on this computer, or Intel AMT refused the session, for example because another viewer is connected. Check that Intel AMT is connected over CIRA or on the server\'s local network, then try again.</string>
     <string name="amt_error_session">The server did not accept your session for Intel AMT. Sign in again, then try again.</string>
     <string name="amt_error_busy">Intel AMT refused the remote desktop: it is busy (another viewer may be connected) or does not support redirection.</string>
     <string name="amt_error_auth">Intel AMT rejected the account stored on the server. Update the Intel AMT credentials in the MeshCentral web panel.</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">Power off %1$s through Intel AMT. This is a hard power-off: unsaved work is lost.</string>
     <string name="amt_confirm_reset">Reset %1$s through Intel AMT. This is a hard reset: unsaved work is lost.</string>
     <string name="amt_confirm_reset_bios">Reset %1$s into BIOS setup through Intel AMT. This is a hard reset: unsaved work is lost.</string>
+    <string name="amt_error_timeout">Intel AMT did not start the remote desktop in time. Try again later.</string>
+    <string name="amt_error_auth_method">Intel AMT does not offer the sign-in method MeshCentral uses (digest authentication). Check the Intel AMT settings in the web panel.</string>
+    <string name="amt_error_interrupted">The connection closed while the server was signing in to Intel AMT. Try again.</string>
+    <string name="amt_error_screen_too_large">The computer\'s screen is larger than the app can show through Intel AMT. Lower the screen resolution or use the web panel.</string>
+    <string name="amt_power_unconfirmed">The request was sent to the server\'s Intel AMT manager. The server does not report the result, so it is not confirmed.</string>
 </resources>

@@ -4,7 +4,7 @@
     <string name="amt_status_opening">Đang kết nối với Intel AMT qua máy chủ…</string>
     <string name="amt_status_authenticating">Máy chủ đang đăng nhập vào Intel AMT…</string>
     <string name="amt_status_starting">Đang khởi động màn hình từ xa Intel AMT…</string>
-    <string name="amt_error_no_route">Máy chủ không thể kết nối tới Intel AMT trên máy tính này. Hãy kiểm tra Intel AMT đã kết nối qua CIRA hoặc nằm trong mạng cục bộ của máy chủ, rồi thử lại.</string>
+    <string name="amt_error_no_route">Máy chủ không thể kết nối tới Intel AMT trên máy tính này, hoặc Intel AMT từ chối phiên, chẳng hạn vì có người xem khác đang kết nối. Hãy kiểm tra Intel AMT đã kết nối qua CIRA hoặc nằm trong mạng cục bộ của máy chủ, rồi thử lại.</string>
     <string name="amt_error_session">Máy chủ không chấp nhận phiên của bạn cho Intel AMT. Hãy đăng nhập lại rồi thử lại.</string>
     <string name="amt_error_busy">Intel AMT từ chối màn hình từ xa: đang bận (có thể có người xem khác đang kết nối) hoặc không hỗ trợ chuyển hướng.</string>
     <string name="amt_error_auth">Intel AMT từ chối tài khoản được lưu trên máy chủ. Hãy cập nhật thông tin đăng nhập Intel AMT trong bảng web MeshCentral.</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">Tắt nguồn %1$s qua Intel AMT. Đây là tắt cưỡng bức: công việc chưa lưu sẽ bị mất.</string>
     <string name="amt_confirm_reset">Khởi động lại %1$s qua Intel AMT. Đây là khởi động lại cưỡng bức: công việc chưa lưu sẽ bị mất.</string>
     <string name="amt_confirm_reset_bios">Khởi động lại %1$s vào phần thiết lập BIOS qua Intel AMT. Đây là khởi động lại cưỡng bức: công việc chưa lưu sẽ bị mất.</string>
+    <string name="amt_error_timeout">Intel AMT không khởi động màn hình từ xa kịp thời. Hãy thử lại sau.</string>
+    <string name="amt_error_auth_method">Intel AMT không hỗ trợ cách đăng nhập mà MeshCentral dùng (xác thực digest). Hãy kiểm tra cài đặt Intel AMT trong bảng web.</string>
+    <string name="amt_error_interrupted">Kết nối bị đóng trong khi máy chủ đang đăng nhập vào Intel AMT. Hãy thử lại.</string>
+    <string name="amt_error_screen_too_large">Màn hình của máy tính lớn hơn mức ứng dụng có thể hiển thị qua Intel AMT. Hãy giảm độ phân giải hoặc dùng bảng web.</string>
+    <string name="amt_power_unconfirmed">Yêu cầu đã được gửi tới trình quản lý Intel AMT của máy chủ. Máy chủ không báo kết quả nên việc thực hiện chưa được xác nhận.</string>
 </resources>

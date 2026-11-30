@@ -4,7 +4,7 @@
     <string name="amt_status_opening">سرور کے ذریعے Intel AMT سے جڑ رہا ہے…</string>
     <string name="amt_status_authenticating">سرور Intel AMT میں سائن اِن کر رہا ہے…</string>
     <string name="amt_status_starting">Intel AMT ریموٹ ڈیسک ٹاپ شروع ہو رہا ہے…</string>
-    <string name="amt_error_no_route">سرور اس کمپیوٹر پر Intel AMT تک نہیں پہنچ سکا۔ تصدیق کریں کہ Intel AMT، CIRA کے ذریعے یا سرور کے مقامی نیٹ ورک پر جڑا ہوا ہے، پھر دوبارہ کوشش کریں۔</string>
+    <string name="amt_error_no_route">سرور اس کمپیوٹر پر Intel AMT تک نہیں پہنچ سکا، یا Intel AMT نے سیشن مسترد کر دیا، مثلاً اس لیے کہ کوئی اور ناظر جڑا ہے۔ تصدیق کریں کہ Intel AMT، CIRA کے ذریعے یا سرور کے مقامی نیٹ ورک پر جڑا ہوا ہے، پھر دوبارہ کوشش کریں۔</string>
     <string name="amt_error_session">سرور نے Intel AMT کے لیے آپ کا سیشن قبول نہیں کیا۔ دوبارہ سائن اِن کریں، پھر دوبارہ کوشش کریں۔</string>
     <string name="amt_error_busy">Intel AMT نے ریموٹ ڈیسک ٹاپ مسترد کر دیا: یہ مصروف ہے (شاید کوئی اور ناظر جڑا ہو) یا ری ڈائریکشن کو سپورٹ نہیں کرتا۔</string>
     <string name="amt_error_auth">Intel AMT نے سرور پر محفوظ اکاؤنٹ مسترد کر دیا۔ MeshCentral ویب پینل میں Intel AMT کی اسناد اپ ڈیٹ کریں۔</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">Intel AMT کے ذریعے %1$s بند کریں۔ یہ زبردستی بندش ہے: غیر محفوظ کام ضائع ہو جائے گا۔</string>
     <string name="amt_confirm_reset">Intel AMT کے ذریعے %1$s ری سیٹ کریں۔ یہ زبردستی ری سیٹ ہے: غیر محفوظ کام ضائع ہو جائے گا۔</string>
     <string name="amt_confirm_reset_bios">Intel AMT کے ذریعے %1$s کو BIOS سیٹ اپ میں ری سیٹ کریں۔ یہ زبردستی ری سیٹ ہے: غیر محفوظ کام ضائع ہو جائے گا۔</string>
+    <string name="amt_error_timeout">Intel AMT نے وقت پر ریموٹ ڈیسک ٹاپ شروع نہیں کیا۔ بعد میں دوبارہ کوشش کریں۔</string>
+    <string name="amt_error_auth_method">Intel AMT وہ سائن اِن طریقہ (ڈائجسٹ تصدیق) پیش نہیں کرتا جو MeshCentral استعمال کرتا ہے۔ ویب پینل میں Intel AMT کی ترتیبات دیکھیں۔</string>
+    <string name="amt_error_interrupted">سرور کے Intel AMT میں سائن اِن کرتے وقت کنکشن بند ہو گیا۔ دوبارہ کوشش کریں۔</string>
+    <string name="amt_error_screen_too_large">کمپیوٹر کی اسکرین اس سے بڑی ہے جو ایپ Intel AMT کے ذریعے دکھا سکتی ہے۔ ریزولوشن کم کریں یا ویب پینل استعمال کریں۔</string>
+    <string name="amt_power_unconfirmed">درخواست سرور کے Intel AMT مینیجر کو بھیج دی گئی۔ سرور نتیجہ نہیں بتاتا، اس لیے اس کی تصدیق نہیں ہوئی۔</string>
 </resources>

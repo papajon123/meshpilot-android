@@ -4,7 +4,7 @@
     <string name="amt_status_opening">Sunucu üzerinden Intel AMT\'ye bağlanılıyor…</string>
     <string name="amt_status_authenticating">Sunucu Intel AMT\'de oturum açıyor…</string>
     <string name="amt_status_starting">Intel AMT uzak masaüstü başlatılıyor…</string>
-    <string name="amt_error_no_route">Sunucu bu bilgisayardaki Intel AMT\'ye ulaşamadı. Intel AMT\'nin CIRA üzerinden veya sunucunun yerel ağında bağlı olduğunu kontrol edip yeniden deneyin.</string>
+    <string name="amt_error_no_route">Sunucu bu bilgisayardaki Intel AMT\'ye ulaşamadı veya Intel AMT oturumu reddetti; örneğin başka bir izleyici bağlı olabilir. Intel AMT\'nin CIRA üzerinden veya sunucunun yerel ağında bağlı olduğunu kontrol edip yeniden deneyin.</string>
     <string name="amt_error_session">Sunucu Intel AMT için oturumunuzu kabul etmedi. Yeniden oturum açıp tekrar deneyin.</string>
     <string name="amt_error_busy">Intel AMT uzak masaüstünü reddetti: meşgul (başka bir izleyici bağlı olabilir) veya yeniden yönlendirmeyi desteklemiyor.</string>
     <string name="amt_error_auth">Intel AMT sunucuda kayıtlı hesabı reddetti. Intel AMT kimlik bilgilerini MeshCentral web panelinde güncelleyin.</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">%1$s Intel AMT üzerinden kapatılsın. Bu zorla kapatmadır: kaydedilmemiş çalışmalar kaybolur.</string>
     <string name="amt_confirm_reset">%1$s Intel AMT üzerinden sıfırlansın. Bu zorla sıfırlamadır: kaydedilmemiş çalışmalar kaybolur.</string>
     <string name="amt_confirm_reset_bios">%1$s Intel AMT üzerinden BIOS kurulumuna yeniden başlatılsın. Bu zorla sıfırlamadır: kaydedilmemiş çalışmalar kaybolur.</string>
+    <string name="amt_error_timeout">Intel AMT uzak masaüstünü zamanında başlatmadı. Daha sonra yeniden deneyin.</string>
+    <string name="amt_error_auth_method">Intel AMT, MeshCentral\'ın kullandığı oturum açma yöntemini (digest kimlik doğrulaması) sunmuyor. Web panelinde Intel AMT ayarlarını kontrol edin.</string>
+    <string name="amt_error_interrupted">Sunucu Intel AMT\'de oturum açarken bağlantı kapandı. Yeniden deneyin.</string>
+    <string name="amt_error_screen_too_large">Bilgisayarın ekranı, uygulamanın Intel AMT ile gösterebileceğinden büyük. Ekran çözünürlüğünü düşürün veya web panelini kullanın.</string>
+    <string name="amt_power_unconfirmed">İstek sunucunun Intel AMT yöneticisine gönderildi. Sunucu sonucu bildirmediği için onaylanmadı.</string>
 </resources>

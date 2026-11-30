@@ -22,11 +22,26 @@ class AmtFrame {
     private var dirtyRight = 0
     private var dirtyBottom = 0
 
+    /**
+     * Replaces the screen. The old array is dropped before the new one is allocated, and the dirty
+     * region restarts at the new size: an extent left over from a larger screen must never be copied.
+     */
     @Synchronized fun resize(newWidth: Int, newHeight: Int) {
+        require(fits(newWidth, newHeight)) { "Screen ${newWidth}x$newHeight exceeds the pixel budget" }
+        pixels = IntArray(0)
         width = newWidth
         height = newHeight
-        pixels = IntArray(newWidth * newHeight) { OPAQUE_BLACK }
+        pixels = IntArray(newWidth * newHeight).also { it.fill(OPAQUE_BLACK) }
+        resetDirty()
         markDirty(0, 0, newWidth, newHeight)
+    }
+
+    /** Frees the pixel array when the session ends. */
+    @Synchronized fun release() {
+        pixels = IntArray(0)
+        width = 0
+        height = 0
+        resetDirty()
     }
 
     @Synchronized fun put(x: Int, y: Int, tileWidth: Int, tileHeight: Int, tile: IntArray) {
@@ -50,9 +65,13 @@ class AmtFrame {
     /** Returns `[left, top, right, bottom]` of the changed area and resets it, or null. */
     @Synchronized fun takeDirty(): IntArray? {
         if (dirtyLeft >= dirtyRight || dirtyTop >= dirtyBottom) return null
-        val result = intArrayOf(dirtyLeft, dirtyTop, dirtyRight, dirtyBottom)
-        dirtyLeft = Int.MAX_VALUE; dirtyTop = Int.MAX_VALUE; dirtyRight = 0; dirtyBottom = 0
+        val result = intArrayOf(dirtyLeft, dirtyTop, minOf(dirtyRight, width), minOf(dirtyBottom, height))
+        resetDirty()
         return result
+    }
+
+    private fun resetDirty() {
+        dirtyLeft = Int.MAX_VALUE; dirtyTop = Int.MAX_VALUE; dirtyRight = 0; dirtyBottom = 0
     }
 
     @Synchronized fun pixel(x: Int, y: Int): Int = pixels[y * width + x]
@@ -64,6 +83,19 @@ class AmtFrame {
 
     companion object {
         const val OPAQUE_BLACK = 0xFF000000.toInt()
+
+        /**
+         * A memory bound of 3840x2160 pixels: at most 32 MiB for this array plus 32 MiB for the
+         * Android bitmap, checked before either is allocated. Upstream only notes a frame buffer above
+         * 9,216,000 bytes (16-bit 2560x1800) as one Intel AMT itself may not handle
+         * (`amt-desktop-0.0.2.js`, disconnect code 50002); it does not refuse it, so neither does the
+         * app below this bound.
+         */
+        const val MAX_PIXELS = 3840 * 2160
+
+        fun fits(width: Int, height: Int): Boolean =
+            width in 1..AmtRfbDecoder.MAX_DIMENSION && height in 1..AmtRfbDecoder.MAX_DIMENSION &&
+                width.toLong() * height <= MAX_PIXELS
     }
 }
 
@@ -323,8 +355,10 @@ class AmtRfbDecoder(private val frame: AmtFrame) {
         }
     }
 
+    /** Checked before any allocation; a screen beyond the budget ends the session with a reason. */
     private fun checkSize(width: Int, height: Int) {
-        if (width !in 1..MAX_DIMENSION || height !in 1..MAX_DIMENSION) fail("Invalid screen size ${width}x$height")
+        if (width < 1 || height < 1) fail("Invalid screen size ${width}x$height")
+        if (!AmtFrame.fits(width, height)) throw AmtProtocolException(AmtFailure.ScreenTooLarge, "Screen ${width}x$height is too large")
     }
 
     private fun checkTile(width: Int, height: Int) {

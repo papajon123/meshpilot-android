@@ -4,7 +4,7 @@
     <string name="amt_status_opening">சேவையகம் வழியாக Intel AMT உடன் இணைக்கிறது…</string>
     <string name="amt_status_authenticating">சேவையகம் Intel AMT இல் உள்நுழைகிறது…</string>
     <string name="amt_status_starting">Intel AMT தொலை டெஸ்க்டாப் தொடங்குகிறது…</string>
-    <string name="amt_error_no_route">இந்தக் கணினியில் உள்ள Intel AMT ஐ சேவையகத்தால் அடைய முடியவில்லை. Intel AMT, CIRA வழியாகவோ சேவையகத்தின் உள்ளூர் நெட்வொர்க்கிலோ இணைந்துள்ளதா எனச் சரிபார்த்து மீண்டும் முயலவும்.</string>
+    <string name="amt_error_no_route">இந்தக் கணினியில் உள்ள Intel AMT ஐ சேவையகத்தால் அடைய முடியவில்லை, அல்லது Intel AMT அமர்வை நிராகரித்தது (எ.கா. வேறொரு பார்வையாளர் இணைந்திருப்பதால்). Intel AMT, CIRA வழியாகவோ சேவையகத்தின் உள்ளூர் நெட்வொர்க்கிலோ இணைந்துள்ளதா எனச் சரிபார்த்து மீண்டும் முயலவும்.</string>
     <string name="amt_error_session">Intel AMT க்கான உங்கள் அமர்வை சேவையகம் ஏற்கவில்லை. மீண்டும் உள்நுழைந்து மீண்டும் முயலவும்.</string>
     <string name="amt_error_busy">Intel AMT தொலை டெஸ்க்டாப்பை நிராகரித்தது: அது பணியில் உள்ளது (வேறொரு பார்வையாளர் இணைந்திருக்கலாம்) அல்லது திசைதிருப்புதலை ஆதரிக்கவில்லை.</string>
     <string name="amt_error_auth">சேவையகத்தில் சேமிக்கப்பட்ட கணக்கை Intel AMT நிராகரித்தது. MeshCentral வலைப் பலகத்தில் Intel AMT நற்சான்றுகளைப் புதுப்பிக்கவும்.</string>
@@ -28,4 +28,9 @@
     <string name="amt_confirm_power_off">Intel AMT மூலம் %1$s ஐ அணைக்கவும். இது கட்டாய அணைப்பு: சேமிக்காத வேலை இழக்கப்படும்.</string>
     <string name="amt_confirm_reset">Intel AMT மூலம் %1$s ஐ மீட்டமைக்கவும். இது கட்டாய மீட்டமைப்பு: சேமிக்காத வேலை இழக்கப்படும்.</string>
     <string name="amt_confirm_reset_bios">Intel AMT மூலம் %1$s ஐ BIOS அமைப்புக்கு மீட்டமைக்கவும். இது கட்டாய மீட்டமைப்பு: சேமிக்காத வேலை இழக்கப்படும்.</string>
+    <string name="amt_error_timeout">Intel AMT தொலை டெஸ்க்டாப்பை உரிய நேரத்தில் தொடங்கவில்லை. பிறகு மீண்டும் முயலவும்.</string>
+    <string name="amt_error_auth_method">MeshCentral பயன்படுத்தும் உள்நுழைவு முறையை (டைஜஸ்ட் அங்கீகாரம்) Intel AMT வழங்கவில்லை. வலைப் பலகத்தில் Intel AMT அமைப்புகளைச் சரிபார்க்கவும்.</string>
+    <string name="amt_error_interrupted">சேவையகம் Intel AMT இல் உள்நுழையும்போது இணைப்பு மூடப்பட்டது. மீண்டும் முயலவும்.</string>
+    <string name="amt_error_screen_too_large">Intel AMT மூலம் பயன்பாடு காட்டக்கூடியதை விடக் கணினியின் திரை பெரியது. தெளிவுத்திறனைக் குறைக்கவும் அல்லது வலைப் பலகத்தைப் பயன்படுத்தவும்.</string>
+    <string name="amt_power_unconfirmed">கோரிக்கை சேவையகத்தின் Intel AMT மேலாளருக்கு அனுப்பப்பட்டது. சேவையகம் முடிவைத் தெரிவிக்காததால் அது உறுதிப்படுத்தப்படவில்லை.</string>
 </resources>
