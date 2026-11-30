@@ -42,7 +42,7 @@ class AmtDesktopSessionBitmapTest {
             intelAmt = IntelAmtInfo(state = 2, version = "16.1.25", sku = 16392, tls = 0, user = "admin"))
         val session = AmtDesktopSession(
             socketFactory = { request, listener -> Socket(request, listener).also { socket = it } },
-            state = state, authCookie = { "synthetic-cookie" }, currentDevice = { device }, features2 = { 0L },
+            state = state, authCookie = { "synthetic-cookie" }, deviceAccess = { AmtDeviceAccess.Current(device) }, features2 = { 0L },
         )
         session.connect("https://meshcentral.example.com/".toHttpUrl(), device)
         val s = requireNotNull(socket)

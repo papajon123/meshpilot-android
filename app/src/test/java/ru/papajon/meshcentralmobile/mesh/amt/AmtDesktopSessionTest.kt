@@ -19,6 +19,7 @@ import org.junit.Test
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.DesktopTransport
+import ru.papajon.meshcentralmobile.mesh.MeshClientState
 import ru.papajon.meshcentralmobile.mesh.MeshDevice
 import ru.papajon.meshcentralmobile.mesh.MeshRights
 import ru.papajon.meshcentralmobile.mesh.MouseButton
@@ -68,6 +69,12 @@ class AmtDesktopSessionTest {
     private var device = MeshDevice("node//amt", "mesh//group", "Workstation", conn = 4, rights = MeshRights.FULL, agentId = 3, mtype = 2,
         intelAmt = IntelAmtInfo(state = 2, version = "16.1.25", sku = 16392, tls = 0, user = "admin"))
     private var features2: Long? = 0L
+    /** The client's view of the list, as [AmtDeviceAccess.of] reads it in the app. */
+    private var listed = true
+    private var devicesCurrent = true
+    private var requiresSignIn = false
+    private fun clientState() = MeshClientState(requiresSignIn = requiresSignIn, devicesCurrent = devicesCurrent,
+        devices = if (listed) listOf(device) else emptyList())
     private val surfaces = mutableListOf<StrictSurface>()
     private var beforeSocket: () -> Unit = {}
     private val certificateFailures = mutableListOf<ServerCertificateFailure>()
@@ -75,7 +82,7 @@ class AmtDesktopSessionTest {
         socketFactory = { request, listener -> beforeSocket(); factory.newWebSocket(request, listener) },
         state = state,
         authCookie = { "synthetic-cookie" },
-        currentDevice = { id -> device.takeIf { it.nodeId == id } },
+        deviceAccess = { id -> AmtDeviceAccess.of(clientState(), id) },
         features2 = { features2 },
         onCertificateFailure = { certificateFailures += it },
         surfaceFactory = { w, h -> StrictSurface(w, h).also { surfaces += it } },
@@ -272,5 +279,138 @@ class AmtDesktopSessionTest {
         assertEquals(1, sockets.size)
         assertTrue(certificateFailures.isEmpty())
         assertEquals(UiText.Resource(R.string.runtime_error_unreachable), state.value.message)
+    }
+
+    /** The session ended for good: relay closed, frame freed, slot released with [reason], reported once. */
+    private fun assertEnded(socket: FakeSocket, generation: Long, reason: Int) {
+        assertTrue(socket.closed || socket.cancelled)
+        assertEquals(ConnectionState.Failed, state.value.connectionState)
+        assertFalse(state.value.handshakeComplete)
+        assertNull(state.value.framebuffer)
+        assertEquals(UiText.Resource(reason), state.value.message)
+        assertEquals(0, session.retainedPixels)
+        assertEquals(AmtSessionFailure(generation, device.nodeId, UiText.Resource(reason)), session.failures.replayCache.single())
+        assertFalse(session.sendMouseMove(2, 2))
+        assertFalse(session.sendRemoteKey(0x41, true, false))
+    }
+
+    @Test fun removingTheDeviceFromTheCurrentListEndsAnOpenStream() {
+        val socket = streaming(width = 640, height = 480)
+        listed = false // removenode, or an addressed read that found no device
+        // Input stops at once, before the policy observer runs.
+        assertFalse(session.sendMouseMove(3, 3))
+        session.refreshPolicy()
+        assertEnded(socket, 1L, R.string.device_missing)
+        // Later list updates neither repeat the failure nor reopen anything.
+        session.refreshPolicy()
+        assertEquals(1, session.failures.replayCache.size)
+        assertEquals(1, sockets.size)
+    }
+
+    @Test fun anExplicitSignInRefusalEndsAnOpenStream() {
+        val socket = streaming(width = 640, height = 480)
+        // The control channel's close reason (or HTTP 401/403) makes the list stale and requires a sign-in.
+        requiresSignIn = true
+        devicesCurrent = false
+        session.refreshPolicy()
+        assertEnded(socket, 1L, R.string.relay_sign_in_required)
+    }
+
+    @Test fun aStaleListDuringAControlReconnectKeepsTheStreamAndStopsInputOnly() {
+        val socket = streaming()
+        devicesCurrent = false // the control channel is reconnecting; the device may still be there
+        listed = false
+        session.refreshPolicy()
+        assertFalse(socket.closed || socket.cancelled)
+        assertEquals(ConnectionState.Connected, state.value.connectionState)
+        assertTrue(state.value.viewOnly)
+        assertFalse(session.sendMouseMove(3, 3))
+        assertTrue(session.failures.replayCache.isEmpty())
+        assertTrue(session.retainedPixels > 0)
+        // A fresh list that still has the device restores control on the same stream.
+        devicesCurrent = true
+        listed = true
+        session.refreshPolicy()
+        assertFalse(state.value.viewOnly)
+        assertTrue(session.sendMouseMove(4, 4))
+        assertEquals(1, sockets.size)
+    }
+
+    @Test fun aFreshListWithoutTheDeviceAfterAReconnectEndsTheStream() {
+        val socket = streaming()
+        devicesCurrent = false
+        session.refreshPolicy()
+        listed = false
+        devicesCurrent = true // the device was removed while the control channel was away
+        session.refreshPolicy()
+        assertEnded(socket, 1L, R.string.device_missing)
+    }
+
+    @Test fun aRightsChangeThatKeepsTheDeviceListedOnlyAdjustsInput() {
+        val socket = streaming()
+        device = device.copy(rights = MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW)
+        session.refreshPolicy()
+        assertTrue(state.value.viewOnly)
+        device = device.copy(rights = MeshRights.FULL)
+        session.refreshPolicy()
+        assertFalse(state.value.viewOnly)
+        assertFalse(socket.closed || socket.cancelled)
+        assertTrue(session.failures.replayCache.isEmpty())
+    }
+
+    @Test fun aDeviceThatReappearsAfterRemovalNeedsAnExplicitRetry() {
+        streaming()
+        listed = false
+        session.refreshPolicy()
+        listed = true
+        session.refreshPolicy()
+        assertEquals(1, sockets.size)
+        assertEquals(ConnectionState.Failed, state.value.connectionState)
+        assertEquals(1, session.failures.replayCache.size)
+        // Retry while the slot is still held opens a new relay for the device as listed now.
+        assertNotNull(session.reconnect())
+        assertEquals(2, sockets.size)
+    }
+
+    @Test fun aDroppedDesktopWaitingForRetryReleasesItsSlotWhenAccessIsLost() {
+        val socket = streaming()
+        socket.listener.onFailure(socket, java.io.IOException("reset"), null)
+        assertTrue(session.failures.replayCache.isEmpty())
+        listed = false
+        session.refreshPolicy()
+        assertEquals(UiText.Resource(R.string.device_missing), session.failures.replayCache.single().reason)
+        assertEquals(UiText.Resource(R.string.device_missing), state.value.message)
+    }
+
+    @Test fun retryWhileTheListIsStaleKeepsTheSlotAndRetryAfterRemovalGivesTheReason() {
+        val socket = streaming()
+        session.onNetworkLost()
+        assertTrue(socket.closed)
+        devicesCurrent = false
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
+        assertTrue(session.failures.replayCache.isEmpty())
+        assertEquals(UiText.Resource(R.string.devices_syncing), state.value.message)
+        assertTrue(session.active)
+        devicesCurrent = true
+        listed = false
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
+        assertEquals(UiText.Resource(R.string.device_missing), session.failures.replayCache.single().reason)
+    }
+
+    @Test fun accessIsUnknownUntilTheListIsCurrentAndLostOnRemovalOrRefusal() {
+        val listedState = MeshClientState(requiresSignIn = false, devicesCurrent = true, devices = listOf(device))
+        assertEquals(AmtDeviceAccess.Current(device), AmtDeviceAccess.of(listedState, device.nodeId))
+        assertEquals(AmtDeviceAccess.Unknown, AmtDeviceAccess.of(listedState.copy(devicesCurrent = false), device.nodeId))
+        assertEquals(AmtDeviceAccess.Unknown,
+            AmtDeviceAccess.of(listedState.copy(devicesCurrent = false, devices = emptyList()), device.nodeId))
+        assertEquals(AmtDeviceAccess.Lost(UiText.Resource(R.string.device_missing)),
+            AmtDeviceAccess.of(listedState.copy(devices = emptyList()), device.nodeId))
+        assertEquals(AmtDeviceAccess.Lost(UiText.Resource(R.string.relay_sign_in_required)),
+            AmtDeviceAccess.of(listedState.copy(requiresSignIn = true, devicesCurrent = false), device.nodeId))
+        // A refused sign-in wins over a list that has not been marked stale yet.
+        assertEquals(AmtDeviceAccess.Lost(UiText.Resource(R.string.relay_sign_in_required)),
+            AmtDeviceAccess.of(listedState.copy(requiresSignIn = true), device.nodeId))
     }
 }

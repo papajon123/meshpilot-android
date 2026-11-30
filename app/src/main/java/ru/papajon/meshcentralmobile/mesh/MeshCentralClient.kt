@@ -366,8 +366,8 @@ class MeshCentralClient(
         socketFactory = socketFactory,
         state = sharedDesktopState,
         authCookie = { authCookie },
-        // The current, rights-resolved device; null when it left the list or the list is stale.
-        currentDevice = { nodeId -> _clientState.value.takeIf { it.devicesCurrent }?.devices?.firstOrNull { it.nodeId == nodeId } },
+        // The current, rights-resolved device; a stale list confirms nothing, a removal or refused sign-in ends the session.
+        deviceAccess = { nodeId -> ru.papajon.meshcentralmobile.mesh.amt.AmtDeviceAccess.of(_clientState.value, nodeId) },
         features2 = { _clientState.value.serverCapabilities.features2 },
         onCertificateFailure = ::reportRelayCertificateFailure,
     )
@@ -591,7 +591,10 @@ class MeshCentralClient(
 
     private val forwardSessionWatch = scope.launch { clientState.collect { portForwards.validateSession() } }
 
-    /** Rights, the device list and the domain's view-only flag apply to a running Intel AMT desktop at once. */
+    /**
+     * Rights, the device list, sign-in and the domain's view-only flag apply to a running Intel AMT
+     * desktop at once: `removenode` and a refused control channel end it, a reconnect does not.
+     */
     private val amtPolicyWatch = scope.launch { clientState.collect { amtDesktop.refreshPolicy() } }
 
     private val _clipboardState = MutableStateFlow<ClipboardTransfer?>(null)
@@ -1113,7 +1116,9 @@ class MeshCentralClient(
             }
             return null
         }
-        val target = _clientState.value.devices.firstOrNull { it.nodeId == device.nodeId } ?: device
+        // Only the device as the current list knows it: a caller's copy may predate a removal or a rights change.
+        val target = (ru.papajon.meshcentralmobile.mesh.amt.AmtDeviceAccess.of(_clientState.value, device.nodeId)
+            as? ru.papajon.meshcentralmobile.mesh.amt.AmtDeviceAccess.Current)?.device ?: return null
         if (ru.papajon.meshcentralmobile.mesh.amt.IntelAmtPolicy.kvm(target)?.canConnect != true) return null
         pendingDesktopResume = false
         relay.disconnect()

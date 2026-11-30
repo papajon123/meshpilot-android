@@ -50,8 +50,8 @@ class AmtDesktopSession(
     private val socketFactory: WebSocket.Factory,
     private val state: MutableStateFlow<RemoteDesktopState>,
     private val authCookie: () -> String?,
-    /** The device as the client currently knows it, or null when it is gone. */
-    private val currentDevice: (String) -> MeshDevice?,
+    /** What the client knows right now about access to a device; see [AmtDeviceAccess]. */
+    private val deviceAccess: (String) -> AmtDeviceAccess,
     /** `serverinfo.features2`, or null before it is known. */
     private val features2: () -> Long?,
     private val onCertificateFailure: (ServerCertificateFailure) -> Unit = {},
@@ -67,6 +67,8 @@ class AmtDesktopSession(
     private var frameVersion = 0L
     private var generation = 0L
     private var retriedWithTls1 = false
+    /** The current session already reported its terminal failure; the slot is being released. */
+    private var ended = false
     @Volatile private var backgroundPaused = false
     @Volatile private var appLocked = false
     @Volatile private var inputSuppressed = false
@@ -92,6 +94,7 @@ class AmtDesktopSession(
             this.baseUrl = baseUrl
             this.device = device
             retriedWithTls1 = false
+            ended = false
             state.value = RemoteDesktopState(
                 connectionState = ConnectionState.LoadingRemoteDesktop,
                 device = device,
@@ -106,17 +109,30 @@ class AmtDesktopSession(
         return created
     }
 
-    /** Explicit retry: uses the device as it is now, so revoked rights or credentials are honoured. */
+    /**
+     * Explicit retry: uses the device as it is now, so revoked rights or credentials are honoured. While
+     * the device list is not current nothing is confirmed, so the session keeps its slot and says why.
+     */
     fun reconnect(): Long? {
         val (server, target) = synchronized(lock) { (baseUrl ?: return null) to (device ?: return null) }
-        val now = currentDevice(target.nodeId)
+        val access = deviceAccess(target.nodeId)
+        if (access == AmtDeviceAccess.Unknown) {
+            synchronized(lock) {
+                if (device != null && !ended && connection == null && state.value.transport == DesktopTransport.IntelAmt) {
+                    state.update { it.copy(message = UiText.Resource(R.string.devices_syncing)) }
+                }
+            }
+            return null
+        }
+        val now = (access as? AmtDeviceAccess.Current)?.device
         val availability = now?.let(IntelAmtPolicy::kvm)
         if (now == null || availability != AmtKvmAvailability.Available) {
             val previous = synchronized(lock) { detachLocked() }
             previous?.close()
             synchronized(lock) {
                 generation++
-                terminalLocked(UiText.Resource(availability?.reason() ?: R.string.amt_reason_not_connected))
+                terminalLocked((access as? AmtDeviceAccess.Lost)?.reason
+                    ?: UiText.Resource(availability?.reason() ?: R.string.amt_reason_not_connected))
             }
             return null
         }
@@ -151,29 +167,38 @@ class AmtDesktopSession(
     }
 
     /**
-     * Device list or server features changed: apply the current input policy at once. A confirmed
-     * revocation (the device is still listed and its rights now deny remote control, Intel AMT or the
-     * desktop) ends the session, as admission would refuse it.
+     * Device list, sign-in or server features changed: apply the current input policy at once.
+     *
+     * Confirmed loss of access ends the session, as admission would refuse it: the device left the
+     * current list, the control channel refused the session, or the device is still listed and its
+     * rights now deny remote control, Intel AMT or the desktop. The server checks rights only when the
+     * relay opens, so the client closes the relay itself, clears the frame and reports the reason that
+     * releases the desktop slot. A list that is not current yet ([AmtDeviceAccess.Unknown]) only
+     * stops input until it is current again.
      */
     fun refreshPolicy() {
-        val revoked = synchronized(lock) {
-            val target = device ?: return
-            val now = currentDevice(target.nodeId)
-            if (now != null && connection != null && IntelAmtPolicy.accessDenied(now)) {
-                val old = detachLocked()
-                terminalLocked(UiText.Resource(R.string.amt_reason_denied))
-                old
-            } else null
-        }
-        if (revoked != null) { revoked.close(); return }
+        var revoked: AmtKvmConnection? = null
         synchronized(lock) {
             val target = device ?: return
+            if (ended) return
+            val reason = when (val access = deviceAccess(target.nodeId)) {
+                is AmtDeviceAccess.Lost -> access.reason
+                is AmtDeviceAccess.Current ->
+                    UiText.Resource(R.string.amt_reason_denied).takeIf { IntelAmtPolicy.accessDenied(access.device) }
+                AmtDeviceAccess.Unknown -> null
+            }
+            if (reason != null) {
+                revoked = detachLocked()
+                terminalLocked(reason)
+                return@synchronized
+            }
             val allowed = IntelAmtPolicy.inputAllowed(currentDevice(target.nodeId), features2())
             if (!allowed) releaseInputLocked(connection)
             if (state.value.transport == DesktopTransport.IntelAmt && state.value.viewOnly == allowed) {
                 state.update { it.copy(viewOnly = !allowed) }
             }
         }
+        revoked?.close()
     }
 
     fun setPaused(paused: Boolean) = synchronized(lock) {
@@ -329,8 +354,11 @@ class AmtDesktopSession(
         }
     }
 
+    private fun currentDevice(nodeId: String): MeshDevice? = (deviceAccess(nodeId) as? AmtDeviceAccess.Current)?.device
+
     /** Called with [lock] held: show the reason and announce that the desktop slot can be released. */
     private fun terminalLocked(message: UiText) {
+        ended = true
         pressedKeys.clear(); buttonMask = 0; shiftDown = false
         state.update {
             it.copy(connectionState = ConnectionState.Failed, handshakeComplete = false, framebuffer = null, message = message)
