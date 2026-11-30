@@ -361,8 +361,7 @@ class ConnectionWorkspace private constructor(private val application: Applicati
         if (tab.protocol != null) {
             if (!state.devicesCurrent || !device.sessionAvailability(tab.protocol, state.serverCapabilities).canAttempt) return false
             val id = "${device.nodeId}|${tab.name}"
-            val existed = registry.get(id) != null
-            val session = registry.admit(id) {
+            val session = admitSession(id) {
                 // Capture additional consent in the session factory so reconnect cannot silently
                 // drop it when a setting is changed while this session is open.
                 // The agent terminal may run a chosen shell (cmd/sh, PowerShell, user variants).
@@ -385,8 +384,6 @@ class ConnectionWorkspace private constructor(private val application: Applicati
                 } else OpenSession(id, device.nodeId, device.name, tab, files = FilesController(connection, scope, application, connectionFactory = factory))
             }
             if (session == null) { message = UiText.resource(R.string.workspace_capacity); return false }
-            sessions = registry.values()
-            if (!existed) watchRefusal(session)
         }
         deviceTab = tab
         lastTabs[device.nodeId] = tab
@@ -467,6 +464,18 @@ class ConnectionWorkspace private constructor(private val application: Applicati
                 message = reason
             }
         }
+    }
+
+    /**
+     * Returns the open terminal or file session [id], or admits the one [create] makes and watches it
+     * for a refusal. Returns null when both session slots are taken.
+     */
+    internal fun admitSession(id: String, create: () -> OpenSession): OpenSession? {
+        val existed = registry.get(id) != null
+        val session = registry.admit(id, create) ?: return null
+        sessions = registry.values()
+        if (!existed) watchRefusal(session)
+        return session
     }
 
     fun closeSession(id: String) {
