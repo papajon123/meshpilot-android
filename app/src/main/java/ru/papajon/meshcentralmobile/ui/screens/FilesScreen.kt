@@ -1,6 +1,7 @@
 package ru.papajon.meshcentralmobile.ui.screens
 
 import android.content.Intent
+import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -217,7 +218,8 @@ fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modif
                             onClear = ::clearSelection)
                     }
                     if (batch.rows.isNotEmpty()) {
-                        Text(stringResource(R.string.tools_batch_progress, batch.completed, batch.rows.size, batch.bytes))
+                        Text(stringResource(R.string.tools_batch_progress, batch.completed, batch.rows.size,
+                            Formatter.formatShortFileSize(context, batch.bytes)))
                         LinearProgressIndicator(progress = { batch.completed.toFloat() / batch.rows.size }, modifier = Modifier.fillMaxWidth())
                         if (!batch.singleDocument && !batch.pending && batch.rows.any { it.status in setOf(DownloadStatus.Failed, DownloadStatus.Cancelled, DownloadStatus.Paused) }) {
                             TextButton(onClick = { scope.launch { controller.batch.retry() } }, enabled = !state.busy && !state.batchBusy && state.confirmation == null) {
@@ -624,7 +626,7 @@ private fun MessageBanner(message: String) {
 }
 
 @Composable
-private fun TransferBanner(name: String?, transferred: Long?, onCancel: () -> Unit) {
+internal fun TransferBanner(name: String?, transferred: Long?, onCancel: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -658,7 +660,7 @@ private fun TransferBanner(name: String?, transferred: Long?, onCancel: () -> Un
             LinearProgressIndicator(Modifier.fillMaxWidth())
             transferred?.let {
                 Text(
-                    text = stringResource(R.string.files_progress, it),
+                    text = stringResource(R.string.files_progress, Formatter.formatShortFileSize(LocalContext.current, it)),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -676,14 +678,15 @@ private fun TransferBanner(name: String?, transferred: Long?, onCancel: () -> Un
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun FileRow(entry: RemoteFile, enabled: Boolean, selected: Boolean = false, selecting: Boolean = false,
+internal fun FileRow(entry: RemoteFile, enabled: Boolean, selected: Boolean = false, selecting: Boolean = false,
     onLongClick: () -> Unit = {}, onActions: () -> Unit = {}, onClick: () -> Unit) {
+    val context = LocalContext.current
     val supporting = when {
-        entry.ambiguousName -> "#${entry.listingIndex?.plus(1)} · ${stringResource(R.string.files_size, entry.size)}"
+        entry.ambiguousName -> "#${entry.listingIndex?.plus(1)} · ${Formatter.formatShortFileSize(context, entry.size)}"
         !entry.actionable -> stringResource(R.string.files_name_unavailable)
         entry.directory -> stringResource(R.string.files_folder)
         else -> {
-            val size = stringResource(R.string.files_size, entry.size)
+            val size = Formatter.formatShortFileSize(context, entry.size)
             val type = entry.name.substringAfterLast('.', "").uppercase(Locale.ROOT)
             if (type.isBlank()) size else "$type · $size"
         }

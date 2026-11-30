@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">ناکام</string>
     <string name="transfer_status_cancelled">منسوخ</string>
 
-    <string name="transfer_progress">%1$d بائٹس</string>
-    <string name="transfer_progress_size">%2$d میں سے %1$d بائٹس</string>
+    <string name="transfer_progress">%1$s</string>
+    <string name="transfer_progress_size">%2$s میں سے %1$s</string>
     <string name="transfer_cancel">منسوخ</string>
     <string name="transfer_cancel_all">سب منسوخ کریں</string>
     <string name="transfer_retry">دوبارہ کوشش</string>

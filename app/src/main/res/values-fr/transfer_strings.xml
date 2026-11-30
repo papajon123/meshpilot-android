@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">Échoué</string>
     <string name="transfer_status_cancelled">Annulé</string>
 
-    <string name="transfer_progress">%1$d octets</string>
-    <string name="transfer_progress_size">%1$d sur %2$d octets</string>
+    <string name="transfer_progress">%1$s</string>
+    <string name="transfer_progress_size">%1$s sur %2$s</string>
     <string name="transfer_cancel">Annuler</string>
     <string name="transfer_cancel_all">Tout annuler</string>
     <string name="transfer_retry">Réessayer</string>

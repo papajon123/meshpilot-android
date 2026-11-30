@@ -70,8 +70,7 @@
     <string name="files_cancel">Cancelar</string>
     <string name="files_cancel_operation">Cancelar operação</string>
     <string name="files_folder">Pasta</string>
-    <string name="files_size">%1$d bytes</string>
-    <string name="files_progress">Transferido: %1$d bytes</string>
+    <string name="files_progress">Transferido: %1$s</string>
     <string name="files_empty">Esta pasta está vazia.</string>
     <string name="files_connecting">Conectando aos arquivos…</string>
     <string name="files_reopen">Volte ao dispositivo e abra Arquivos para iniciar uma nova sessão.</string>

@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">실패</string>
     <string name="transfer_status_cancelled">취소됨</string>
 
-    <string name="transfer_progress">%1$d바이트</string>
-    <string name="transfer_progress_size">전체 %2$d바이트 중 %1$d바이트</string>
+    <string name="transfer_progress">%1$s</string>
+    <string name="transfer_progress_size">전체 %2$s 중 %1$s</string>
     <string name="transfer_cancel">취소</string>
     <string name="transfer_cancel_all">모두 취소</string>
     <string name="transfer_retry">다시 시도</string>
