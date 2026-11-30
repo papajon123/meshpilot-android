@@ -37,6 +37,7 @@ import ru.papajon.meshcentralmobile.mesh.session.RelayConnection
 import ru.papajon.meshcentralmobile.mesh.session.RelayFrame
 import ru.papajon.meshcentralmobile.mesh.session.RelayPhase
 import ru.papajon.meshcentralmobile.mesh.session.RelayProtocol
+import ru.papajon.meshcentralmobile.mesh.session.RelayStatus
 import ru.papajon.meshcentralmobile.transfer.TransferOutcome
 
 enum class FileChange { CreateDirectory, Rename, Delete, Upload }
