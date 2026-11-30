@@ -1,3 +1,8 @@
+# Unreleased
+
+- A file session that the computer could not start is now closed with that reason, like a terminal session, instead
+  of showing "The file session has ended" and keeping one of the two session slots (GitHub issue 18).
+
 # 0.13.0 — 2026-11-17
 
 - Keep the remote desktop within the measured area between controls and the keyboard; all four edges remain reachable.

@@ -469,6 +469,14 @@ class ConnectionWorkspace private constructor(private val application: Applicati
         }
     }
 
+    /** Test seam: registers [session] like an opened tab, with its refusal watcher. */
+    internal fun admitForTest(session: OpenSession): Boolean {
+        if (registry.admit(session.id) { session } !== session) return false
+        sessions = registry.values()
+        watchRefusal(session)
+        return true
+    }
+
     fun closeSession(id: String) {
         refusalWatchers.remove(id)?.cancel()
         val old = registry.get(id)

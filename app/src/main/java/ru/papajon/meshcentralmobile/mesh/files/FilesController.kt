@@ -215,7 +215,9 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                         }
                         RelayPhase.Closed, RelayPhase.Failed -> if (!closed.get()) {
                             val reason = (status.message as? UiText.Resource)?.id
-                            if (reason == R.string.consent_denied || reason == R.string.consent_timeout) {
+                            // Keep the refusal reason: the workspace closes refused sessions (ConsentRefusal).
+                            if (reason == R.string.consent_denied || reason == R.string.consent_timeout ||
+                                reason == R.string.relay_agent_refused) {
                                 fail(reason)
                             } else if (listingId != null && reason == R.string.relay_buffer_limit) {
                                 fail(R.string.files_directory_failed, preferReason = true)

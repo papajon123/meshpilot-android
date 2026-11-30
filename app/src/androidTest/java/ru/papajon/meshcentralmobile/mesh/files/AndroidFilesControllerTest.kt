@@ -22,6 +22,30 @@ class AndroidFilesControllerTest {
     @Test fun ownerCancellationDeletesOwnedContentDocument() = failedContentDownload("owner")
     @Test fun shortDownloadDeletesOwnedContentDocument() = failedContentDownload("short")
 
+    @Test fun agentRefusalKeepsItsReason() =
+        assertEndReason(RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_agent_refused)), R.string.relay_agent_refused)
+    @Test fun consentDenialKeepsItsReason() =
+        assertEndReason(RelayStatus(RelayPhase.Failed, UiText.resource(R.string.consent_denied)), R.string.consent_denied)
+    @Test fun consentTimeoutKeepsItsReason() =
+        assertEndReason(RelayStatus(RelayPhase.Failed, UiText.resource(R.string.consent_timeout)), R.string.consent_timeout)
+    @Test fun otherEndsReportDisconnected() =
+        assertEndReason(RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_remote_closed)), R.string.files_disconnected)
+
+    private fun assertEndReason(end: RelayStatus, expected: Int) = runBlocking {
+        val control = Fake(RelayProtocol.AgentFiles)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val controller = FilesController(AndroidFilesConnection(control, scope) { error("Unexpected download") },
+            scope, context)
+        try {
+            controller.connect()
+            control.state.value = end
+            waitFor { !controller.state.value.busy }
+            assertFalse(controller.state.value.connected)
+            assertEquals(UiText.resource(expected), controller.state.value.message)
+        } finally { controller.close(); scope.cancel() }
+    }
+
     private fun failedContentDownload(failure: String) = runBlocking {
         val control = Fake(RelayProtocol.AgentFiles)
         val download = Fake(RelayProtocol.AgentFileDownload)
