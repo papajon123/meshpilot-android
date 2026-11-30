@@ -63,4 +63,16 @@ class DesktopOptionsTest {
         }
         bitmap.recycle()
     }
+
+    @Test fun intelAmtSessionHidesAgentStreamSettingsAndExplainsWhy() {
+        compose.setContent { MeshCentralMobileTheme {
+            SessionOptionsSheet(RemoteDesktopState(remoteWidth = 400, remoteHeight = 300,
+                transport = ru.papajon.meshcentralmobile.mesh.DesktopTransport.IntelAmt), false, 1f, {}, {}, {}, false, {},
+                onQuality = { _, _ -> }, onReconnect = {}, onShowHelp = {}, onToggleFullscreen = {}, onHideChrome = {}, onClose = {})
+        } }
+        compose.onNodeWithTag("amt-options-note").assertTextEquals(compose.activity.getString(R.string.amt_options_hardware))
+        compose.onNodeWithText(compose.activity.getString(R.string.session_options_preset_saver)).assertDoesNotExist()
+        compose.onNodeWithTag("desktop_scale_512").assertDoesNotExist()
+        compose.onNodeWithTag("desktop_pinch").performScrollTo().assertExists()
+    }
 }

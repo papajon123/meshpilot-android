@@ -152,5 +152,6 @@ For the later interface release: split long settings pages into compact groups a
   relay, and Intel AMT power on, power off, reset and reset to BIOS.
 - Needed before calling it accepted: a real Intel AMT device over CIRA and over the local network,
   including TLS, BIOS screens and Client Control Mode consent.
-- Separate proposals: Intel AMT Serial-over-LAN console, IDE redirection (boot from an image),
-  entering the Intel AMT user-consent code, and editing Intel AMT credentials from the phone.
+- Separate proposals: Intel AMT Serial-over-LAN console (#49), IDE redirection to boot from an
+  image (#50), entering the Intel AMT user-consent code (#51). Editing Intel AMT credentials from the
+  phone stays in the web panel.
