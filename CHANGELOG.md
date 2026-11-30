@@ -1,10 +1,13 @@
-# Unreleased
+# 0.13.1 — 2026-11-30
 
 - File sizes, transfer progress and the batch download total on the Files screen and in the transfer queue use the
   system short size format (for example "4.5 GB" or "700 MB of 4.5 GB") instead of raw byte counts, in every app
   language and for screen readers (GitHub issue 40).
 - A file session that the computer could not start is now closed with that reason, like a terminal session, instead
   of showing "The file session has ended" and keeping one of the two session slots (GitHub issue 18).
+- Every tagged release also builds and verifies a signed APK of the new `rustore` flavor for submission to RuStore. It
+  has the same application ID and signing certificate, no GitHub update check and no support link. MeshPilot is not
+  yet available in RuStore (GitHub issue 30).
 
 # 0.13.0 — 2026-11-17
 
