@@ -56,6 +56,16 @@ jobs:
             dist/*.aab
             dist/play-bundle-report.json
           retention-days: 30
+      - name: Retain RuStore APK for reviewed upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rustore-apk
+          path: |
+            dist/rustore/*.apk
+            dist/rustore/rustore-apk-report.json
+            dist/rustore/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
       - name: Publish verified APK release
         env:
           GH_TOKEN: ${{ github.token }}

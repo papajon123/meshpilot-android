@@ -20,11 +20,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Check the policy and prepare the static site
-        run: |
-          python3 ci/prepare_play_assets.py
-          mkdir -p _site
-          cp distribution/google-play/privacy.html _site/privacy.html
-          cp distribution/google-play/privacy.html _site/index.html
+        # privacy.html and index.html are the reviewed Google Play policy byte for byte;
+        # rustore/privacy.html names RuStore instead, matching the RuStore build.
+        run: python3 ci/prepare_play_assets.py --site _site
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:

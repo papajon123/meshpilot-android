@@ -20,6 +20,12 @@ class PlayPrivacyPolicyTest {
         // Emulator CI under load can take several seconds to compose the dialog window.
         compose.waitUntil(15_000) { compose.onAllNodesWithTag("play-privacy-content").fetchSemanticsNodes().size == 1 }
         compose.onNodeWithTag("play-privacy-content").assertIsDisplayed()
+        // Each store build bundles the policy that names its own store (both languages name it).
+        val store = if (BuildConfig.FLAVOR == "rustore") "RuStore" else "Google Play"
+        compose.onNodeWithTag("play-privacy-content").assertTextContains(store, substring = true)
+        if (BuildConfig.FLAVOR == "rustore") {
+            compose.onNodeWithText("Google Play", substring = true).assertDoesNotExist()
+        }
         compose.onNodeWithText(compose.activity.getString(R.string.play_privacy_unavailable)).assertDoesNotExist()
         compose.onNodeWithText(compose.activity.getString(R.string.common_action_close)).performClick()
         compose.onNodeWithTag("play-privacy-dialog").assertDoesNotExist()
