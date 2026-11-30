@@ -131,7 +131,7 @@ MeshCentral 网页面板可以在手机浏览器中打开，但它是为大屏�
 - 实机证据覆盖 Linux CPU/RAM、历史记录和已审阅的命令输出（[一致性检查](docs/PARITY_FIXES_VALIDATION.md)），以及使用官方代理 1.0.23 的手机下载和校验上传（[手机文件检查](docs/PHONE_FILES_FIXES_VALIDATION.md)）。手机输入需要修改版代理；硬件效果、广泛的 Windows/macOS 验收、物理手机、systemd 服务操作、TalkBack、电池消耗、Doze/OEM 限制以及 Android 8 上的全部 0.8.0 流程仍未验证。
 - 手机验收仍需覆盖：在已签名版本上安装/更新、登录/2FA、两个会话、旋转/后台/锁屏/断网/进程终止、从真实应用分享、通知和可选插件。
 - 本版本不包含 WebRTC。该技术已调研，但 MeshCentral 1.3.0 不接受终端 RTC offer；继续使用 WSS 中继。参见[路线图](docs/ROADMAP.md)。
-- Intel AMT 远程桌面和电源操作已在开发分支中实现，但尚未在真实的 Intel AMT 设备上验收；串行重定向（SOL）和 IDE 重定向仍需使用网页面板（[限制](docs/KNOWN_LIMITATIONS.md#intel-amt)）。
+- Intel AMT 远程桌面和电源操作自 0.14.0 起提供，但尚未在真实的 Intel AMT 设备上验收；串行重定向（SOL）和 IDE 重定向仍需使用网页面板（[限制](docs/KNOWN_LIMITATIONS.md#intel-amt)）。
 - RDP、VNC、软件/注册表管理和服务器管理仍属于网页面板功能。应用不管理服务器。
 
 ## 本应用如何开发

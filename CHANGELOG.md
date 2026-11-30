@@ -1,4 +1,4 @@
-# Unreleased
+# 0.14.0 — 2026-11-30
 
 - Intel AMT remote desktop (GitHub issue 29): for a computer whose MeshCentral server reports Intel AMT, the device
   now has an **Intel AMT** entry that opens the computer's screen with mouse and keyboard through the server, as the
@@ -8,7 +8,8 @@
   no KVM, no credentials on the server or not connected.
 - Intel AMT power on, power off, reset and reset to BIOS in the power menu, when the server's Intel AMT manager runs.
 - Verified against the upstream MeshCentral 1.3.2 source and a fake Intel AMT relay; acceptance on a real Intel AMT
-  device is still pending. Serial-over-LAN and IDE redirection are not included.
+  device is still pending. Entering the user-consent code of Intel AMT in Client Control Mode is not supported (GitHub
+  issue 51); Serial-over-LAN and IDE redirection are not included (GitHub issues 49 and 50).
 
 # 0.13.1 — 2026-11-30
 
