@@ -150,8 +150,22 @@ class AmtDesktopSession(
         previous?.close()
     }
 
-    /** Device list or server features changed: apply the current input policy at once. */
+    /**
+     * Device list or server features changed: apply the current input policy at once. A confirmed
+     * revocation (the device is still listed and its rights now deny remote control, Intel AMT or the
+     * desktop) ends the session, as admission would refuse it.
+     */
     fun refreshPolicy() {
+        val revoked = synchronized(lock) {
+            val target = device ?: return
+            val now = currentDevice(target.nodeId)
+            if (now != null && connection != null && IntelAmtPolicy.accessDenied(now)) {
+                val old = detachLocked()
+                terminalLocked(UiText.Resource(R.string.amt_reason_denied))
+                old
+            } else null
+        }
+        if (revoked != null) { revoked.close(); return }
         synchronized(lock) {
             val target = device ?: return
             val allowed = IntelAmtPolicy.inputAllowed(currentDevice(target.nodeId), features2())
@@ -247,7 +261,8 @@ class AmtDesktopSession(
             if (end == AmtConnectionEnd.Closed) return
             synchronized(lock) {
                 if (!currentLocked()) return
-                // amt-redir-ws retries once with TLS 1.0 when the relay closed without any data.
+                // amt-redir-ws retries once with TLS 1.0 when an established relay closed without any
+                // data. A connection that never opened (for example a rejected certificate) is not retried.
                 if (end == AmtConnectionEnd.NoRouteOrRefused && !retriedWithTls1 && owner?.receivedData == false) {
                     retriedWithTls1 = true
                     connection = null
@@ -255,6 +270,8 @@ class AmtDesktopSession(
                     return
                 }
                 val error = (end as? AmtConnectionEnd.Lost)?.error ?: (end as? AmtConnectionEnd.Interrupted)?.error
+                    ?: (end as? AmtConnectionEnd.ConnectFailed)?.error
+                // The same trust path as every other relay: the client shows the certificate decision.
                 error?.serverCertificateFailure()?.let(onCertificateFailure)
                 if (end is AmtConnectionEnd.Lost) {
                     // A dropped desktop keeps its slot for an explicit Retry.
@@ -428,7 +445,10 @@ class AmtDesktopSession(
         private const val WHEEL_NOTCH = 120f
         private const val MAX_NOTCHES = 10
 
-        fun message(end: AmtConnectionEnd): UiText = UiText.Resource(when (end) {
+        fun message(end: AmtConnectionEnd): UiText {
+            // Connection and certificate errors read exactly as for every other relay in the app.
+            if (end is AmtConnectionEnd.ConnectFailed) return ru.papajon.meshcentralmobile.mesh.MeshConnectionError.describe(end.error, end.httpCode)
+            return UiText.Resource(when (end) {
             AmtConnectionEnd.NoRouteOrRefused -> R.string.amt_error_no_route
             AmtConnectionEnd.Timeout -> R.string.amt_error_timeout
             AmtConnectionEnd.SessionRejected -> R.string.amt_error_session
@@ -441,9 +461,11 @@ class AmtDesktopSession(
                 AmtFailure.ScreenTooLarge -> R.string.amt_error_screen_too_large
             }
             is AmtConnectionEnd.Interrupted -> R.string.amt_error_interrupted
+            is AmtConnectionEnd.ConnectFailed -> R.string.runtime_connection_lost
             is AmtConnectionEnd.Lost -> R.string.amt_error_lost
             AmtConnectionEnd.Closed -> R.string.runtime_desktop_session_finished
         })
+        }
 
         fun AmtKvmAvailability.reason(): Int = when (this) {
             AmtKvmAvailability.Available -> R.string.amt_reason_available

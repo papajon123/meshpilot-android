@@ -20,10 +20,13 @@ Scope: GitHub issue #29, the development branch before any release.
 - **Android session on the JVM.** `AmtDesktopSessionTest` drives `AmtDesktopSession` with fake
   WebSockets and a surface that enforces `Bitmap.setPixels` bounds: full rights in a view-only domain,
   a grant restricted during the session, retry with revoked credentials, both frame buffers freed,
-  two shrinking screen-size changes in one message, an oversized screen, a terminal refusal that
-  releases the desktop slot, a dropped desktop kept for Retry, network loss, Close during the
-  automatic TLS retry and late callbacks after switching transports. Each of these tests was checked
-  to fail when its fix is reverted.
+  two shrinking screen-size changes in one message, an oversized screen, a terminal refusal published
+  as a generation-tagged failure event, a dropped desktop kept for Retry, revoked Intel AMT or desktop
+  access ending a running session, a rejected server certificate before the relay opens (reported to
+  the trust handler, not retried), network loss, Close during the automatic TLS retry and late
+  callbacks after switching transports. Each of these tests was checked to fail when its fix is
+  reverted. `AmtSlotReleaseTest` checks the generation filter the workspace uses; the workspace's
+  removal of the session and the shown reason are verified by code review only, not by a UI test.
 - **UI tests.** `IntelAmtEntryTest` (instrumented): the entry exists only for Intel AMT devices, opens
   when available, and each unavailable state shows its reason.
 - **Real hardware: not checked.** Verified on a fake relay only; no real Intel AMT device was

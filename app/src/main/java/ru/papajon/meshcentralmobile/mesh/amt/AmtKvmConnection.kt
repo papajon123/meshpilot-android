@@ -32,6 +32,12 @@ sealed interface AmtConnectionEnd {
     data object Timeout : AmtConnectionEnd
     /** The server refused the WebSocket session itself (expired or rejected sign-in). */
     data object SessionRejected : AmtConnectionEnd
+    /**
+     * The WebSocket never opened: DNS, TCP or TLS failed, including a rejected or changed server
+     * certificate. The typed error is kept so the app's certificate handling sees it; this is not the
+     * "relay closed without Intel AMT data" case and is never retried.
+     */
+    data class ConnectFailed(val error: Throwable, val httpCode: Int?) : AmtConnectionEnd
     /** Intel AMT answered with an explicit refusal or data the client cannot accept. */
     data class Protocol(val failure: AmtFailure) : AmtConnectionEnd
     /** The connection failed or closed during sign-in or KVM start, without an explicit refusal. */
@@ -74,6 +80,8 @@ class AmtKvmConnection(
     @Volatile private var socket: WebSocket? = null
     @Volatile private var ended = false
     @Volatile private var opened = false
+    /** onOpen was delivered: the relay WebSocket to the server was established. */
+    @Volatile private var relayOpened = false
     @Volatile private var paused = false
     private var deadline: ScheduledFuture<*>? = null
     @Volatile var receivedData = false
@@ -152,6 +160,7 @@ class AmtKvmConnection(
             synchronized(lock) {
                 if (ended) { webSocket.cancel(); return }
                 socket = webSocket
+                relayOpened = true
             }
             listener.onPhase(AmtConnectionPhase.Redirecting)
             webSocket.send(handshake.start().toByteString())
@@ -189,7 +198,11 @@ class AmtKvmConnection(
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             if (!current(webSocket)) return
-            end(if (response?.code == 401 || response?.code == 403) AmtConnectionEnd.SessionRejected else closedEnd(t))
+            end(when {
+                response?.code == 401 || response?.code == 403 -> AmtConnectionEnd.SessionRejected
+                !relayOpened -> AmtConnectionEnd.ConnectFailed(t, response?.code)
+                else -> closedEnd(t)
+            })
         }
     }
 

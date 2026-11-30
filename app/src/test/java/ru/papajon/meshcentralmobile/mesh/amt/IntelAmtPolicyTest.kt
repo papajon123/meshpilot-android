@@ -72,6 +72,22 @@ class IntelAmtPolicyTest {
         assertFalse(IntelAmtPolicy.inputAllowed(device(rights = null), open))
         assertFalse(IntelAmtPolicy.inputAllowed(device(rights = MeshRights.FULL), null))
         assertFalse(IntelAmtPolicy.inputAllowed(null, open))
+        // Explicit "No Intel AMT" / "No desktop" grants deny input exactly as they deny admission.
+        assertFalse(IntelAmtPolicy.inputAllowed(device(rights = MeshRights.REMOTE_CONTROL or MeshRights.NO_AMT), open))
+        assertFalse(IntelAmtPolicy.inputAllowed(device(rights = MeshRights.REMOTE_CONTROL or MeshRights.NO_DESKTOP), open))
+    }
+
+    @Test fun admissionDenialAlwaysDeniesInput() {
+        val bits = listOf(MeshRights.REMOTE_CONTROL, MeshRights.REMOTE_VIEW, MeshRights.DESKTOP_LIMITED_INPUT,
+            MeshRights.NO_AMT, MeshRights.NO_DESKTOP, MeshRights.WAKE_DEVICE)
+        for (mask in 0 until (1 shl bits.size)) {
+            val rights = bits.filterIndexed { i, _ -> mask and (1 shl i) != 0 }.fold(0) { a, b -> a or b }
+            val target = device(rights = rights)
+            if (IntelAmtPolicy.kvm(target) == AmtKvmAvailability.Denied) {
+                assertFalse("rights=$rights", IntelAmtPolicy.inputAllowed(target, 0L))
+            }
+            assertEquals(IntelAmtPolicy.accessDenied(target), IntelAmtPolicy.kvm(target) == AmtKvmAvailability.Denied)
+        }
     }
 
     @Test fun tlsPortOnlyForTheLocalNetworkWithTls() {

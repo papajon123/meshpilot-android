@@ -109,11 +109,7 @@ object IntelAmtPolicy {
      */
     fun kvm(device: MeshDevice): AmtKvmAvailability? {
         val amt = device.intelAmt ?: return null
-        val rights = device.rights
-        if (rights != null && rights != MeshRights.FULL) {
-            if (rights and MeshRights.REMOTE_CONTROL == 0 || rights and MeshRights.NO_AMT != 0 ||
-                rights and MeshRights.NO_DESKTOP != 0) return AmtKvmAvailability.Denied
-        }
+        if (accessDenied(device)) return AmtKvmAvailability.Denied
         if (!amt.activated) return AmtKvmAvailability.NotActivated
         // A reported SKU without the KVM bit rules KVM out on every device. An agent-managed device
         // also needs the version (web panel "HW Connect"); an agentless Intel AMT device may report
@@ -123,6 +119,17 @@ object IntelAmtPolicy {
         if (!amt.credentialsStored) return AmtKvmAvailability.NoCredentials
         if (!routable(device)) return AmtKvmAvailability.NotConnected
         return AmtKvmAvailability.Available
+    }
+
+    /**
+     * The rights refusal shared by admission and live input: without full rights, no remote control
+     * (8), "no Intel AMT" (0x800) or "no desktop" (0x10000). Unknown rights are not a confirmed denial.
+     */
+    fun accessDenied(device: MeshDevice): Boolean {
+        val rights = device.rights ?: return false
+        if (rights == MeshRights.FULL) return false
+        return rights and MeshRights.REMOTE_CONTROL == 0 || rights and MeshRights.NO_AMT != 0 ||
+            rights and MeshRights.NO_DESKTOP != 0
     }
 
     /** CIRA (2) or a local AMT route (4); the relay refuses anything else ("No routing possible"). */
@@ -143,6 +150,7 @@ object IntelAmtPolicy {
         if (device == null || features2 == null || features2 and FEATURE2_DESKTOP_VIEW_ONLY != 0L) return false
         val rights = device.rights ?: return false
         if (rights == MeshRights.FULL) return true
+        if (accessDenied(device)) return false
         return rights and MeshRights.REMOTE_CONTROL != 0 &&
             rights and (MeshRights.REMOTE_VIEW or MeshRights.DESKTOP_LIMITED_INPUT) == 0
     }

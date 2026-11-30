@@ -26,6 +26,9 @@ import ru.papajon.meshcentralmobile.mesh.RemoteDesktopState
 import ru.papajon.meshcentralmobile.mesh.amt.AmtTestWire.bytes
 import ru.papajon.meshcentralmobile.mesh.amt.AmtTestWire.pixel
 import ru.papajon.meshcentralmobile.model.ConnectionState
+import ru.papajon.meshcentralmobile.mesh.tls.ServerCertificateException
+import ru.papajon.meshcentralmobile.mesh.tls.ServerCertificateFailure
+import ru.papajon.meshcentralmobile.mesh.tls.ServerCertificateFailureKind
 
 /**
  * The Android session end to end on the JVM: fake WebSockets driven step by step and a surface that
@@ -67,12 +70,14 @@ class AmtDesktopSessionTest {
     private var features2: Long? = 0L
     private val surfaces = mutableListOf<StrictSurface>()
     private var beforeSocket: () -> Unit = {}
+    private val certificateFailures = mutableListOf<ServerCertificateFailure>()
     private val session = AmtDesktopSession(
         socketFactory = { request, listener -> beforeSocket(); factory.newWebSocket(request, listener) },
         state = state,
         authCookie = { "synthetic-cookie" },
         currentDevice = { id -> device.takeIf { it.nodeId == id } },
         features2 = { features2 },
+        onCertificateFailure = { certificateFailures += it },
         surfaceFactory = { w, h -> StrictSurface(w, h).also { surfaces += it } },
     )
     private val base = "https://meshcentral.example.com/".toHttpUrl()
@@ -226,5 +231,46 @@ class AmtDesktopSessionTest {
         socket.receive(AmtTestWire.updateHeader(1), AmtTestWire.rect(0, 0, 640, 480, -223))
         socket.listener.onFailure(socket, java.io.IOException("late"), null)
         assertEquals(agentState, state.value)
+    }
+
+    @Test fun revokingIntelAmtOrDesktopAccessEndsTheRunningSession() {
+        for (revoked in listOf(MeshRights.REMOTE_CONTROL or MeshRights.NO_AMT, MeshRights.REMOTE_CONTROL or MeshRights.NO_DESKTOP)) {
+            device = device.copy(rights = MeshRights.FULL)
+            val socket = streaming()
+            val generation = session.failures.replayCache.firstOrNull()?.generation
+            device = device.copy(rights = revoked)
+            // Input stops at once, even before the policy observer runs.
+            assertFalse(session.sendMouseMove(3, 3))
+            assertFalse(session.sendRemoteKey(0x41, true, false))
+            session.refreshPolicy()
+            assertTrue(socket.closed || socket.cancelled)
+            assertEquals(ConnectionState.Failed, state.value.connectionState)
+            assertEquals(UiText.Resource(R.string.amt_reason_denied), state.value.message)
+            val failure = session.failures.replayCache.single()
+            assertTrue(failure.generation != generation)
+            assertEquals(UiText.Resource(R.string.amt_reason_denied), failure.reason)
+            assertEquals(0, session.retainedPixels)
+        }
+    }
+
+    @Test fun aChangedCertificateBeforeTheRelayOpensReachesTheTrustHandlerWithoutARetry() {
+        val changed = ServerCertificateFailure(ServerCertificateFailureKind.Changed, "a".repeat(64), "CN=meshcentral.example.com",
+            0L, 1L, "meshcentral.example.com:443", "b".repeat(64), previousSpkiSha256 = "c".repeat(64))
+        session.connect(base, device)
+        val socket = sockets.single()
+        // OkHttp reports the TLS rejection wrapped, before onOpen.
+        socket.listener.onFailure(socket, javax.net.ssl.SSLHandshakeException("handshake").apply { initCause(ServerCertificateException(changed)) }, null)
+        assertEquals(1, sockets.size)
+        assertEquals(listOf(changed), certificateFailures)
+        assertEquals(ru.papajon.meshcentralmobile.mesh.MeshConnectionError.describeCertificate(changed), state.value.message)
+        assertEquals(ConnectionState.Failed, state.value.connectionState)
+    }
+
+    @Test fun aConnectFailureBeforeTheRelayOpensIsReportedAsSuchAndNotRetried() {
+        session.connect(base, device)
+        sockets.single().listener.onFailure(sockets.single(), java.net.ConnectException("refused"), null)
+        assertEquals(1, sockets.size)
+        assertTrue(certificateFailures.isEmpty())
+        assertEquals(UiText.Resource(R.string.runtime_error_unreachable), state.value.message)
     }
 }

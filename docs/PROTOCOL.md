@@ -1318,7 +1318,11 @@ bitmap is always recreated at the decoded size before pixels are copied.
 Input policy: the server's Intel AMT relay checks only remote control and "no Intel AMT"; it does not
 enforce view-only. The web panel's `inputAllowed` is applied at every input event: no input when
 `features2 & 0x2000` (domain `desktop.viewonly`), otherwise full rights or remote control without
-256 (view only) and 4096 (limited input). Unknown rights or features allow no input.
+256 (view only) and 4096 (limited input). Unknown rights or features allow no input. The admission
+refusal (no remote control, "no Intel AMT", "no desktop") is the same check, so it also denies input,
+and a confirmed revocation for a listed device ends the running session. Upstream's single `tls1only`
+retry is reserved for an established relay that closed without Intel AMT data; a WebSocket that never
+opened, such as a rejected server certificate, keeps its typed error for the app's trust handling.
 
 Input: `04 down 00 00 keysym:u32` and `05 mask x:u16 y:u16` (mask 1 left, 2 middle, 4 right, 8/16
 wheel). Intel AMT accepts Latin-1 and miscellany keysyms. The app's Windows virtual-key codes are
