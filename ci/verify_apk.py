@@ -21,15 +21,19 @@ def run(*args):
     return subprocess.check_output(args, text=True, encoding="utf-8", errors="replace")
 
 
-def verify(apk, version):
+def verify(apk, version, require_signed=True):
+    """Check identity, version and release flags; `require_signed=False` only for unsigned CI builds."""
     root = Path(__file__).resolve().parent.parent
     expected = json.loads((root / "ci/release-identity.json").read_text())
-    signed = run(tool("apksigner"), "verify", "--verbose", "--print-certs", "--min-sdk-version", "26", str(apk))
-    fingerprints = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]+)$", signed, re.M)
-    if len(fingerprints) != 1 or fingerprints[0].lower() != expected["certificateSha256"].lower():
-        raise SystemExit("APK signing certificate does not match the public release identity")
-    if not re.search(r"Verified using v2 scheme .*: true", signed):
-        raise SystemExit("APK v2 signing is required for Android 8 compatibility")
+    certificate = None
+    if require_signed:
+        signed = run(tool("apksigner"), "verify", "--verbose", "--print-certs", "--min-sdk-version", "26", str(apk))
+        fingerprints = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]+)$", signed, re.M)
+        if len(fingerprints) != 1 or fingerprints[0].lower() != expected["certificateSha256"].lower():
+            raise SystemExit("APK signing certificate does not match the public release identity")
+        if not re.search(r"Verified using v2 scheme .*: true", signed):
+            raise SystemExit("APK v2 signing is required for Android 8 compatibility")
+        certificate = fingerprints[0].lower()
     badging = run(tool("aapt"), "dump", "badging", str(apk))
     match = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging, re.M)
     if not match or match[1] != expected["applicationId"] or match[3] != version:
@@ -46,7 +50,7 @@ def verify(apk, version):
             raise SystemExit(f"Unsafe release manifest attribute: {attribute}")
     return {"applicationId": match[1], "versionCode": int(match[2]), "versionName": match[3],
             "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
-            "certificateSha256": fingerprints[0].lower(), "sizeBytes": apk.stat().st_size}
+            "certificateSha256": certificate, "sizeBytes": apk.stat().st_size}
 
 
 if __name__ == "__main__":

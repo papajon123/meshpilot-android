@@ -9,7 +9,7 @@ Closes #
 
 ## Checks
 
-- [ ] `./gradlew testDirectDebugUnitTest testPlayDebugUnitTest lintDirectDebug lintPlayDebug assembleDirectDebug assemblePlayDebug bundlePlayRelease`
+- [ ] `./gradlew testDirectDebugUnitTest testPlayDebugUnitTest lintDirectDebug lintPlayDebug assembleDirectDebug assemblePlayDebug bundlePlayRelease assembleRustoreRelease`
 - [ ] Required `Android checks` are green for the pull request and for `main`
 - [ ] UI change: `connectedDirectDebugAndroidTest`; Play contract: `connectedPlayDebugAndroidTest` on a dedicated emulator
 - [ ] Evidence is recorded in the linked issue (commands, results, artifacts)

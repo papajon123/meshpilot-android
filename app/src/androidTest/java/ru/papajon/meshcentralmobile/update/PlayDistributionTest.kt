@@ -4,11 +4,26 @@ import android.app.Application
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import org.junit.Assume.assumeFalse
+import org.junit.Rule
 import org.junit.Test
 import ru.papajon.meshcentralmobile.BuildConfig
+import ru.papajon.meshcentralmobile.ui.components.SupportCard
+import ru.papajon.meshcentralmobile.ui.theme.MeshCentralMobileTheme
 
+/** Runs for every store flavor (Google Play and RuStore) through ci/run-device-tests.sh. */
 class PlayDistributionTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun storeBuildShowsNoSupportCard() {
+        assumeFalse(BuildConfig.EXTERNAL_UPDATES_ENABLED)
+        // Settings renders exactly this card with the build's support link.
+        compose.setContent { MeshCentralMobileTheme { SupportCard(url = BuildConfig.SUPPORT_URL) } }
+        compose.onNodeWithTag("support-card").assertDoesNotExist()
+    }
+
     @Test fun playNeverOffersOrChecksExternalUpdatesEvenAfterADirectInstall() {
         assumeFalse(BuildConfig.EXTERNAL_UPDATES_ENABLED)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
