@@ -132,6 +132,7 @@ This is a small independent project in public preview. The most useful help righ
 - Read cached system, BIOS, motherboard, TPM, disks, memory and network details. Online agents can supply software inventory and CPU/RAM samples without a plugin; Linux CPU is an average since the previous sample. Last boot and estimated uptime can be stale. Missing data stays unknown, including JSON null. Recognized Windows BIOS CIM_DATETIME values display as a localized date without shifting the release day.
 - See reported Windows Security Center/antivirus status and a Needs attention filter, up to 50 device events, the latest 100 power transitions and a seven-day connectivity chart with unknown gaps.
 - With the optional plugin, list services and processes. Confirmed service start/stop/restart is available only where the Agent, OS and user rights support it; the result is checked again after the action.
+- Intel AMT: for a computer whose server reports Intel AMT, open **Intel AMT** in the device to see its screen and control mouse and keyboard through the server, including BIOS and boot screens without an agent. Intel AMT power on, power off, reset and reset to BIOS are in the power menu. If Intel AMT cannot be used (not activated, no KVM, no credentials on the server, not connected), the device says why.
 - Wake, sleep, restart and shutdown follow current rights and connection state. Agent uninstall and device removal require two confirmations and exact device-name entry; Android agents are excluded. A server ACK, disconnection or disappearance is not proof of execution. Destructive-action live acceptance remains pending.
 - Preview and confirm a bounded message to a computer user with Chat/Notify permission; the app reports submission, not delivery.
 - Chat with the person at an online computer: text only, up to 200 messages in session memory, with explicit close and retry. No chat history is written to disk; files, audio/video and push messaging are not supported by the native chat.
@@ -169,7 +170,8 @@ Jobs, service/process views, confirmed service actions and background notificati
 - Live evidence covers Linux CPU/RAM, history and reviewed command output ([parity checks](docs/PARITY_FIXES_VALIDATION.md)), and phone downloads/verified uploads with official agent 1.0.23 ([phone file checks](docs/PHONE_FILES_FIXES_VALIDATION.md)). Phone input requires the modified agent; hardware effects, broad Windows/macOS acceptance, physical phones, systemd service actions, TalkBack, battery use, Doze/OEM restrictions and every 0.8.0 flow on Android 8 remain unverified.
 - A physical-phone acceptance must still cover install/update over a signed build, sign-in/2FA, two sessions, rotation/background/lock/network loss/process death, share from real apps, notifications, and the optional plugin.
 - No WebRTC in this release. WebRTC was researched, but MeshCentral 1.3.0 does not accept the terminal RTC offer; the WSS relay remains. See the [roadmap](docs/ROADMAP.md).
-- Intel AMT KVM, RDP, VNC, software/registry management and server administration are still web-panel features. The app does not administer the server.
+- Intel AMT remote desktop and power actions are in the development branch and have not been accepted on a real Intel AMT device yet; Serial-over-LAN and IDE redirection remain web-panel features ([limits](docs/KNOWN_LIMITATIONS.md#intel-amt)).
+- RDP, VNC, software/registry management and server administration are still web-panel features. The app does not administer the server.
 
 ## How this app is built
 

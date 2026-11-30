@@ -1,5 +1,27 @@
 # Validation
 
+## Intel AMT remote desktop — 2026-11-30
+
+Scope: GitHub issue #29, the development branch before any release.
+
+- **Protocol audit.** Upstream MeshCentral 1.3.2 (`0befd04`) web-panel and server source, summarised in
+  [PROTOCOL.md](PROTOCOL.md#intel-amt-remote-desktop-meshcentral-132).
+- **JVM tests** (`mesh/amt/*`): the redirection handshake byte for byte, including the digest response
+  checked against an independently computed MD5, the recording marker, fragmentation, refusal, missing
+  digest and rejected account; the RFB negotiation, RAW and Intel AMT ZRLE (stored and continuous
+  raw-deflate tiles, every subencoding), DesktopSize, clipping and bounds; availability rules, URL,
+  keysym mapping and Intel AMT power action types.
+- **Fake relay.** `AmtKvmConnectionTest` runs a real OkHttp WebSocket against a MockWebServer that
+  plays MeshCentral's `webrelay.ashx?p=2` with Intel AMT behind it: query parameters, the complete
+  handshake, RFB negotiation, two frames, a screen-size change, input, and the no-route, rejected
+  account and refused-session endings.
+- **UI tests.** `IntelAmtEntryTest` (instrumented): the entry exists only for Intel AMT devices, opens
+  when available, and each unavailable state shows its reason.
+- **Real hardware: not checked.** The owner's test server (read-only check) has 8 devices and none with
+  Intel AMT; its Intel AMT manager is enabled. CIRA and local-network routes, TLS, firmware versions,
+  BIOS and boot screens, Client Control Mode consent, keyboard layouts and power actions still need a
+  real Intel AMT device.
+
 ## 0.9.9
 
 The complete 0.9.8 GitHub device suite caught a localized phone-inspector test that replaced LocalContext without retaining ActivityResultRegistryOwner. The failing case was reproduced locally before the one-line fixture fix. Production localization does not replace LocalContext this way. Version 0.9.8 has no GitHub APK; its tag is preserved, and this candidate uses 0.9.9 / 33.

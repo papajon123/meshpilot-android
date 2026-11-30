@@ -15,7 +15,8 @@ The primary path is Kotlin and Jetpack Compose. The desktop is native KVM; Agent
 5. **Agent terminal.** `ManagedRelayConnection` opens the relay with the usage of the selected shell (`1` default, `6` PowerShell, `8` user shell, `9` user PowerShell; `6`/`9` on Windows only), asks the Agent to dial the tunnel, waits for `c`/`cr`, sends the `xterm` options and protocol `1`. `TerminalController` passes raw bytes to the local renderer and sends input/resize back.
 6. **Agent files.** The same relay type opens usage `5`. `FilesController` speaks the Agent file protocol: JSON listing/control messages plus 16,380-byte upload/download chunks. SAF supplies source and destination streams.
 7. **SSH terminal and SFTP.** The server-side SSH relays are `/sshterminalrelay.ashx` and `/sshfilesrelay.ashx`. The viewer URL carries the device `nodeid` and the **same server-issued `authcookie`** used by the native control/relay path. `TerminalController` handles SSH auth prompts and `~data`; `FilesController` plus `SftpFilesAdapter` handle SFTP authentication, listings and transfers.
-8. **Rendering.** Binary KVM frames are reassembled and composited by `KvmFramebuffer`; Compose draws the framebuffer. The terminal renderer is a local WebView serving bundled xterm assets, with no transport, authentication or filesystem responsibility.
+8. **Intel AMT.** For a device whose server reports Intel AMT, `AmtDesktopSession` opens `/webrelay.ashx?p=2&host=<nodeid>&serverauth=1&auth=<authcookie>`. The server routes to Intel AMT over CIRA or the local network and authenticates with the Intel AMT account it stores; the app sends only the placeholder account `*`. `AmtRedirectionHandshake` performs the redirection handshake, `AmtRfbDecoder` decodes RFB (RAW and Intel AMT's ZRLE) into `AmtFrame`, and the same desktop screen and input layer show it. Intel AMT takes the single desktop slot instead of the Agent desktop.
+9. **Rendering.** Binary KVM frames are reassembled and composited by `KvmFramebuffer`; Compose draws the framebuffer. The terminal renderer is a local WebView serving bundled xterm assets, with no transport, authentication or filesystem responsibility.
 
 The control/desktop wire formats are in [PROTOCOL.md](PROTOCOL.md); its compatibility section predates the 0.5 terminal/files additions and describes only that older subset. The terminal renderer provenance and isolation audit is in `app/src/main/assets/terminal/RENDERER-AUDIT.md`.
 
@@ -28,6 +29,7 @@ The control/desktop wire formats are in [PROTOCOL.md](PROTOCOL.md); its compatib
 | Agent files | `/meshrelay.ashx?p=5` | Agent relay: `c`/`cr`, `5`; JSON + binary | `ManagedRelayConnection` + `FilesController` |
 | SSH | `/sshterminalrelay.ashx?nodeid=…&auth=…` | server-side SSH relay | `ManagedRelayConnection` + `TerminalController` |
 | SFTP | `/sshfilesrelay.ashx?nodeid=…&auth=…` | server-side SFTP relay | `ManagedRelayConnection` + `FilesController` |
+| Intel AMT desktop | `/webrelay.ashx?p=2&host=…&serverauth=1&auth=…` | Intel AMT redirection, then RFB | `AmtDesktopSession` + `AmtKvmConnection` |
 
 All endpoints are on the configured MeshCentral server. Agent terminal/files also use the control channel to ask the Agent to dial the relay. SSH/SFTP do not open a direct socket from Android.
 
@@ -49,6 +51,7 @@ All endpoints are on the configured MeshCentral server. Agent terminal/files als
 | `FilesScreen` / `TerminalScreen` | Compose UI for the two tool controllers, confirmations and SSH auth prompts. |
 | `MeshSessionViewModel` | Owns the client and tool controllers across Activity recreation; closes them on identity/session loss. |
 | `MeshDesktopRelay`, `Kvm*`, `RemoteViewport` | Existing desktop relay, decoder, framebuffer, input encoding and viewport. |
+| `mesh/amt/*` | Intel AMT availability rules, redirection handshake, RFB decoder, keysym input and the desktop session that shares the desktop state with `MeshDesktopRelay`. |
 | `MeshWebViewController` | Raw troubleshooting WebView for the configured server page; separate cookie scope from the local terminal renderer. |
 
 ## Capability and lifecycle rules
@@ -178,9 +181,10 @@ The repository contains no MeshCentral server or separate project backend. The o
 - HTTPS with a platform-trusted certificate valid for the host name, or an independently verified,
   explicitly approved leaf public key for native control/relay connections. Notification polling
   still requires platform trust and a valid host name.
-- WebSocket upgrades for `/control.ashx`, `/meshrelay.ashx`, `/sshterminalrelay.ashx` and `/sshfilesrelay.ashx` through any reverse proxy.
+- WebSocket upgrades for `/control.ashx`, `/meshrelay.ashx`, `/sshterminalrelay.ashx`, `/sshfilesrelay.ashx` and, for Intel AMT, `/webrelay.ashx` through any reverse proxy.
 - A Mesh Agent supporting desktop/terminal/file relays, plus an SSH host and enabled SSH/SFTP server features for those tabs.
 - An account with the relevant remote-control/view, terminal/file and SSH rights for the device group.
+- For Intel AMT: an activated device reachable by the server over CIRA or the local network, with Intel AMT credentials stored on the server, and the server's Intel AMT manager for power actions.
 
 A reverse proxy or certificate problem is reported as a connection failure; the app does not configure Nginx, firewalls, MeshCentral or an SSH server.
 
@@ -208,4 +212,4 @@ JVM tests cover control parsing, KVM framing, input encoding, relay construction
 
 ## Non-goals
 
-The app does not implement Intel AMT KVM, RDP, VNC, WebRTC, registry/software management, guest sharing, a direct-from-phone SSH product, a MeshCentral server, or an Android Agent. It does not administer MeshCentral users, meshes, policies or server settings. Device events, power/Wake-on-LAN, read-only software inventory and chat with the computer user are implemented.
+The app does not implement Intel AMT Serial-over-LAN or IDE redirection, RDP, VNC, WebRTC, registry/software management, guest sharing, a direct-from-phone SSH product, a MeshCentral server, or an Android Agent. It does not administer MeshCentral users, meshes, policies or server settings. Device events, power/Wake-on-LAN, Intel AMT remote desktop and power actions, read-only software inventory and chat with the computer user are implemented.
