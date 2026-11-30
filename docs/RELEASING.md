@@ -32,8 +32,9 @@ either here.
 
 The workflow checks that the tag belongs to `main` and rejects an unexpected package, version,
 signing certificate, missing v2 signature or debug/test flags. For the RuStore APK,
-`ci/verify_store_apk.py` also rejects an enabled external update check, a support link, a policy
-other than the bundled RuStore one, and references to other app stores. A successful build alone is not
+`ci/verify_store_apk.py` also requires an explicit `android:allowBackup="false"` and rejects an
+enabled external update check, a support link, a policy other than the bundled RuStore one, and a
+fixed list of other app store references. A successful build alone is not
 permission to change a signing identity or to claim unperformed device tests.
 
 Keep at least one independent, encrypted recovery copy of the keystore **and** its password.

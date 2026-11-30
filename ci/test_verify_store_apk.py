@@ -37,6 +37,16 @@ STORE_FIELDS = {"APPLICATION_ID": f'"{PACKAGE}"', "BUILD_TYPE": '"release"', "DE
                 "VERSION_CODE": "49", "VERSION_NAME": '"0.13.0"'}
 
 
+def xmltree(allowBackup="0x0", **flags):
+    """Minimal `aapt dump xmltree` of the manifest's application element."""
+    attributes = {"allowBackup": allowBackup, **flags}
+    lines = ["N: android=http://schemas.android.com/apk/res/android", "  E: manifest (line=2)",
+             "    E: application (line=32)"]
+    lines += [f"      A: android:{name}(0x01010000)=(type 0x12){value}"
+              for name, value in attributes.items() if value is not None]
+    return "\n".join(lines) + "\n"
+
+
 def policy(language, flavor="rustore"):
     return (ROOT / f"app/src/{flavor}/assets/privacy.{language}.txt").read_bytes()
 
@@ -110,12 +120,33 @@ class StoreContract(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def run_verify(self, overrides=None, **kwargs):
+    def run_verify(self, overrides=None, manifest=None, **kwargs):
         fields = store.parse_build_config(dexdump({**STORE_FIELDS, **(overrides or {})}))
         with mock.patch.object(store.verify_apk, "verify", return_value=dict(self.identity)) as identity, \
+                mock.patch.object(store.verify_apk, "tool", side_effect=lambda name: name), \
+                mock.patch.object(store.verify_apk, "run", return_value=manifest or xmltree()), \
                 mock.patch.object(store, "build_config", return_value=fields):
             report = store.verify(self.apk, "rustore", "0.13.0", **kwargs)
         return report, identity
+
+    def test_report_has_exactly_the_verified_fields(self):
+        report, _ = self.run_verify(code=49)
+        self.assertEqual({
+            "applicationId", "versionCode", "versionName", "sha256", "certificateSha256", "sizeBytes",
+            "debuggable", "testOnly", "allowBackup", "distribution", "signed", "externalUpdatesEnabled",
+            "supportUrl", "storeReferences", "privacyPolicySha256",
+        }, set(report))
+        self.assertEqual({"debuggable": False, "testOnly": False, "allowBackup": False},
+                         {key: report[key] for key in ("debuggable", "testOnly", "allowBackup")})
+
+    def test_rejects_debug_test_and_backup_manifest_flags(self):
+        cases = {"debuggable": xmltree(debuggable="0xffffffff"), "testOnly": xmltree(testOnly="0xffffffff"),
+                 "allowBackup": xmltree(allowBackup="0xffffffff")}
+        for name, manifest in cases.items():
+            with self.subTest(flag=name), self.assertRaisesRegex(SystemExit, f"android:{name}"):
+                self.run_verify(manifest=manifest)
+        with self.assertRaisesRegex(SystemExit, "allowBackup=\"false\" explicitly"):
+            self.run_verify(manifest=xmltree(allowBackup=None))
 
     def test_report_records_the_store_contract(self):
         report, identity = self.run_verify(code=49)

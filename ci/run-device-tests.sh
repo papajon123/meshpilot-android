@@ -5,7 +5,8 @@
 # Optional sharding: NUM_SHARDS=N SHARD_INDEX=i runs only AndroidJUnitRunner shard i of N.
 # Every test belongs to exactly one shard, so the union of all shard jobs is the complete suite.
 # A retry names its failed tests explicitly and therefore never carries shard arguments.
-# The small Play-distribution suite runs once, in the last shard (or in an unsharded run).
+# The small store-distribution suite (Google Play and RuStore) runs once, in the last shard
+# (or in an unsharded run).
 set -uo pipefail
 num_shards=${NUM_SHARDS:-1}
 shard_index=${SHARD_INDEX:-0}
@@ -43,10 +44,12 @@ if [ "$test_status" -ne 0 ] && retry=$(python3 ci/failed_device_tests.py "$resul
 fi
 if [ "$test_status" -eq 0 ] && [ "$shard_index" -eq $((num_shards - 1)) ]; then
   play_classes='-Pandroid.testInstrumentationRunnerArguments.class=ru.papajon.meshcentralmobile.update.PlayDistributionTest,ru.papajon.meshcentralmobile.update.PlayPrivacyPolicyTest'
-  # The Play suite is two small classes; on failure rerun both completely once, never a subset.
-  if ! ./gradlew --no-daemon --max-workers=2 --stacktrace connectedPlayDebugAndroidTest "$play_classes"; then
-    echo "Retrying the Play distribution suite once"
-    ./gradlew --no-daemon --max-workers=2 --stacktrace connectedPlayDebugAndroidTest "$play_classes" || test_status=$?
+  # The store suite is two small classes run for both store flavors (Google Play and RuStore) in one
+  # Gradle invocation; on failure rerun it completely once, never a subset.
+  store_tasks=(connectedPlayDebugAndroidTest connectedRustoreDebugAndroidTest)
+  if ! ./gradlew --no-daemon --max-workers=2 --stacktrace "${store_tasks[@]}" "$play_classes"; then
+    echo "Retrying the store distribution suite once"
+    ./gradlew --no-daemon --max-workers=2 --stacktrace "${store_tasks[@]}" "$play_classes" || test_status=$?
   fi
 fi
 mkdir -p app/build/reports/webview

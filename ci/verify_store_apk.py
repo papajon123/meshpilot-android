@@ -3,10 +3,14 @@
 On top of the public release identity checked by verify_apk.py (package, version, signing
 certificate, v2 signature, debug/test flags), a store APK must:
 
+- declare `android:allowBackup="false"` explicitly; the report records the verified
+  `debuggable`, `testOnly` and `allowBackup` values;
 - be built from the expected product flavor as a release build;
 - keep the external GitHub update check disabled and the support link empty;
 - bundle the offline privacy policy of that flavor, byte for byte as in the source tree;
-- contain no reference to another app store and not the direct build's support link.
+- contain none of the byte sequences in STORE_REFERENCES (Google Play and Apple App Store links,
+  `market://`, the words "Google Play") and not the direct build's support URL in any entry. This
+  is a fixed list, not a general detector of every possible store link.
 
 `--unsigned` checks an unsigned CI build of the same variant; it skips only the signature checks.
 """
@@ -61,6 +65,25 @@ def parse_build_config(lines):
     return fields
 
 
+def manifest_flags(xmltree):
+    """Verified `<application>` flags from `aapt dump xmltree`: debuggable and testOnly must not be
+    true (Android defaults them to false) and allowBackup must be explicitly false (Android defaults
+    it to true)."""
+    def flag(name):
+        values = re.findall(rf"^\s*A: android:{name}\([^)]*\)=\(type 0x12\)(0x[0-9a-fA-F]+)", xmltree, re.M)
+        if len(values) > 1:
+            raise SystemExit(f"Store APK manifest declares android:{name} more than once")
+        return None if not values else int(values[0], 16) != 0
+    flags = {"debuggable": flag("debuggable"), "testOnly": flag("testOnly"), "allowBackup": flag("allowBackup")}
+    for name in ("debuggable", "testOnly"):
+        if flags[name]:
+            raise SystemExit(f"Store APK manifest sets android:{name}")
+        flags[name] = False
+    if flags["allowBackup"] is not False:
+        raise SystemExit("Store APK manifest must set android:allowBackup=\"false\" explicitly")
+    return flags
+
+
 def build_config(apk):
     with subprocess.Popen([verify_apk.tool("dexdump"), str(apk)], stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace") as dump:
@@ -101,6 +124,7 @@ def verify(apk, flavor, version, code=None, signed=True):
     report = verify_apk.verify(apk, version, require_signed=signed)
     if code is not None and report["versionCode"] != code:
         raise SystemExit(f"Store APK version code {report['versionCode']} differs from the release ({code})")
+    flags = manifest_flags(verify_apk.run(verify_apk.tool("aapt"), "dump", "xmltree", str(apk), "AndroidManifest.xml"))
     fields = build_config(apk)
     expected = {"APPLICATION_ID": report["applicationId"], "BUILD_TYPE": "release", "DEBUG": False,
                 "FLAVOR": flavor, "EXTERNAL_UPDATES_ENABLED": False, "SUPPORT_URL": "",
@@ -110,7 +134,7 @@ def verify(apk, flavor, version, code=None, signed=True):
             raise SystemExit(f"Store APK BuildConfig.{field} is {fields.get(field)!r}, expected {value!r}")
     support = direct_support_url(gradle)
     policies = check_contents(apk, flavor, (support.encode(),))
-    return {**report, "distribution": flavor, "signed": signed, "externalUpdatesEnabled": False,
+    return {**report, **flags, "distribution": flavor, "signed": signed, "externalUpdatesEnabled": False,
             "supportUrl": "", "storeReferences": [], "privacyPolicySha256": policies}
 
 

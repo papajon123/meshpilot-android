@@ -12,7 +12,8 @@ check, no external installer and no support link. Users who install from RuStore
 RuStore. The flavors differ only in the bundled offline privacy policy: the reviewed policy in
 `distribution/google-play/privacy.html` describes "the Google Play distribution", so
 `ci/prepare_play_assets.py` generates the RuStore copy with RuStore named instead. The app and its
-listing must not link to other app stores, and the verifier rejects such references in the APK.
+listing must not link to other app stores; the verifier rejects the known store references listed
+below.
 
 ## Artifact
 
@@ -29,9 +30,16 @@ with its update check. The artifact is retained for 30 days, so upload it within
 ## Verify
 
 `ci/verify_store_apk.py` fails closed unless the APK has the expected package, version name and
-code, the pinned signing certificate with a v2 signature, no debug, test, cleartext or backup
-flags, `BuildConfig.FLAVOR` `rustore`, `EXTERNAL_UPDATES_ENABLED` false, an empty support link,
-the RuStore privacy policy from `app/src/rustore/assets`, and no Google Play or other store link.
+code, the pinned signing certificate with a v2 signature, `debuggable` and `testOnly` not set,
+an explicit `android:allowBackup="false"`, `BuildConfig.FLAVOR` `rustore`,
+`EXTERNAL_UPDATES_ENABLED` false, an empty support link and the RuStore privacy policy from
+`app/src/rustore/assets`. The report records each of these values.
+
+The store-reference check is a fixed list, not a general link detector: it rejects any APK entry
+(DEX, resources, assets) containing `play.google.com`, `market://`, `apps.apple.com`, the words
+`Google Play`, or the direct build's support URL. A link to another store written differently, or
+built at runtime, would pass it; review new outbound links in the app and the listing by hand.
+
 Before upload, check the downloaded artifact independently (Android Build Tools 35.0.0 and JDK 17):
 
 ```text
@@ -47,6 +55,10 @@ python ci/verify_store_apk.py meshpilot-rustore-X.Y.Z.apk --version X.Y.Z --code
 ./gradlew assembleRustoreRelease
 python ci/verify_store_apk.py app/build/outputs/apk/rustore/release/app-rustore-release-unsigned.apk --unsigned
 ```
+
+The last device-test shard of each API also runs `PlayDistributionTest` and `PlayPrivacyPolicyTest`
+for `rustore`: a remembered update consent from a direct install triggers no check, Settings shows
+no support card, and the offline policy names RuStore, not Google Play.
 
 An unsigned or locally built APK is never uploaded.
 
