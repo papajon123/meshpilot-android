@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">विफल</string>
     <string name="transfer_status_cancelled">रद्द</string>
 
-    <string name="transfer_progress">%1$d बाइट</string>
-    <string name="transfer_progress_size">%2$d में से %1$d बाइट</string>
+    <string name="transfer_progress">%1$s</string>
+    <string name="transfer_progress_size">%2$s में से %1$s</string>
     <string name="transfer_cancel">रद्द करें</string>
     <string name="transfer_cancel_all">सभी रद्द करें</string>
     <string name="transfer_retry">फिर प्रयास करें</string>

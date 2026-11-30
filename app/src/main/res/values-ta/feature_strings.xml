@@ -70,8 +70,7 @@
     <string name="files_cancel">ரத்துசெய்</string>
     <string name="files_cancel_operation">செயல்பாட்டை ரத்துசெய்</string>
     <string name="files_folder">கோப்புறை</string>
-    <string name="files_size">%1$d பைட்</string>
-    <string name="files_progress">மாற்றப்பட்டது: %1$d பைட்</string>
+    <string name="files_progress">மாற்றப்பட்டது: %1$s</string>
     <string name="files_empty">இந்தக் கோப்புறை காலியாக உள்ளது.</string>
     <string name="files_connecting">கோப்புகளுடன் இணைக்கிறது…</string>
     <string name="files_reopen">புதிய அமர்வைத் தொடங்க சாதனத்துக்குத் திரும்பி கோப்புகளைத் திறக்கவும்.</string>

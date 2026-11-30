@@ -70,8 +70,7 @@
     <string name="files_cancel">キャンセル</string>
     <string name="files_cancel_operation">操作をキャンセル</string>
     <string name="files_folder">フォルダー</string>
-    <string name="files_size">%1$d バイト</string>
-    <string name="files_progress">転送済み：%1$d バイト</string>
+    <string name="files_progress">転送済み：%1$s</string>
     <string name="files_empty">このフォルダーは空です。</string>
     <string name="files_connecting">ファイルに接続中…</string>
     <string name="files_reopen">デバイス画面に戻り、ファイルを開いて新しいセッションを開始してください。</string>

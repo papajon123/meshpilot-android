@@ -70,8 +70,7 @@
     <string name="files_cancel">रद्द करा</string>
     <string name="files_cancel_operation">ऑपरेशन रद्द करा</string>
     <string name="files_folder">फोल्डर</string>
-    <string name="files_size">%1$d बाइट</string>
-    <string name="files_progress">हस्तांतरित: %1$d बाइट</string>
+    <string name="files_progress">हस्तांतरित: %1$s</string>
     <string name="files_empty">हा फोल्डर रिकामा आहे.</string>
     <string name="files_connecting">फाइल्सशी कनेक्ट होत आहे…</string>
     <string name="files_reopen">नवीन सत्र सुरू करण्यासाठी डिव्हाइसवर परत जा आणि फाइल्स उघडा.</string>

@@ -70,8 +70,7 @@
     <string name="files_cancel">إلغاء</string>
     <string name="files_cancel_operation">إلغاء العملية</string>
     <string name="files_folder">مجلد</string>
-    <string name="files_size">%1$d بايت</string>
-    <string name="files_progress">تم نقل: %1$d بايت</string>
+    <string name="files_progress">تم نقل: %1$s</string>
     <string name="files_empty">هذا المجلد فارغ.</string>
     <string name="files_connecting">جارٍ الاتصال بالملفات…</string>
     <string name="files_reopen">عُد إلى الجهاز وافتح «الملفات» لبدء جلسة جديدة.</string>

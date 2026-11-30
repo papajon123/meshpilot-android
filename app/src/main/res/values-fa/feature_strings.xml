@@ -70,8 +70,7 @@
     <string name="files_cancel">لغو</string>
     <string name="files_cancel_operation">لغو عملیات</string>
     <string name="files_folder">پوشه</string>
-    <string name="files_size">%1$d بایت</string>
-    <string name="files_progress">انتقال‌یافته: %1$d بایت</string>
+    <string name="files_progress">انتقال‌یافته: %1$s</string>
     <string name="files_empty">این پوشه خالی است.</string>
     <string name="files_connecting">در حال اتصال به فایل‌ها…</string>
     <string name="files_reopen">به دستگاه بازگردید و «فایل‌ها» را برای شروع نشست جدید باز کنید.</string>

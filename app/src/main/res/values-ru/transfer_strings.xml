@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">Ошибка</string>
     <string name="transfer_status_cancelled">Отменено</string>
 
-    <string name="transfer_progress">Передано: %1$d байт</string>
-    <string name="transfer_progress_size">Передано: %1$d из %2$d байт</string>
+    <string name="transfer_progress">Передано: %1$s</string>
+    <string name="transfer_progress_size">Передано: %1$s из %2$s</string>
     <string name="transfer_cancel">Отмена</string>
     <string name="transfer_cancel_all">Отменить всё</string>
     <string name="transfer_retry">Повторить</string>
