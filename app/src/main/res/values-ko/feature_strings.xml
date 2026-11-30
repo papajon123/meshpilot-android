@@ -70,8 +70,7 @@
     <string name="files_cancel">취소</string>
     <string name="files_cancel_operation">작업 취소</string>
     <string name="files_folder">폴더</string>
-    <string name="files_size">%1$d바이트</string>
-    <string name="files_progress">전송됨: %1$d바이트</string>
+    <string name="files_progress">전송됨: %1$s</string>
     <string name="files_empty">이 폴더는 비어 있습니다.</string>
     <string name="files_connecting">파일에 연결하는 중…</string>
     <string name="files_reopen">기기 화면으로 돌아가 파일을 열어 새 세션을 시작하세요.</string>

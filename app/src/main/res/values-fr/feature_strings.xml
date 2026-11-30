@@ -70,8 +70,7 @@
     <string name="files_cancel">Annuler</string>
     <string name="files_cancel_operation">Annuler l’opération</string>
     <string name="files_folder">Dossier</string>
-    <string name="files_size">%1$d octets</string>
-    <string name="files_progress">Transféré : %1$d octets</string>
+    <string name="files_progress">Transféré : %1$s</string>
     <string name="files_empty">Ce dossier est vide.</string>
     <string name="files_connecting">Connexion aux fichiers…</string>
     <string name="files_reopen">Revenez à l’appareil et ouvrez Fichiers pour démarrer une nouvelle session.</string>

@@ -70,8 +70,7 @@
     <string name="files_cancel">取消</string>
     <string name="files_cancel_operation">取消操作</string>
     <string name="files_folder">資料夾</string>
-    <string name="files_size">%1$d 位元組</string>
-    <string name="files_progress">已傳輸：%1$d 位元組</string>
+    <string name="files_progress">已傳輸：%1$s</string>
     <string name="files_empty">此資料夾是空的。</string>
     <string name="files_connecting">正在連線至檔案…</string>
     <string name="files_reopen">返回裝置頁面並開啟「檔案」以開始新的工作階段。</string>

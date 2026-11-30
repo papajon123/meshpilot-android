@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">ব্যর্থ</string>
     <string name="transfer_status_cancelled">বাতিল</string>
 
-    <string name="transfer_progress">%1$d বাইট</string>
-    <string name="transfer_progress_size">%2$d এর মধ্যে %1$d বাইট</string>
+    <string name="transfer_progress">%1$s</string>
+    <string name="transfer_progress_size">%2$s এর মধ্যে %1$s</string>
     <string name="transfer_cancel">বাতিল</string>
     <string name="transfer_cancel_all">সব বাতিল</string>
     <string name="transfer_retry">আবার চেষ্টা</string>

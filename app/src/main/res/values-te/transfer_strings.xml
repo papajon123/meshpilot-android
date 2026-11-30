@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">విఫలమైంది</string>
     <string name="transfer_status_cancelled">రద్దు</string>
 
-    <string name="transfer_progress">%1$d బైట్లు</string>
-    <string name="transfer_progress_size">%2$dలో %1$d బైట్లు</string>
+    <string name="transfer_progress">%1$s</string>
+    <string name="transfer_progress_size">%2$sలో %1$s</string>
     <string name="transfer_cancel">రద్దు</string>
     <string name="transfer_cancel_all">అన్నీ రద్దు</string>
     <string name="transfer_retry">మళ్లీ ప్రయత్నించండి</string>

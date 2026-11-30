@@ -12,8 +12,8 @@
     <string name="transfer_status_failed">فشل</string>
     <string name="transfer_status_cancelled">ملغى</string>
 
-    <string name="transfer_progress">%1$d بايت</string>
-    <string name="transfer_progress_size">%1$d من %2$d بايت</string>
+    <string name="transfer_progress">%1$s</string>
+    <string name="transfer_progress_size">%1$s من %2$s</string>
     <string name="transfer_cancel">إلغاء</string>
     <string name="transfer_cancel_all">إلغاء الكل</string>
     <string name="transfer_retry">إعادة المحاولة</string>

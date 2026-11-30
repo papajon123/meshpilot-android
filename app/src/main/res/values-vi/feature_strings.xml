@@ -70,8 +70,7 @@
     <string name="files_cancel">Hủy</string>
     <string name="files_cancel_operation">Hủy thao tác</string>
     <string name="files_folder">Thư mục</string>
-    <string name="files_size">%1$d byte</string>
-    <string name="files_progress">Đã truyền: %1$d byte</string>
+    <string name="files_progress">Đã truyền: %1$s</string>
     <string name="files_empty">Thư mục này trống.</string>
     <string name="files_connecting">Đang kết nối tới tệp…</string>
     <string name="files_reopen">Quay lại thiết bị và mở Tệp để bắt đầu phiên mới.</string>

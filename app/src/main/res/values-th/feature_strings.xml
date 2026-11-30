@@ -70,8 +70,7 @@
     <string name="files_cancel">ยกเลิก</string>
     <string name="files_cancel_operation">ยกเลิกการดำเนินการ</string>
     <string name="files_folder">โฟลเดอร์</string>
-    <string name="files_size">%1$d ไบต์</string>
-    <string name="files_progress">โอนแล้ว: %1$d ไบต์</string>
+    <string name="files_progress">โอนแล้ว: %1$s</string>
     <string name="files_empty">โฟลเดอร์นี้ว่างเปล่า</string>
     <string name="files_connecting">กำลังเชื่อมต่อกับไฟล์…</string>
     <string name="files_reopen">กลับไปที่หน้าอุปกรณ์แล้วเปิดไฟล์เพื่อเริ่มเซสชันใหม่</string>

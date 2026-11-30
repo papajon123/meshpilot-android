@@ -17,8 +17,7 @@
     <string name="files_cancel">Cancel</string>
     <string name="files_cancel_operation">Cancel operation</string>
     <string name="files_folder">Folder</string>
-    <string name="files_size">%1$d bytes</string>
-    <string name="files_progress">Transferred: %1$d bytes</string>
+    <string name="files_progress">Transferred: %1$s</string>
     <string name="files_empty">This folder is empty.</string>
     <string name="files_connecting">Connecting to files…</string>
     <string name="files_reopen">Return to the device and open Files to start a new session.</string>

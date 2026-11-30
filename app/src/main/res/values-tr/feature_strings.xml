@@ -70,8 +70,7 @@
     <string name="files_cancel">İptal</string>
     <string name="files_cancel_operation">İşlemi iptal et</string>
     <string name="files_folder">Klasör</string>
-    <string name="files_size">%1$d bayt</string>
-    <string name="files_progress">Aktarılan: %1$d bayt</string>
+    <string name="files_progress">Aktarılan: %1$s</string>
     <string name="files_empty">Bu klasör boş.</string>
     <string name="files_connecting">Dosyalara bağlanılıyor…</string>
     <string name="files_reopen">Cihaza dönün ve yeni bir oturum başlatmak için Dosyalar\'ı açın.</string>

@@ -17,8 +17,7 @@
     <string name="files_cancel">Отмена</string>
     <string name="files_cancel_operation">Отменить операцию</string>
     <string name="files_folder">Папка</string>
-    <string name="files_size">%1$d байт</string>
-    <string name="files_progress">Передано: %1$d байт</string>
+    <string name="files_progress">Передано: %1$s</string>
     <string name="files_empty">В этой папке нет файлов.</string>
     <string name="files_connecting">Подключение к файлам…</string>
     <string name="files_reopen">Вернитесь к устройству и откройте «Файлы», чтобы начать новый сеанс.</string>
