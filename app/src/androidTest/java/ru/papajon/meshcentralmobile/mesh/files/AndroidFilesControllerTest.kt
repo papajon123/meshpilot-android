@@ -59,6 +59,56 @@ class AndroidFilesControllerTest {
         } finally { controller.close(); scope.cancel() }
     }
 
+    @Test fun heldFrameFailureDoesNotReplaceAnAcceptedRefusal() = runBlocking {
+        val relay = RefusingRelay()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val controller = FilesController(relay, scope, context)
+        try {
+            controller.connect()
+            withTimeout(3000) { relay.sent.receive() } // The first listing is in flight.
+            val failure = HeldFailure()
+            relay.input.close(failure)
+            failure.awaitHeld() // The frame handler caught the failure and has not taken the mutex.
+            relay.refuse()
+            waitFor { controller.state.value.message == UiText.resource(R.string.relay_agent_refused) }
+            controller.reserveBatch(false, Any()) // The refusal's handler has released the mutex.
+            val pending = controllerJobs(scope)
+            failure.release()
+            waitFor { pending.all { it.isCompleted } }
+            assertEquals(UiText.resource(R.string.relay_agent_refused), controller.state.value.message)
+            assertEquals(1, relay.closeCount)
+        } finally { controller.close(); scope.cancel() }
+    }
+
+    @Test fun heldFrameFailureOfAReplacedConnectionDoesNotEndTheNewOne() = runBlocking {
+        val old = RefusingRelay()
+        val fresh = RefusingRelay()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val controller = FilesController(old, scope, context, connectionFactory = { fresh })
+        try {
+            controller.connect()
+            withTimeout(3000) { old.sent.receive() }
+            val failure = HeldFailure()
+            old.input.close(failure)
+            failure.awaitHeld()
+            old.state.value = RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_remote_closed))
+            waitFor { controller.state.value.message == UiText.resource(R.string.files_disconnected) }
+            controller.reserveBatch(false, Any())
+            val pending = controllerJobs(scope) // Includes the old connection's held frame handler.
+            val reconnected = async { controller.reconnectForBatch() }
+            val request = JSONObject(withTimeout(3000) { fresh.sent.receive() }.toString(Charsets.UTF_8))
+            fresh.input.send(RelayFrame.Binary(request.put("dir", org.json.JSONArray()).toString().toByteArray()))
+            assertTrue(reconnected.await())
+            failure.release()
+            waitFor { pending.all { it.isCompleted } }
+            assertTrue(controller.state.value.connected)
+            assertNotEquals(UiText.resource(R.string.files_disconnected), controller.state.value.message)
+            assertEquals(0, fresh.closeCount)
+        } finally { controller.close(); scope.cancel() }
+    }
+
     private fun refusedController(relay: RefusingRelay, scope: CoroutineScope) = FilesController(
         AndroidFilesConnection(relay, scope) { error("Unexpected download") }, scope,
         InstrumentationRegistry.getInstrumentation().targetContext)

@@ -1,6 +1,8 @@
 package ru.papajon.meshcentralmobile.workspace
 
 import android.app.Application
+import android.os.Handler
+import android.os.Looper
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -8,6 +10,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -18,7 +22,9 @@ import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.files.AndroidFilesConnection
 import ru.papajon.meshcentralmobile.mesh.files.FilesController
+import ru.papajon.meshcentralmobile.mesh.files.HeldFailure
 import ru.papajon.meshcentralmobile.mesh.files.RefusingRelay
+import ru.papajon.meshcentralmobile.mesh.files.controllerJobs
 import ru.papajon.meshcentralmobile.mesh.session.RelayPhase
 import ru.papajon.meshcentralmobile.mesh.session.RelayStatus
 import ru.papajon.meshcentralmobile.ui.DeviceTab
@@ -61,6 +67,29 @@ class FilesRefusalWorkspaceTest {
         assertClosedWithRefusalAndSlotsFree()
     }
 
+    @Test fun heldFrameFailureDoesNotHideTheRefusalFromTheWorkspace() {
+        val relay = RefusingRelay()
+        val files = open(relay, phone = false)
+        runBlocking { withTimeout(3000) { relay.sent.receive() } } // The first listing is in flight.
+        val failure = HeldFailure()
+        relay.input.close(failure)
+        failure.awaitHeld() // The frame handler caught the failure and has not taken the mutex.
+        // Hold the main thread, where the refusal watcher runs, until the held handler has finished.
+        val mainHeld = CountDownLatch(1)
+        val mainRelease = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post { mainHeld.countDown(); mainRelease.await(10, TimeUnit.SECONDS) }
+        assertTrue(mainHeld.await(5, TimeUnit.SECONDS))
+        try {
+            relay.refuse()
+            await { files.state.value.message == UiText.resource(R.string.relay_agent_refused) }
+            runBlocking { files.reserveBatch(false, Any()) } // The refusal's handler has released the mutex.
+            val pending = controllerJobs(scope)
+            failure.release()
+            await { pending.all { it.isCompleted } }
+        } finally { mainRelease.countDown() }
+        assertClosedWithRefusalAndSlotsFree()
+    }
+
     @Test fun ordinaryDisconnectKeepsTheFilesSession() {
         val relay = RefusingRelay()
         val files = open(relay)
@@ -80,16 +109,18 @@ class FilesRefusalWorkspaceTest {
     }
 
     /** Opens a file session through the same registration as a selected Files tab. */
-    private fun open(relay: RefusingRelay): FilesController {
-        val opened = onMainValue { workspace.admitSession(ID) { session(NODE, relay) } }
+    private fun open(relay: RefusingRelay, phone: Boolean = true): FilesController {
+        val opened = onMainValue { workspace.admitSession(ID) { session(NODE, relay, phone) } }
         val files = requireNotNull(opened?.files)
         onMain { files.connect() }
         return files
     }
 
-    private fun session(nodeId: String, relay: RefusingRelay = RefusingRelay()) =
+    /** A phone's file session goes through AndroidFilesConnection; [phone] false is a computer's agent. */
+    private fun session(nodeId: String, relay: RefusingRelay = RefusingRelay(), phone: Boolean = true) =
         OpenSession("$nodeId|${DeviceTab.Files.name}", nodeId, "Example PC", DeviceTab.Files,
-            files = FilesController(AndroidFilesConnection(relay, scope) { error("Unexpected download") }, scope, app))
+            files = FilesController(if (phone) AndroidFilesConnection(relay, scope) { error("Unexpected download") } else relay,
+                scope, app))
 
     private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
     private fun <T> onMainValue(block: () -> T): T {

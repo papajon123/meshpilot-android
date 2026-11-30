@@ -17,6 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -179,10 +180,11 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         mutable.value = mutable.value.copy(busy = true, message = text(R.string.files_connecting))
         // Covers a silent SFTP WebSocket before either sshauth or c; waiting for user input is exempt.
         armTimeout()
+        val source = connection
         frameJob = worker.launch {
             try {
-                connection.incoming.collect { frame ->
-                    mutex.withLock {
+                source.incoming.collect { frame ->
+                    withCurrent(source) {
                         if (!closed.get()) guarded {
                             when (frame) {
                                 is RelayFrame.Text -> receiveText(frame.value)
@@ -202,13 +204,13 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 ru.papajon.meshcentralmobile.model.FailureLog.record("FilesController", "Files relay receive", failure)
-                mutex.withLock { fail(R.string.files_disconnected) }
+                withCurrent(source) { fail(R.string.files_disconnected) }
             }
         }
         stateJob = worker.launch {
-            connection.state.collect { status ->
-                mutex.withLock {
-                    if (closed.get()) { showLateRefusal(status); return@withLock }
+            source.state.collect { status ->
+                withCurrent(source) {
+                    if (closed.get()) { showLateRefusal(status); return@withCurrent }
                     when (status.phase) {
                         RelayPhase.Waiting -> if ((status.message as? UiText.Resource)?.id == R.string.consent_waiting) {
                             timeout?.cancel()
@@ -232,7 +234,18 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                 }
             }
         }
-        connection.connect()
+        source.connect()
+    }
+
+    /**
+     * Runs [block] under the mutex for an event of [source]. Mutex.lock does not check cancellation
+     * when the mutex is free, so a handler cancelled before it got there (by the end of its session or
+     * a reconnect) would otherwise overwrite the result, such as a refusal, or end the new connection.
+     */
+    private suspend inline fun withCurrent(source: RelayConnection, block: () -> Unit) {
+        mutex.withLock {
+            if (currentCoroutineContext().isActive && source === connection) block()
+        }
     }
 
     fun browse(path: String) = action {
@@ -927,6 +940,8 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         timeout = worker.launch {
             delay(operationTimeoutMillis)
             mutex.withLock {
+                // Cancelled after its delay but before it got the mutex: the session already ended or reconnected.
+                if (!currentCoroutineContext().isActive) return@withLock
                 // A running archive owns its own idle deadline (activity-based). It must not
                 // turn a silent ZIP into a disconnected file session.
                 if (archiveCompletion == null) fail(R.string.files_timeout)
@@ -1325,8 +1340,9 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         connection.close()
         frameJob?.cancel()
         // A transport end can surface as a failed send or a cancelled frame stream before the relay
-        // publishes the agent's refusal. Keep watching the state so showLateRefusal still reports it.
-        if (reason != R.string.files_disconnected && reason != R.string.files_operation_failed) stateJob?.cancel()
+        // publishes the agent's refusal. showLateRefusal reports it now or once the relay publishes its end.
+        if (reason == R.string.files_disconnected || reason == R.string.files_operation_failed) showLateRefusal(connection.state.value)
+        else stateJob?.cancel()
         // Wake the queue only after it can observe the disconnected state.
         failedOperation?.completeExceptionally(java.io.IOException("File operation failed"))
         failedArchiveStart?.completeExceptionally(java.io.IOException("File operation failed"))
@@ -1339,14 +1355,16 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
     }
 
     /**
-     * The session already ended with a generic send or frame failure, and the relay now reports that the
-     * computer refused it. Show the refusal so the workspace closes the session and frees its slot.
+     * The session already ended with a generic send or frame failure. Once the relay publishes its end,
+     * show a refusal in its place, so the workspace closes the session and frees its slot, and stop
+     * watching the relay state.
      */
     private fun showLateRefusal(status: RelayStatus) {
+        if (status.phase != RelayPhase.Closed && status.phase != RelayPhase.Failed) return
         val reason = (status.message as? UiText.Resource)?.id
-        if (disposed.get() || status.phase != RelayPhase.Failed || reason !in REFUSALS) return
         val shown = mutable.value.message
-        if (shown == text(R.string.files_disconnected) || shown == text(R.string.files_operation_failed)) {
+        if (!disposed.get() && reason in REFUSALS &&
+            (shown == text(R.string.files_disconnected) || shown == text(R.string.files_operation_failed))) {
             mutable.value = mutable.value.copy(message = text(requireNotNull(reason)))
         }
         stateJob?.cancel()
