@@ -72,6 +72,9 @@ data class FilesState(
     val uploadPickerOutstanding: Boolean get() = uploadPickerPhase != UploadPickerPhase.None
 }
 
+/** End reasons that mean the computer refused the session; the workspace closes such sessions. */
+private val REFUSALS = setOf(R.string.consent_denied, R.string.consent_timeout, R.string.relay_agent_refused)
+
 /** One operation and one chunk in flight. Every retry requires a new explicit user action.
  * All protocol and SAF stream work runs on IO, serialized by a mutex; no per-frame coroutine queue.
  */
@@ -204,6 +207,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         stateJob = worker.launch {
             connection.state.collect { status ->
                 mutex.withLock {
+                    if (closed.get()) { showLateRefusal(status); return@withLock }
                     when (status.phase) {
                         RelayPhase.Waiting -> if ((status.message as? UiText.Resource)?.id == R.string.consent_waiting) {
                             timeout?.cancel()
@@ -213,12 +217,11 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                             mutable.value = mutable.value.copy(connected = true)
                             guarded { list("") }
                         }
-                        RelayPhase.Closed, RelayPhase.Failed -> if (!closed.get()) {
+                        RelayPhase.Closed, RelayPhase.Failed -> {
                             val reason = (status.message as? UiText.Resource)?.id
                             // Keep the refusal reason: the workspace closes refused sessions (ConsentRefusal).
-                            if (reason == R.string.consent_denied || reason == R.string.consent_timeout ||
-                                reason == R.string.relay_agent_refused) {
-                                fail(reason)
+                            if (reason in REFUSALS) {
+                                fail(requireNotNull(reason))
                             } else if (listingId != null && reason == R.string.relay_buffer_limit) {
                                 fail(R.string.files_directory_failed, preferReason = true)
                             } else fail(R.string.files_disconnected)
@@ -1319,7 +1322,10 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         mutable.value = mutable.value.copy(connected = false, busy = false, confirmation = null, authRequired = false,
             message = message)
         connection.close()
-        frameJob?.cancel(); stateJob?.cancel()
+        frameJob?.cancel()
+        // A transport end can surface as a failed send or a cancelled frame stream before the relay
+        // publishes the agent's refusal. Keep watching the state so showLateRefusal still reports it.
+        if (reason != R.string.files_disconnected && reason != R.string.files_operation_failed) stateJob?.cancel()
         // Wake the queue only after it can observe the disconnected state.
         failedOperation?.completeExceptionally(java.io.IOException("File operation failed"))
         failedArchiveStart?.completeExceptionally(java.io.IOException("File operation failed"))
@@ -1329,6 +1335,20 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             failedTransfer?.queued?.complete(TransferOutcome.Failed(message))
         }
         failedCancel?.completion?.complete(TransferOutcome.Cancelled(partialRemote = true))
+    }
+
+    /**
+     * The session already ended with a generic send or frame failure, and the relay now reports that the
+     * computer refused it. Show the refusal so the workspace closes the session and frees its slot.
+     */
+    private fun showLateRefusal(status: RelayStatus) {
+        val reason = (status.message as? UiText.Resource)?.id
+        if (disposed.get() || status.phase != RelayPhase.Failed || reason !in REFUSALS) return
+        val shown = mutable.value.message
+        if (shown == text(R.string.files_disconnected) || shown == text(R.string.files_operation_failed)) {
+            mutable.value = mutable.value.copy(message = text(requireNotNull(reason)))
+        }
+        stateJob?.cancel()
     }
 
     private fun downloadCleanupMessage(reason: UiText, result: DownloadDocumentCleanup.Result): UiText =

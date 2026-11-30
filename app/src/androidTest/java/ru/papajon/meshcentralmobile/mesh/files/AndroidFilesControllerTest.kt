@@ -31,6 +31,38 @@ class AndroidFilesControllerTest {
     @Test fun otherEndsReportDisconnected() =
         assertEndReason(RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_remote_closed)), R.string.files_disconnected)
 
+    @Test fun refusalPublishedDuringFirstSendKeepsItsReason() = runBlocking {
+        val relay = RefusingRelay(refuseOnFirstSend = true)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val controller = refusedController(relay, scope)
+        try {
+            controller.connect()
+            waitFor { controller.state.value.message == UiText.resource(R.string.relay_agent_refused) }
+            assertFalse(controller.state.value.connected)
+            assertFalse(controller.state.value.busy)
+        } finally { controller.close(); scope.cancel() }
+    }
+
+    @Test fun refusalPublishedAfterFramesWereCancelledKeepsItsReason() = runBlocking {
+        val relay = RefusingRelay()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val controller = refusedController(relay, scope)
+        try {
+            controller.connect()
+            withTimeout(3000) { relay.sent.receive() } // The first listing is in flight.
+            relay.cancelFrames()
+            waitFor { controller.state.value.message == UiText.resource(R.string.files_disconnected) }
+            relay.refuse()
+            waitFor { controller.state.value.message == UiText.resource(R.string.relay_agent_refused) }
+            assertFalse(controller.state.value.connected)
+            assertFalse(controller.state.value.busy)
+        } finally { controller.close(); scope.cancel() }
+    }
+
+    private fun refusedController(relay: RefusingRelay, scope: CoroutineScope) = FilesController(
+        AndroidFilesConnection(relay, scope) { error("Unexpected download") }, scope,
+        InstrumentationRegistry.getInstrumentation().targetContext)
+
     private fun assertEndReason(end: RelayStatus, expected: Int) = runBlocking {
         val control = Fake(RelayProtocol.AgentFiles)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

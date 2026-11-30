@@ -6,11 +6,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -18,14 +18,15 @@ import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.files.AndroidFilesConnection
 import ru.papajon.meshcentralmobile.mesh.files.FilesController
-import ru.papajon.meshcentralmobile.mesh.session.RelayConnection
-import ru.papajon.meshcentralmobile.mesh.session.RelayFrame
+import ru.papajon.meshcentralmobile.mesh.files.RefusingRelay
 import ru.papajon.meshcentralmobile.mesh.session.RelayPhase
-import ru.papajon.meshcentralmobile.mesh.session.RelayProtocol
 import ru.papajon.meshcentralmobile.mesh.session.RelayStatus
 import ru.papajon.meshcentralmobile.ui.DeviceTab
 
-/** A file session the computer refuses must leave the session list and free its slot (issue 18). */
+/**
+ * A file session the computer refuses must leave the session list and free its slot (issue 18),
+ * whatever the order in which the relay ends and publishes the refusal.
+ */
 class FilesRefusalWorkspaceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app get() = instrumentation.targetContext.applicationContext as Application
@@ -39,39 +40,56 @@ class FilesRefusalWorkspaceTest {
     }
 
     @Test fun agentRefusedFilesSessionIsClosedWithItsReason() {
-        val (control, id) = openFiles()
-        control.state.value = RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_agent_refused))
+        val relay = RefusingRelay()
+        open(relay)
+        relay.refuse()
+        assertClosedWithRefusalAndSlotsFree()
+    }
 
-        await { onMainValue { workspace.sessions.none { it.id == id } } }
-        assertEquals(UiText.resource(R.string.relay_agent_refused), onMainValue { workspace.message })
-        // The slot is free again: two new sessions fit.
-        assertTrue(onMainValue { workspace.admitForTest(session("node//refusal-b")) })
-        assertTrue(onMainValue { workspace.admitForTest(session("node//refusal-c")) })
+    @Test fun refusalPublishedDuringFirstSendClosesTheSession() {
+        open(RefusingRelay(refuseOnFirstSend = true))
+        assertClosedWithRefusalAndSlotsFree()
+    }
+
+    @Test fun refusalPublishedAfterFramesWereCancelledClosesTheSession() {
+        val relay = RefusingRelay()
+        val files = open(relay)
+        runBlocking { withTimeout(3000) { relay.sent.receive() } } // The first listing is in flight.
+        relay.cancelFrames()
+        await { files.state.value.message == UiText.resource(R.string.files_disconnected) }
+        relay.refuse()
+        assertClosedWithRefusalAndSlotsFree()
     }
 
     @Test fun ordinaryDisconnectKeepsTheFilesSession() {
-        val (control, id) = openFiles()
-        control.state.value = RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_remote_closed))
+        val relay = RefusingRelay()
+        val files = open(relay)
+        relay.state.value = RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_remote_closed))
 
-        val files = onMainValue { workspace.sessions.single { it.id == id }.files!! }
         await { files.state.value.message == UiText.resource(R.string.files_disconnected) }
-        Thread.sleep(200)
-        assertTrue(onMainValue { workspace.sessions.any { it.id == id } })
+        // The refusal watcher runs on the main thread: let it observe the final state first.
+        instrumentation.waitForIdleSync()
+        assertTrue(onMainValue { workspace.sessions.any { it.id == ID } })
     }
 
-    private fun openFiles(): Pair<Fake, String> {
-        val control = Fake()
-        val session = session("node//refusal-a", control)
-        onMain {
-            assertTrue(workspace.admitForTest(session))
-            session.files!!.connect()
-        }
-        return control to session.id
+    private fun assertClosedWithRefusalAndSlotsFree() {
+        await { onMainValue { workspace.sessions.none { it.id == ID } } }
+        assertEquals(UiText.resource(R.string.relay_agent_refused), onMainValue { workspace.message })
+        assertNotNull(onMainValue { workspace.admitSession("node//refusal-b|Files") { session("node//refusal-b") } })
+        assertNotNull(onMainValue { workspace.admitSession("node//refusal-c|Files") { session("node//refusal-c") } })
     }
 
-    private fun session(nodeId: String, control: Fake = Fake()) = OpenSession("$nodeId|${DeviceTab.Files.name}",
-        nodeId, "Example PC", DeviceTab.Files,
-        files = FilesController(AndroidFilesConnection(control, scope) { error("Unexpected download") }, scope, app))
+    /** Opens a file session through the same registration as a selected Files tab. */
+    private fun open(relay: RefusingRelay): FilesController {
+        val opened = onMainValue { workspace.admitSession(ID) { session(NODE, relay) } }
+        val files = requireNotNull(opened?.files)
+        onMain { files.connect() }
+        return files
+    }
+
+    private fun session(nodeId: String, relay: RefusingRelay = RefusingRelay()) =
+        OpenSession("$nodeId|${DeviceTab.Files.name}", nodeId, "Example PC", DeviceTab.Files,
+            files = FilesController(AndroidFilesConnection(relay, scope) { error("Unexpected download") }, scope, app))
 
     private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
     private fun <T> onMainValue(block: () -> T): T {
@@ -85,15 +103,8 @@ class FilesRefusalWorkspaceTest {
         assertTrue("Workspace state timed out", condition())
     }
 
-    private class Fake : RelayConnection {
-        override val protocol = RelayProtocol.AgentFiles
-        override val state = MutableStateFlow(RelayStatus())
-        val input = Channel<RelayFrame>(16)
-        val sent = Channel<ByteArray>(16)
-        override val incoming = input.receiveAsFlow()
-        override fun connect() { state.value = RelayStatus(RelayPhase.Connected) }
-        override fun sendText(value: String): Boolean = error("p5 must use binary")
-        override fun sendBinary(value: ByteArray) = sent.trySend(value).isSuccess
-        override fun close() { input.close(); state.value = RelayStatus(RelayPhase.Closed) }
+    private companion object {
+        const val NODE = "node//refusal-a"
+        val ID = "$NODE|${DeviceTab.Files.name}"
     }
 }
