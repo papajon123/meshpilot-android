@@ -72,6 +72,7 @@ class RunDeviceTestsTest(unittest.TestCase):
         self.assertEqual(2, len(gradle))
         self.assertIn(INDEX_FLAG + "1", gradle[0])
         self.assertIn("connectedPlayDebugAndroidTest", gradle[1])
+        self.assertIn("connectedRustoreDebugAndroidTest", gradle[1])
         self.assertNotIn(SHARD_FLAG, gradle[1])
 
     def test_retry_names_failed_tests_without_shard_arguments(self):
@@ -103,6 +104,7 @@ class RunDeviceTestsTest(unittest.TestCase):
         self.assertEqual(2, len(play))
         self.assertEqual(play[0], play[1])
         self.assertIn("PlayDistributionTest,", play[1])
+        self.assertIn("connectedRustoreDebugAndroidTest", play[1])
 
     def test_play_suite_failing_twice_fails_the_shard(self):
         self.play_failing_gradlew(2)

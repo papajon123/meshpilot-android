@@ -12,6 +12,7 @@ export ANDROID_RELEASE_KEYSTORE_FILE="$keystore"
 # Keep each distribution's compilation/packaging heap bounded independently.
 ./gradlew --no-daemon --max-workers=2 --stacktrace assembleDirectRelease
 ./gradlew --no-daemon --max-workers=2 --stacktrace bundlePlayRelease
+./gradlew --no-daemon --max-workers=2 --stacktrace assembleRustoreRelease
 mkdir -p dist
 cp app/build/outputs/apk/direct/release/app-direct-release.apk "dist/meshcentral-android-${RELEASE_VERSION}.apk"
 cp app/build/outputs/bundle/playRelease/app-play-release.aab "dist/meshpilot-google-play-${RELEASE_VERSION}.aab"
@@ -22,4 +23,11 @@ signer=$(python3 -c 'import json; print(json.load(open("ci/release-identity.json
 python3 ci/verify_play_bundle.py "dist/meshpilot-google-play-${RELEASE_VERSION}.aab" \
   --bundletool "$bundletool" --version "$RELEASE_VERSION" --code "$code" \
   --require-signed --signer-sha256 "$signer" --output dist/play-bundle-report.json
+# RuStore takes a signed APK of the store distribution. It lives outside dist/*.apk so the GitHub
+# release keeps publishing only the direct APK; CI retains it as the `rustore-apk` artifact.
+mkdir -p dist/rustore
+cp app/build/outputs/apk/rustore/release/app-rustore-release.apk "dist/rustore/meshpilot-rustore-${RELEASE_VERSION}.apk"
+python3 ci/verify_store_apk.py "dist/rustore/meshpilot-rustore-${RELEASE_VERSION}.apk" --flavor rustore \
+  --version "$RELEASE_VERSION" --code "$code" --output dist/rustore/rustore-apk-report.json
+(cd dist/rustore && sha256sum "meshpilot-rustore-${RELEASE_VERSION}.apk" > SHA256SUMS)
 (cd dist && sha256sum "meshcentral-android-${RELEASE_VERSION}.apk" > SHA256SUMS)
