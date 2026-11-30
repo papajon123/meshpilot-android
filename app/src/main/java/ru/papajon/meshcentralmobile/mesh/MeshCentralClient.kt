@@ -1315,6 +1315,7 @@ class MeshCentralClient(
     override fun close() {
         closeChats()
         forwardSessionWatch.cancel()
+        amtPolicyWatch.cancel()
         portForwards.close()
 
         selectionLookupJob?.cancel()
