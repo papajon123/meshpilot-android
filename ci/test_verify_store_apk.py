@@ -42,7 +42,8 @@ def xmltree(allowBackup="0x0", **flags):
     attributes = {"allowBackup": allowBackup, **flags}
     lines = ["N: android=http://schemas.android.com/apk/res/android", "  E: manifest (line=2)",
              "    E: application (line=32)"]
-    lines += [f"      A: android:{name}(0x01010000)=(type 0x12){value}"
+    lines += [f"      A: android:{name}(0x{store.MANIFEST_FLAGS[name]:08x})="
+              + (f"(type 0x12){value}" if value.startswith("0x") else value)
               for name, value in attributes.items() if value is not None]
     return "\n".join(lines) + "\n"
 
@@ -147,6 +148,28 @@ class StoreContract(unittest.TestCase):
                 self.run_verify(manifest=manifest)
         with self.assertRaisesRegex(SystemExit, "allowBackup=\"false\" explicitly"):
             self.run_verify(manifest=xmltree(allowBackup=None))
+
+    def test_flags_that_cannot_be_read_unambiguously_fail_closed(self):
+        # aapt prints a reference to a boolean resource instead of its value; never report it as false.
+        for name in store.MANIFEST_FLAGS:
+            with self.subTest(flag=name), self.assertRaisesRegex(SystemExit, f"android:{name} is not a readable"):
+                self.run_verify(manifest=xmltree(**{name: "@0x7f050001"}))
+        for value in ('(type 0x3)"false"', "(type 0x12)0x1"):
+            with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "android:testOnly is not a readable"):
+                self.run_verify(manifest=xmltree(testOnly=value))
+        unnamed = xmltree() + "      A: testOnly(0x01010272)=(type 0x12)0x0\n"
+        with self.assertRaisesRegex(SystemExit, "android:testOnly is not a readable"):
+            self.run_verify(manifest=unnamed)
+        duplicate = xmltree(debuggable="0x0") + "      A: android:debuggable(0x0101000f)=(type 0x12)0x0\n"
+        with self.assertRaisesRegex(SystemExit, "more than once"):
+            self.run_verify(manifest=duplicate)
+
+    def test_explicit_false_and_absent_debug_flags_are_reported_false(self):
+        for manifest in (xmltree(), xmltree(debuggable="0x0", testOnly="0x0")):
+            with self.subTest(manifest=manifest):
+                report, _ = self.run_verify(manifest=manifest)
+                self.assertEqual((False, False, False),
+                                 (report["debuggable"], report["testOnly"], report["allowBackup"]))
 
     def test_report_records_the_store_contract(self):
         report, identity = self.run_verify(code=49)

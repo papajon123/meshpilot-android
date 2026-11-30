@@ -65,16 +65,36 @@ def parse_build_config(lines):
     return fields
 
 
+# Framework resource IDs of the verified `<application>` attributes (android.R.attr).
+MANIFEST_FLAGS = {"debuggable": 0x0101000F, "testOnly": 0x01010272, "allowBackup": 0x01010280}
+
+
+def manifest_flag(xmltree, name):
+    """True/False for an attribute set to a boolean literal, None when the attribute is absent.
+
+    Any other declaration (a reference to a boolean resource, an unexpected type, a missing
+    resource ID or a duplicate) fails closed: the report must only confirm values actually read.
+    """
+    resource = f"(0x{MANIFEST_FLAGS[name]:08x})"
+    declared = [line.strip() for line in xmltree.splitlines()
+                if re.match(r"\s*A: ", line)
+                and (re.search(rf"[:\s]{name}[(=]", line) or resource in line.lower())]
+    if not declared:
+        return None
+    if len(declared) > 1:
+        raise SystemExit(f"Store APK manifest declares android:{name} more than once")
+    match = re.fullmatch(rf"A: android:{name}\(0x{MANIFEST_FLAGS[name]:08x}\)=\(type 0x12\)0x(0|ffffffff)",
+                         declared[0], re.I)
+    if not match:
+        raise SystemExit(f"Store APK manifest android:{name} is not a readable boolean literal: {declared[0]}")
+    return match[1] != "0"
+
+
 def manifest_flags(xmltree):
     """Verified `<application>` flags from `aapt dump xmltree`: debuggable and testOnly must not be
     true (Android defaults them to false) and allowBackup must be explicitly false (Android defaults
     it to true)."""
-    def flag(name):
-        values = re.findall(rf"^\s*A: android:{name}\([^)]*\)=\(type 0x12\)(0x[0-9a-fA-F]+)", xmltree, re.M)
-        if len(values) > 1:
-            raise SystemExit(f"Store APK manifest declares android:{name} more than once")
-        return None if not values else int(values[0], 16) != 0
-    flags = {"debuggable": flag("debuggable"), "testOnly": flag("testOnly"), "allowBackup": flag("allowBackup")}
+    flags = {name: manifest_flag(xmltree, name) for name in MANIFEST_FLAGS}
     for name in ("debuggable", "testOnly"):
         if flags[name]:
             raise SystemExit(f"Store APK manifest sets android:{name}")
