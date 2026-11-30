@@ -148,7 +148,7 @@ For the later interface release: split long settings pages into compact groups a
 
 ## Intel AMT
 
-- Done in the development branch (issue #29): Intel AMT remote desktop through the server's redirection
+- Released in 0.14.0 (issue #29): Intel AMT remote desktop through the server's redirection
   relay, and Intel AMT power on, power off, reset and reset to BIOS.
 - Needed before calling it accepted: a real Intel AMT device over CIRA and over the local network,
   including TLS, BIOS screens and Client Control Mode consent.

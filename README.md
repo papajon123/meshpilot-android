@@ -170,7 +170,7 @@ Jobs, service/process views, confirmed service actions and background notificati
 - Live evidence covers Linux CPU/RAM, history and reviewed command output ([parity checks](docs/PARITY_FIXES_VALIDATION.md)), and phone downloads/verified uploads with official agent 1.0.23 ([phone file checks](docs/PHONE_FILES_FIXES_VALIDATION.md)). Phone input requires the modified agent; hardware effects, broad Windows/macOS acceptance, physical phones, systemd service actions, TalkBack, battery use, Doze/OEM restrictions and every 0.8.0 flow on Android 8 remain unverified.
 - A physical-phone acceptance must still cover install/update over a signed build, sign-in/2FA, two sessions, rotation/background/lock/network loss/process death, share from real apps, notifications, and the optional plugin.
 - No WebRTC in this release. WebRTC was researched, but MeshCentral 1.3.0 does not accept the terminal RTC offer; the WSS relay remains. See the [roadmap](docs/ROADMAP.md).
-- Intel AMT remote desktop and power actions are in the development branch and have not been accepted on a real Intel AMT device yet; Serial-over-LAN and IDE redirection remain web-panel features ([limits](docs/KNOWN_LIMITATIONS.md#intel-amt)).
+- Intel AMT remote desktop and power actions (since 0.14.0) have not been accepted on a real Intel AMT device yet; Serial-over-LAN and IDE redirection remain web-panel features ([limits](docs/KNOWN_LIMITATIONS.md#intel-amt)).
 - RDP, VNC, software/registry management and server administration are still web-panel features. The app does not administer the server.
 
 ## How this app is built
