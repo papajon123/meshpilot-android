@@ -42,9 +42,9 @@ class AmtDesktopSessionBitmapTest {
             intelAmt = IntelAmtInfo(state = 2, version = "16.1.25", sku = 16392, tls = 0, user = "admin"))
         val session = AmtDesktopSession(
             socketFactory = { request, listener -> Socket(request, listener).also { socket = it } },
-            state = state, authCookie = { "synthetic-cookie" }, deviceAccess = { AmtDeviceAccess.Current(device) }, features2 = { 0L },
+            state = state, authCookie = { "synthetic-cookie" }, currentDevice = { device }, features2 = { 0L },
         )
-        session.connect("https://meshcentral.example.com/".toHttpUrl(), device)
+        session.connect("https://meshcentral.example.com/".toHttpUrl(), device.nodeId)
         val s = requireNotNull(socket)
         s.listener.onOpen(s, Response.Builder().request(s.request).protocol(Protocol.HTTP_1_1).code(101).message("Switching Protocols").build())
         val challenge = lp("Digest:0") + lp("n") + lp("auth")

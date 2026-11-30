@@ -366,8 +366,8 @@ class MeshCentralClient(
         socketFactory = socketFactory,
         state = sharedDesktopState,
         authCookie = { authCookie },
-        // The current, rights-resolved device; a stale list confirms nothing, a removal or refused sign-in ends the session.
-        deviceAccess = { nodeId -> ru.papajon.meshcentralmobile.mesh.amt.AmtDeviceAccess.of(_clientState.value, nodeId) },
+        // The current, rights-resolved device for admission and input. Only an AmtAccessLoss ends the session.
+        currentDevice = { nodeId -> ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.currentDevice(_clientState.value, nodeId) },
         features2 = { _clientState.value.serverCapabilities.features2 },
         onCertificateFailure = ::reportRelayCertificateFailure,
     )
@@ -592,8 +592,8 @@ class MeshCentralClient(
     private val forwardSessionWatch = scope.launch { clientState.collect { portForwards.validateSession() } }
 
     /**
-     * Rights, the device list, sign-in and the domain's view-only flag apply to a running Intel AMT
-     * desktop at once: `removenode` and a refused control channel end it, a reconnect does not.
+     * Rights, the device list and the domain's view-only flag apply to a running Intel AMT desktop at
+     * once. Lost access ends it only through the confirmed signals sent where they arrive (AmtAccessLoss).
      */
     private val amtPolicyWatch = scope.launch { clientState.collect { amtDesktop.refreshPolicy() } }
 
@@ -912,7 +912,8 @@ class MeshCentralClient(
         if (nodesExternalBusy) { deferredNodes = requestedNodes; return@synchronized }
         nodesPager.request(query.filter, collectAll, skip, query.ids)?.let(::sendNodesRequest)
         nodesPager.emptyResult()?.let { result ->
-            val retained = mergeNodes(emptyList(), replaceAll = true)
+            // Built locally, not by the server: it confirms no absence, so open sessions keep their devices.
+            val retained = mergeNodes(emptyList(), replaceAll = true, retainActive = true)
             _clientState.update { state -> state.copy(devicePage = requireNotNull(result.page), devices = retained, devicesCurrent = true) }
         }
     }
@@ -1116,13 +1117,13 @@ class MeshCentralClient(
             }
             return null
         }
-        // Only the device as the current list knows it: a caller's copy may predate a removal or a rights change.
-        val target = (ru.papajon.meshcentralmobile.mesh.amt.AmtDeviceAccess.of(_clientState.value, device.nodeId)
-            as? ru.papajon.meshcentralmobile.mesh.amt.AmtDeviceAccess.Current)?.device ?: return null
+        // Only the device as the current list knows it: a caller's copy may predate a removal or a rights
+        // change. The session repeats this lookup under its own lock, ordered against AmtAccessLoss.
+        val target = ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.currentDevice(_clientState.value, device.nodeId) ?: return null
         if (ru.papajon.meshcentralmobile.mesh.amt.IntelAmtPolicy.kvm(target)?.canConnect != true) return null
         pendingDesktopResume = false
         relay.disconnect()
-        val generation = amtDesktop.connect(url, target)
+        val generation = amtDesktop.connect(url, target.nodeId) ?: return null
         _clientState.update {
             it.copy(
                 connectionState = ConnectionState.LoadingRemoteDesktop,
@@ -1651,12 +1652,13 @@ class MeshCentralClient(
     private fun mergeNodes(
         incoming: List<MeshDevice>,
         replaceAll: Boolean,
+        retainActive: Boolean = _clientState.value.devicePage.serverLimited,
     ): List<MeshDevice> {
         val state = _clientState.value
         val merged = if (replaceAll) {
             DeviceListPolicy.retainSnapshot(incoming, state.devices, additionalRelays.map { it.nodeId }.toSet() + chatDeviceIds.values +
                 listOfNotNull(desktopState.value.device?.nodeId) + state.resolvingDeviceIds, selectedDeviceId,
-                state.devicePage.serverLimited, state.devicesCurrent)
+                state.devicePage.serverLimited, state.devicesCurrent, retainActive)
         } else {
             val byId = state.devices.associateBy { it.nodeId }.toMutableMap()
             incoming.forEach { device ->
@@ -1785,6 +1787,9 @@ class MeshCentralClient(
                     state.copy(devices = devices, devicePage = if (page.completeSnapshot)
                         page.copy(nodeIds = ids, totalCount = ids.size, returnedCount = ids.size) else page)
                 }
+                // Confirmed by the server whatever the list state; published in the state first, so an
+                // Intel AMT open racing this either sees the removal or is ended here.
+                amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.Removed(event.nodeId))
             }
 
             is MeshNodeEvent.MeshChanged -> {
@@ -1934,7 +1939,10 @@ class MeshCentralClient(
                     nodesTimeout?.cancel()
                     nodesWatchdog.complete()
                     if (deferredNodes == null) result.page?.let { requestedNodes = DeferredNodes(it.filter, it.collecting, it.skip, it.requestedIds) }
-                    val devices = mergeNodes(incoming, replaceAll = true)
+                    // A complete, unfiltered server answer confirms that an absent device is gone; a partial
+                    // or filtered one keeps the devices of open sessions.
+                    val complete = result.page?.let(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss::confirmsAbsence) == true
+                    val devices = mergeNodes(incoming, replaceAll = true, retainActive = !complete)
                     phoneInfoRequests.keys.retainAll(devices.map { it.nodeId }.toSet())
                     taskToolsBroker.nodesSnapshot(incoming)
                     _clientState.update {
@@ -1955,6 +1963,7 @@ class MeshCentralClient(
                             ),
                         )
                     }
+                    if (complete) amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.AbsentFromCompleteList(incoming.map { it.nodeId }.toSet()))
                     syncPhoneDesktop()
                     desktopState.value.device?.takeIf { it.isAndroidAgent && it.remoteInput == PhoneRemoteInput.Unknown }
                         ?.let { refreshPhoneInput(it.nodeId) }
@@ -2044,6 +2053,7 @@ class MeshCentralClient(
                     message = reason,
                 )
             }
+            if (authRejected) amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.SignInRefused)
             reconnectControl(R.string.runtime_control_failure_reconnecting,
                 ConnectionRetryPolicy.isNetworkFailure(t, response?.code, opened, networkAvailable))
         }
@@ -2109,6 +2119,7 @@ class MeshCentralClient(
                 message = description,
             )
         }
+        if (authRejected) amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.SignInRefused)
         controlSocket?.close(1000, null)
     }
 

@@ -16,6 +16,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.launch
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.DesktopTransport
@@ -69,7 +70,7 @@ class AmtDesktopSessionTest {
     private var device = MeshDevice("node//amt", "mesh//group", "Workstation", conn = 4, rights = MeshRights.FULL, agentId = 3, mtype = 2,
         intelAmt = IntelAmtInfo(state = 2, version = "16.1.25", sku = 16392, tls = 0, user = "admin"))
     private var features2: Long? = 0L
-    /** The client's view of the list, as [AmtDeviceAccess.of] reads it in the app. */
+    /** The client's view of the list, as [AmtAccessLoss.currentDevice] reads it in the app. */
     private var listed = true
     private var devicesCurrent = true
     private var requiresSignIn = false
@@ -82,7 +83,7 @@ class AmtDesktopSessionTest {
         socketFactory = { request, listener -> beforeSocket(); factory.newWebSocket(request, listener) },
         state = state,
         authCookie = { "synthetic-cookie" },
-        deviceAccess = { id -> AmtDeviceAccess.of(clientState(), id) },
+        currentDevice = { id -> AmtAccessLoss.currentDevice(clientState(), id) },
         features2 = { features2 },
         onCertificateFailure = { certificateFailures += it },
         surfaceFactory = { w, h -> StrictSurface(w, h).also { surfaces += it } },
@@ -90,7 +91,7 @@ class AmtDesktopSessionTest {
     private val base = "https://meshcentral.example.com/".toHttpUrl()
 
     private fun streaming(width: Int = 64, height: Int = 32): FakeSocket {
-        session.connect(base, device)
+        session.connect(base, device.nodeId)
         val socket = sockets.last()
         socket.open()
         socket.receive(AmtTestWire.startReply)
@@ -167,7 +168,7 @@ class AmtDesktopSessionTest {
     }
 
     @Test fun anOversizedScreenEndsTheSessionWithAReasonAndFreesTheSlot() {
-        val generation = session.connect(base, device)
+        val generation = session.connect(base, device.nodeId)!!
         val socket = sockets.last()
         socket.open()
         socket.receive(AmtTestWire.startReply, AmtTestWire.authQueryReply)
@@ -183,7 +184,7 @@ class AmtDesktopSessionTest {
     }
 
     @Test fun aRefusedSessionIsTerminalAndReportsTheAmbiguityHonestly() {
-        val generation = session.connect(base, device)
+        val generation = session.connect(base, device.nodeId)!!
         sockets.last().open()
         sockets.last().listener.onClosed(sockets.last(), 1000, "") // first attempt: nothing from Intel AMT
         assertEquals(2, sockets.size)
@@ -219,7 +220,7 @@ class AmtDesktopSessionTest {
     }
 
     @Test fun closeDuringTheAutomaticRetryLeavesNoSocketBehind() {
-        session.connect(base, device)
+        session.connect(base, device.nodeId)
         sockets.last().open()
         // The retry starts on the reader thread; the user closes the session while its socket is created.
         beforeSocket = { beforeSocket = {}; session.disconnect() }
@@ -263,7 +264,7 @@ class AmtDesktopSessionTest {
     @Test fun aChangedCertificateBeforeTheRelayOpensReachesTheTrustHandlerWithoutARetry() {
         val changed = ServerCertificateFailure(ServerCertificateFailureKind.Changed, "a".repeat(64), "CN=meshcentral.example.com",
             0L, 1L, "meshcentral.example.com:443", "b".repeat(64), previousSpkiSha256 = "c".repeat(64))
-        session.connect(base, device)
+        session.connect(base, device.nodeId)
         val socket = sockets.single()
         // OkHttp reports the TLS rejection wrapped, before onOpen.
         socket.listener.onFailure(socket, javax.net.ssl.SSLHandshakeException("handshake").apply { initCause(ServerCertificateException(changed)) }, null)
@@ -274,14 +275,23 @@ class AmtDesktopSessionTest {
     }
 
     @Test fun aConnectFailureBeforeTheRelayOpensIsReportedAsSuchAndNotRetried() {
-        session.connect(base, device)
+        session.connect(base, device.nodeId)
         sockets.single().listener.onFailure(sockets.single(), java.net.ConnectException("refused"), null)
         assertEquals(1, sockets.size)
         assertTrue(certificateFailures.isEmpty())
         assertEquals(UiText.Resource(R.string.runtime_error_unreachable), state.value.message)
     }
 
-    /** The session ended for good: relay closed, frame freed, slot released with [reason], reported once. */
+    /** Every failure the workspace would see; a replayed or repeated one is counted, unlike `replayCache`. */
+    private val reported = java.util.concurrent.CopyOnWriteArrayList<AmtSessionFailure>()
+    private val subscriber = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        .launch { session.failures.collect { reported += it } }
+
+    /**
+     * The session ended for good: relay closed, both frame buffers freed (the JVM surface has no bitmap,
+     * so the freed pixels are the evidence), the shared state cleared, and exactly one failure that
+     * releases the slot.
+     */
     private fun assertEnded(socket: FakeSocket, generation: Long, reason: Int) {
         assertTrue(socket.closed || socket.cancelled)
         assertEquals(ConnectionState.Failed, state.value.connectionState)
@@ -289,128 +299,152 @@ class AmtDesktopSessionTest {
         assertNull(state.value.framebuffer)
         assertEquals(UiText.Resource(reason), state.value.message)
         assertEquals(0, session.retainedPixels)
-        assertEquals(AmtSessionFailure(generation, device.nodeId, UiText.Resource(reason)), session.failures.replayCache.single())
+        assertEquals(listOf(AmtSessionFailure(generation, device.nodeId, UiText.Resource(reason))), reported.toList())
         assertFalse(session.sendMouseMove(2, 2))
         assertFalse(session.sendRemoteKey(0x41, true, false))
+        // A late frame on the closed relay draws nothing.
+        val version = state.value.frameVersion
+        socket.receive(AmtTestWire.updateHeader(1), AmtTestWire.rect(0, 0, 64, 32, -223))
+        assertEquals(version, state.value.frameVersion)
+        assertEquals(0, session.retainedPixels)
     }
 
-    @Test fun removingTheDeviceFromTheCurrentListEndsAnOpenStream() {
+    @Test fun aConfirmedRemovalEndsAnOpenStreamAtOnceAndForGood() {
         val socket = streaming(width = 640, height = 480)
-        listed = false // removenode, or an addressed read that found no device
-        // Input stops at once, before the policy observer runs.
-        assertFalse(session.sendMouseMove(3, 3))
-        session.refreshPolicy()
+        assertEquals(640 * 480 * 2, session.retainedPixels)
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
         assertEnded(socket, 1L, R.string.device_missing)
-        // Later list updates neither repeat the failure nor reopen anything.
+        // The list still showing the device, a repeated signal and Retry change nothing.
         session.refreshPolicy()
-        assertEquals(1, session.failures.replayCache.size)
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertNull(session.reconnect())
         assertEquals(1, sockets.size)
-    }
-
-    @Test fun anExplicitSignInRefusalEndsAnOpenStream() {
-        val socket = streaming(width = 640, height = 480)
-        // The control channel's close reason (or HTTP 401/403) makes the list stale and requires a sign-in.
-        requiresSignIn = true
-        devicesCurrent = false
-        session.refreshPolicy()
-        assertEnded(socket, 1L, R.string.relay_sign_in_required)
-    }
-
-    @Test fun aStaleListDuringAControlReconnectKeepsTheStreamAndStopsInputOnly() {
-        val socket = streaming()
-        devicesCurrent = false // the control channel is reconnecting; the device may still be there
-        listed = false
-        session.refreshPolicy()
-        assertFalse(socket.closed || socket.cancelled)
-        assertEquals(ConnectionState.Connected, state.value.connectionState)
-        assertTrue(state.value.viewOnly)
-        assertFalse(session.sendMouseMove(3, 3))
-        assertTrue(session.failures.replayCache.isEmpty())
-        assertTrue(session.retainedPixels > 0)
-        // A fresh list that still has the device restores control on the same stream.
-        devicesCurrent = true
-        listed = true
-        session.refreshPolicy()
-        assertFalse(state.value.viewOnly)
-        assertTrue(session.sendMouseMove(4, 4))
-        assertEquals(1, sockets.size)
-    }
-
-    @Test fun aFreshListWithoutTheDeviceAfterAReconnectEndsTheStream() {
-        val socket = streaming()
-        devicesCurrent = false
-        session.refreshPolicy()
-        listed = false
-        devicesCurrent = true // the device was removed while the control channel was away
-        session.refreshPolicy()
-        assertEnded(socket, 1L, R.string.device_missing)
-    }
-
-    @Test fun aRightsChangeThatKeepsTheDeviceListedOnlyAdjustsInput() {
-        val socket = streaming()
-        device = device.copy(rights = MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW)
-        session.refreshPolicy()
-        assertTrue(state.value.viewOnly)
-        device = device.copy(rights = MeshRights.FULL)
-        session.refreshPolicy()
-        assertFalse(state.value.viewOnly)
-        assertFalse(socket.closed || socket.cancelled)
-        assertTrue(session.failures.replayCache.isEmpty())
-    }
-
-    @Test fun aDeviceThatReappearsAfterRemovalNeedsAnExplicitRetry() {
-        streaming()
-        listed = false
-        session.refreshPolicy()
-        listed = true
-        session.refreshPolicy()
-        assertEquals(1, sockets.size)
-        assertEquals(ConnectionState.Failed, state.value.connectionState)
-        assertEquals(1, session.failures.replayCache.size)
-        // Retry while the slot is still held opens a new relay for the device as listed now.
-        assertNotNull(session.reconnect())
+        assertEquals(1, reported.size)
+        // Only a new open does.
+        assertNotNull(session.connect(base, device.nodeId))
         assertEquals(2, sockets.size)
     }
 
-    @Test fun aDroppedDesktopWaitingForRetryReleasesItsSlotWhenAccessIsLost() {
+    @Test fun aRemovalEndsTheSessionWhileTheListIsStale() {
         val socket = streaming()
-        socket.listener.onFailure(socket, java.io.IOException("reset"), null)
-        assertTrue(session.failures.replayCache.isEmpty())
-        listed = false
+        devicesCurrent = false // a list timeout or a reconnect: the list proves nothing either way
         session.refreshPolicy()
-        assertEquals(UiText.Resource(R.string.device_missing), session.failures.replayCache.single().reason)
-        assertEquals(UiText.Resource(R.string.device_missing), state.value.message)
+        assertFalse(socket.closed || socket.cancelled)
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertEnded(socket, 1L, R.string.device_missing)
     }
 
-    @Test fun retryWhileTheListIsStaleKeepsTheSlotAndRetryAfterRemovalGivesTheReason() {
+    @Test fun aSignInRefusalEndsTheSession() {
+        val socket = streaming()
+        requiresSignIn = true
+        devicesCurrent = false
+        session.onAccessLost(AmtAccessLoss.SignInRefused)
+        assertEnded(socket, 1L, R.string.relay_sign_in_required)
+    }
+
+    @Test fun aCompleteListEndsOnlyTheSessionOfAnAbsentDevice() {
+        val socket = streaming()
+        session.onAccessLost(AmtAccessLoss.AbsentFromCompleteList(setOf(device.nodeId, "node//other")))
+        session.onAccessLost(AmtAccessLoss.Removed("node//other"))
+        assertFalse(socket.closed || socket.cancelled)
+        assertTrue(reported.isEmpty())
+        session.onAccessLost(AmtAccessLoss.AbsentFromCompleteList(setOf("node//other")))
+        assertEnded(socket, 1L, R.string.device_missing)
+    }
+
+    @Test fun anUnconfirmedAbsenceOnlyStopsInputUntilTheDeviceIsListedAgain() {
+        val socket = streaming()
+        for (stale in listOf({ devicesCurrent = false }, { listed = false })) {
+            stale()
+            session.refreshPolicy()
+            assertFalse(socket.closed || socket.cancelled)
+            assertEquals(ConnectionState.Connected, state.value.connectionState)
+            assertTrue(state.value.viewOnly)
+            assertFalse(session.sendMouseMove(3, 3))
+            devicesCurrent = true
+            listed = true
+            session.refreshPolicy()
+            assertFalse(state.value.viewOnly)
+            assertTrue(session.sendMouseMove(4, 4))
+        }
+        assertTrue(reported.isEmpty())
+        assertEquals(1, sockets.size)
+    }
+
+    @Test fun aLossDuringTheRelayOpeningEndsItBeforeAnyFrame() {
+        session.connect(base, device.nodeId)
+        val socket = sockets.single()
+        socket.open()
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertTrue(socket.closed || socket.cancelled)
+        assertEquals(UiText.Resource(R.string.device_missing), state.value.message)
+        assertEquals(1, reported.size)
+        // The rest of the handshake arriving late opens nothing.
+        socket.receive(AmtTestWire.startReply)
+        assertEquals(ConnectionState.Failed, state.value.connectionState)
+    }
+
+    @Test fun openingReadsTheCurrentListNotACallersCopy() {
+        listed = false
+        assertNull(session.connect(base, device.nodeId))
+        listed = true
+        devicesCurrent = false
+        assertNull(session.connect(base, device.nodeId))
+        devicesCurrent = true
+        requiresSignIn = true
+        assertNull(session.connect(base, device.nodeId))
+        assertTrue(sockets.isEmpty())
+        assertFalse(session.active)
+    }
+
+    @Test fun aDroppedDesktopWaitingForRetryIsReleasedByALoss() {
+        val socket = streaming()
+        socket.listener.onFailure(socket, java.io.IOException("reset"), null)
+        assertTrue(reported.isEmpty())
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertEquals(listOf(UiText.Resource(R.string.device_missing)), reported.map { it.reason })
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
+    }
+
+    @Test fun retryWhileTheDeviceIsNotInACurrentListKeepsTheSlot() {
         val socket = streaming()
         session.onNetworkLost()
         assertTrue(socket.closed)
         devicesCurrent = false
         assertNull(session.reconnect())
         assertEquals(1, sockets.size)
-        assertTrue(session.failures.replayCache.isEmpty())
+        assertTrue(reported.isEmpty())
         assertEquals(UiText.Resource(R.string.devices_syncing), state.value.message)
         assertTrue(session.active)
         devicesCurrent = true
-        listed = false
-        assertNull(session.reconnect())
-        assertEquals(1, sockets.size)
-        assertEquals(UiText.Resource(R.string.device_missing), session.failures.replayCache.single().reason)
+        assertNotNull(session.reconnect())
+        assertEquals(2, sockets.size)
     }
 
-    @Test fun accessIsUnknownUntilTheListIsCurrentAndLostOnRemovalOrRefusal() {
+    @Test fun onlyAServerListWithEverythingConfirmsAbsence() {
+        fun page(limit: Int?, returned: Int, skip: Int = 0, filter: String = "", collecting: Boolean = false,
+                 ids: Set<String>? = null, localSearch: Boolean = false) =
+            ru.papajon.meshcentralmobile.mesh.DevicePage(limit, skip, null, returned, filter, collecting,
+                requestedIds = ids, localSearch = localSearch)
+        assertTrue(AmtAccessLoss.confirmsAbsence(page(null, 3)))
+        assertTrue(AmtAccessLoss.confirmsAbsence(page(50, 3)))
+        assertTrue(AmtAccessLoss.confirmsAbsence(page(1, 0)))
+        assertTrue(AmtAccessLoss.confirmsAbsence(page(50, 120, collecting = true)))
+        assertFalse(AmtAccessLoss.confirmsAbsence(page(50, 50)))
+        assertFalse(AmtAccessLoss.confirmsAbsence(page(50, 3, skip = 50)))
+        assertFalse(AmtAccessLoss.confirmsAbsence(page(50, 3, filter = "cafe")))
+        assertFalse(AmtAccessLoss.confirmsAbsence(page(50, 3, collecting = true, filter = "cafe")))
+        assertFalse(AmtAccessLoss.confirmsAbsence(page(50, 0, ids = emptySet())))
+        assertFalse(AmtAccessLoss.confirmsAbsence(page(null, 0, ids = setOf("node//other"))))
+        assertFalse(AmtAccessLoss.confirmsAbsence(page(50, 3, localSearch = true)))
+    }
+
+    @Test fun theListAdmitsOnlyACurrentSignedInListing() {
         val listedState = MeshClientState(requiresSignIn = false, devicesCurrent = true, devices = listOf(device))
-        assertEquals(AmtDeviceAccess.Current(device), AmtDeviceAccess.of(listedState, device.nodeId))
-        assertEquals(AmtDeviceAccess.Unknown, AmtDeviceAccess.of(listedState.copy(devicesCurrent = false), device.nodeId))
-        assertEquals(AmtDeviceAccess.Unknown,
-            AmtDeviceAccess.of(listedState.copy(devicesCurrent = false, devices = emptyList()), device.nodeId))
-        assertEquals(AmtDeviceAccess.Lost(UiText.Resource(R.string.device_missing)),
-            AmtDeviceAccess.of(listedState.copy(devices = emptyList()), device.nodeId))
-        assertEquals(AmtDeviceAccess.Lost(UiText.Resource(R.string.relay_sign_in_required)),
-            AmtDeviceAccess.of(listedState.copy(requiresSignIn = true, devicesCurrent = false), device.nodeId))
-        // A refused sign-in wins over a list that has not been marked stale yet.
-        assertEquals(AmtDeviceAccess.Lost(UiText.Resource(R.string.relay_sign_in_required)),
-            AmtDeviceAccess.of(listedState.copy(requiresSignIn = true), device.nodeId))
+        assertEquals(device, AmtAccessLoss.currentDevice(listedState, device.nodeId))
+        assertNull(AmtAccessLoss.currentDevice(listedState.copy(devicesCurrent = false), device.nodeId))
+        assertNull(AmtAccessLoss.currentDevice(listedState.copy(requiresSignIn = true), device.nodeId))
+        assertNull(AmtAccessLoss.currentDevice(listedState.copy(devices = emptyList()), device.nodeId))
     }
 }

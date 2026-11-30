@@ -74,15 +74,20 @@ object DeviceListPolicy {
         }
     }
 
+    /**
+     * [retainActive] keeps the devices of open sessions and the selection that the snapshot lacks: by
+     * default for a server-limited page, and always for a locally built empty selection. A complete,
+     * unfiltered server answer passes false, because there the absence is confirmed.
+     */
     fun retainSnapshot(incoming: List<MeshDevice>, previous: List<MeshDevice>, activeIds: Set<String>,
-        selectedId: String?, limited: Boolean, currentConnection: Boolean): List<MeshDevice> {
+        selectedId: String?, limited: Boolean, currentConnection: Boolean, retainActive: Boolean = limited): List<MeshDevice> {
         val old = previous.associateBy { it.nodeId }
         val snapshot = incoming.map { node ->
             val before = old[node.nodeId]
             if (limited && currentConnection && node.isAndroidAgent && node.online && before?.online == true)
                 node.copy(remoteInput = before.remoteInput) else node
         }
-        if (!limited) return snapshot
+        if (!retainActive) return snapshot
         val incomingIds = incoming.map { it.nodeId }.toSet()
         val retained = activeIds + listOfNotNull(selectedId)
         return snapshot + previous.filter { it.nodeId in retained && it.nodeId !in incomingIds }

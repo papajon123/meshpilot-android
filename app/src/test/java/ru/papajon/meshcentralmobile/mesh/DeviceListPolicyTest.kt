@@ -92,6 +92,15 @@ class DeviceListPolicyTest {
         assertEquals(listOf(next), DeviceListPolicy.retainSnapshot(listOf(next),result,emptySet(),selected.nodeId,false,true))
     }
 
+    @Test fun openSessionDevicesAreKeptUnlessTheServerConfirmedTheirAbsence() {
+        val active = node("node//active")
+        val next = node("node//next")
+        // A local empty selection keeps them even before the page limit is known again.
+        assertTrue(DeviceListPolicy.retainSnapshot(emptyList(), listOf(active), setOf(active.nodeId), null, false, false, retainActive = true).contains(active))
+        // A complete, unfiltered server answer without the device drops it, even on a paged server.
+        assertEquals(listOf(next), DeviceListPolicy.retainSnapshot(listOf(next), listOf(active), setOf(active.nodeId), active.nodeId, true, true, retainActive = false))
+    }
+
     @Test fun androidInputIsNeverCarriedAcrossReconnectOrOnOrdinaryServer() {
         val old = node("node//phone").copy(agentId=14,conn=1,remoteInput=PhoneRemoteInput.Enabled)
         val fresh = old.copy(remoteInput=PhoneRemoteInput.Unknown)
