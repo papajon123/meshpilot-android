@@ -119,10 +119,10 @@ class SessionToolbarTest {
         compose.runOnIdle { state.value = ready().copy(inputLocked = true) }
         compose.onNodeWithTag("session-input-locked").assertIsDisplayed()
             .assertContentDescriptionEquals(compose.activity.getString(R.string.session_remote_input_locked_description))
-        compose.onNodeWithText(compose.activity.getString(R.string.session_dock_typing)).assertIsEnabled()
-        compose.onNodeWithText(compose.activity.getString(R.string.session_dock_keys)).assertIsEnabled()
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.session_dock_typing)).assertIsEnabled()
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.session_dock_keys)).assertIsEnabled()
         compose.runOnIdle { state.value = ready().copy(inputLocked = true, viewOnly = true) }
-        compose.onNodeWithText(compose.activity.getString(R.string.session_dock_typing)).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.session_dock_typing)).assertIsNotEnabled()
     }
 
     @Test fun bottomHeightIsStableAcrossModesDragAndLargeFont() {
