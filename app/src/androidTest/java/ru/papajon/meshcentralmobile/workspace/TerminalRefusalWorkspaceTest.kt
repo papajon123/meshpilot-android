@@ -71,10 +71,10 @@ class TerminalRefusalWorkspaceTest {
     @Test fun refusalPublishedDuringTheFirstSendClosesTheTerminal() {
         // The computer ends the session between Connected and the terminal size: the send fails.
         val relay = FirstSendRefusingRelay()
-        val terminal = open(relay)
-        await { terminal.state.value.phase == RelayPhase.Failed }
-        assertTrue(relay.sends > 0)
+        open(relay)
+        // Not the terminal's phase: the workspace may already have closed the refused session.
         assertClosedAndSlotsFree(FirstSendRefusingRelay.REASON)
+        assertTrue(relay.sends > 0)
     }
 
     @Test fun aTerminalThatWorkedAndThenDroppedKeepsItsSession() {
