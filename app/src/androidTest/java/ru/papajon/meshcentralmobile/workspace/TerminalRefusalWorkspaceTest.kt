@@ -82,9 +82,10 @@ class TerminalRefusalWorkspaceTest {
         agent.binary("example@pc:~$ ")
         agent.end()
         val terminal = requireNotNull(onMainValue { workspace.sessions.single { it.id == ID }.terminal })
-        await { terminal.state.value.phase == RelayPhase.Failed }
+        // Wait for the end itself: the collector publishes the Failed phase just before finish() does.
+        await { terminal.state.value.canReconnect }
+        assertEquals(RelayPhase.Failed, terminal.state.value.phase)
         assertFalse(terminal.state.value.refused)
-        assertTrue(terminal.state.value.canReconnect)
         assertEquals(UiText.resource(R.string.relay_remote_closed), terminal.state.value.message)
         // The refusal watcher runs on the main thread: let it observe the final state first.
         instrumentation.waitForIdleSync()

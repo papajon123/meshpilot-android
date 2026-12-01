@@ -31,10 +31,16 @@ class TerminalControllerTest {
         val binary = mutableListOf<ByteArray>()
         var connects = 0
         var closed = false
+        /** False: the socket rejects a send, which ends the relay as ManagedRelayConnection does. */
         var accept = true
         override fun connect() { connects++; state.value = RelayStatus(RelayPhase.Connected) }
-        override fun sendText(value: String) = (!closed && accept).also { if (it) texts.add(value) }
-        override fun sendBinary(value: ByteArray) = (!closed && accept).also { if (it) binary.add(value) }
+        override fun sendText(value: String) = (!closed && accept).also { if (it) texts.add(value) else rejected() }
+        override fun sendBinary(value: ByteArray) = (!closed && accept).also { if (it) binary.add(value) else rejected() }
+        private fun rejected() {
+            if (closed) return
+            closed = true
+            state.value = RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_connection_failed))
+        }
         override fun close() { closed = true; state.value = RelayStatus(RelayPhase.Closed) }
         fun receive(text: String) { check(frames.trySend(RelayFrame.Text(text)).isSuccess) }
     }
