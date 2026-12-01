@@ -175,7 +175,7 @@ class AmtAccessLossClientTest {
     }
 
     @Test fun reconnectAuthorizedWithViewOnlyRightsKeepsInputOff() = authorizationHeld(rights = 8 or 256) { f, relay ->
-        await { f.readsById.get() >= 1 && NODE in f.client.clientState.value.confirmedDeviceIds }
+        await { f.readsById.get() >= 1 && f.client.clientState.value.confirmedDeviceGroups[NODE] != null }
         Thread.sleep(300)
         assertTrue(f.client.desktopState.value.viewOnly)
         assertFalse(f.client.sendMouseMove(5, 5))
@@ -212,6 +212,83 @@ class AmtAccessLossClientTest {
         assertTrue(f.failures.isEmpty())
         f.rights = rights
         f.releaseAuthorization()
+        after(f, relay)
+    }
+
+    // A group whose rights this socket has not received makes access unknown: view-only, never an end.
+
+    @Test fun aMoveToAGroupWithoutRightsYetIsViewOnlyAndResumesWithAccess() = moved(to = MESH2, rights = -1) { f, relay ->
+        await { !f.client.desktopState.value.viewOnly && f.client.sendMouseMove(5, 5) }
+        assertFalse(relay.closed)
+        assertTrue(f.failures.isEmpty())
+    }
+
+    @Test fun aMoveToAGroupWithoutRightsYetEndsWhenItsRightsDenyAccess() = moved(to = MESH2, rights = null) { f, relay ->
+        f.assertEnded(relay, R.string.amt_reason_denied)
+    }
+
+    @Test fun aMoveAfterAReconnectBeforeTheReadByIdKeepsInputOff() = fixture { f ->
+        val relay = f.stream()
+        f.dropControl()
+        await { f.controlOpens.get() == 2 }
+        await { f.client.clientState.value.let { it.socketConnected && it.devicesCurrent && !f.client.desktopState.value.viewOnly } }
+        // The new socket listed the device; it moves, and every answer that could confirm it in the new
+        // group (the list and the read by ID) is held. The new group's rights themselves are known.
+        f.holdNodes = true
+        f.otherGroups[MESH2] = -1
+        f.move(MESH2, notify = true)
+        await { f.client.desktopState.value.viewOnly }
+        Thread.sleep(500)
+        assertFalse(f.client.sendMouseMove(5, 5))
+        assertFalse(f.client.sendRemoteKey(0x41, true, false))
+        assertFalse(relay.closed)
+        assertTrue(f.failures.isEmpty())
+        f.releaseNodes()
+        await { !f.client.desktopState.value.viewOnly && f.client.sendMouseMove(6, 6) }
+        assertTrue(f.failures.isEmpty())
+    }
+
+    @Test fun aPositiveReadByIdBeforeTheGroupsRightsIsViewOnly() = fixture { f ->
+        val relay = f.stream()
+        // The server moved the computer without an event; a complete list leaves it out, the read by ID
+        // finds it in a group whose rights this socket has not received yet.
+        f.otherGroups[MESH2] = -1
+        f.holdMeshes = true
+        f.move(MESH2, notify = false)
+        f.hideFromListings = true
+        f.client.refreshDevices()
+        await { f.readsById.get() >= 1 && f.client.clientState.value.devices.any { it.nodeId == NODE && it.meshId == MESH2 } }
+        Thread.sleep(500)
+        assertTrue(f.client.desktopState.value.viewOnly)
+        assertFalse(f.client.sendMouseMove(5, 5))
+        assertFalse(relay.closed)
+        assertTrue(f.failures.isEmpty())
+        assertNotNull(f.client.desktopState.value.framebuffer)
+        f.releaseMeshes()
+        await { !f.client.desktopState.value.viewOnly && f.client.sendMouseMove(6, 6) }
+        assertTrue(f.failures.isEmpty())
+    }
+
+    /**
+     * An open stream; the server moves the computer to [to] and sends the move event while `meshes`
+     * answers are held. The session stays, view-only. Then `meshes` arrives with [rights] in the new
+     * group (null: no membership there).
+     */
+    private fun moved(to: String, rights: Int?, after: (Fixture, Relay) -> Unit) = fixture { f ->
+        val relay = f.stream()
+        f.holdMeshes = true
+        f.move(to, notify = true)
+        await { f.client.desktopState.value.viewOnly }
+        await { f.readsById.get() >= 1 && f.client.clientState.value.devices.any { it.nodeId == NODE && it.meshId == to } }
+        Thread.sleep(500)
+        assertTrue("Unknown rights in the new group are view-only", f.client.desktopState.value.viewOnly)
+        assertFalse(f.client.sendMouseMove(5, 5))
+        assertFalse(f.client.sendRemoteKey(0x41, true, false))
+        assertFalse("Unknown rights never end the session", relay.closed)
+        assertTrue(f.failures.isEmpty())
+        assertNotNull(f.client.desktopState.value.framebuffer)
+        if (rights != null) f.otherGroups[to] = rights
+        f.releaseMeshes()
         after(f, relay)
     }
 
@@ -278,10 +355,17 @@ class AmtAccessLossClientTest {
         val controlOpens = java.util.concurrent.atomic.AtomicInteger()
         @Volatile var limit = 50
         @Volatile var rights = -1
+        /** Rights of other groups this user is a member of; a group absent here is not sent in `meshes`. */
+        val otherGroups = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        /** `meshes` requests wait for [releaseMeshes]. */
+        @Volatile var holdMeshes = false
+        private val heldMeshes = CopyOnWriteArrayList<String>()
         @Volatile var holdNodes = false
         @Volatile var streamOnOpen = true
         /** Listings (not reads by ID) leave the Intel AMT computer out, though it is reachable. */
         @Volatile var hideFromListings = false
+        /** Answers the held list requests and reads by ID with the devices as they are now. */
+        fun releaseNodes() { holdNodes = false; held.forEach { control!!.send(answer(it)) }; held.clear() }
         /** The next control socket gets `userinfo` and `meshes` only on [releaseAuthorization]. */
         @Volatile var holdAuthorization = false
         /** The next listing is MeshCentral's answer to a database error: an ordinary, empty `nodes`. */
@@ -305,10 +389,19 @@ class AmtAccessLossClientTest {
         fun node(id: String, name: String) = JSONObject().put("_id", id).put("name", name).put("meshid", MESH).put("conn", 5)
             .put("mtype", 2).put("agent", JSONObject().put("id", 3).put("caps", 15))
             .put("intelamt", JSONObject().put("state", 2).put("ver", "16.1.25").put("sku", 16392).put("tls", 0).put("user", "admin"))
-        fun meshes(responseId: String? = null) = JSONObject().put("action", "meshes").put("meshes", JSONArray().put(JSONObject()
-            .put("_id", MESH).put("name", "Lab").put("mtype", 2)
-            .put("links", JSONObject().put(USER, JSONObject().put("rights", rights.toLong() and 0xFFFFFFFFL)))))
+        private fun group(id: String, rights: Int) = JSONObject().put("_id", id).put("name", id.substringAfterLast('/')).put("mtype", 2)
+            .put("links", JSONObject().put(USER, JSONObject().put("rights", rights.toLong() and 0xFFFFFFFFL)))
+        fun meshes(responseId: String? = null) = JSONObject().put("action", "meshes").put("meshes", JSONArray().put(group(MESH, rights))
+            .apply { otherGroups.forEach { (id, r) -> put(group(id, r)) } })
             .apply { if (responseId != null) put("responseid", responseId) }.toString()
+        /** Answers the held `meshes` requests with the rights as they are now. */
+        fun releaseMeshes() { holdMeshes = false; heldMeshes.forEach { control!!.send(meshes(it.ifEmpty { null })) }; heldMeshes.clear() }
+        /** Moves the computer to [meshId] on the server; with [notify] the server also sends the move event. */
+        fun move(meshId: String, notify: Boolean) {
+            devices[NODE] = node(NODE, "Workstation").put("meshid", meshId)
+            if (notify) control!!.send(JSONObject().put("action", "event").put("event", JSONObject().put("action", "nodemeshchange")
+                .put("nodeid", NODE).put("newMeshId", meshId)).toString())
+        }
 
         fun listed(): MeshDevice = client.clientState.value.devices.first { it.nodeId == NODE }
         fun event(action: String) = control!!.send(JSONObject().put("action", "event").put("event", when (action) {
@@ -335,7 +428,9 @@ class AmtAccessLossClientTest {
                 .filter { id != null || !hideFromListings || it.getString("_id") != NODE }
             return JSONObject().put("action", "nodes").put("responseid", request.optString("responseid")).put("skip", skip)
                 .put("limit", limit).put("filter", request.optString("filter")).put("totalcount", all.size)
-                .put("nodes", JSONObject().put(MESH, JSONArray(all.drop(skip).take(limit)))).toString()
+                .put("nodes", JSONObject().apply {
+                    all.drop(skip).take(limit).groupBy { it.getString("meshid") }.forEach { (mesh, nodes) -> put(mesh, JSONArray(nodes)) }
+                }).toString()
         }
 
         init {
@@ -376,7 +471,8 @@ class AmtAccessLossClientTest {
                             when (message.optString("action")) {
                                 "nodes" -> if (holdNodes && !message.optString("id").startsWith("android-events-")) held += message
                                     else { webSocket.send(answer(message)); if (message.optString("id").isEmpty()) afterListing?.invoke() }
-                                "meshes" -> if (message.has("responseid")) webSocket.send(meshes(message.getString("responseid")))
+                                "meshes" -> if (holdMeshes) heldMeshes += message.optString("responseid")
+                                    else webSocket.send(meshes(message.optString("responseid").ifEmpty { null }))
                             }
                         }
                         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
@@ -453,7 +549,7 @@ class AmtAccessLossClientTest {
             client.login(f.server.url("/").toString(), "lab", "synthetic-password")
             await { client.clientState.value.devicesCurrent && client.clientState.value.devices.any { it.nodeId == NODE } &&
                 client.clientState.value.serverCapabilities.features2 != null }
-            await { runCatching { f.listed().intelAmt != null }.getOrDefault(false) && NODE in client.clientState.value.confirmedDeviceIds }
+            await { runCatching { f.listed().intelAmt != null }.getOrDefault(false) && client.clientState.value.confirmedDeviceGroups[NODE] == MESH }
             block(f)
         } finally { client.close(); scope.cancel(); vault.clearCredentials(); f.server.shutdown() }
     }
@@ -462,6 +558,7 @@ class AmtAccessLossClientTest {
         private const val NODE = "node//amt"
         private const val OTHER = "node//aaa-other"
         private const val MESH = "mesh//lab"
+        private const val MESH2 = "mesh//moved"
         private const val USER = "user//lab"
 
         private fun be16(v: Int) = byteArrayOf((v shr 8).toByte(), v.toByte())

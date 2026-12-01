@@ -464,37 +464,80 @@ class MeshCentralClient(
     private var amtCheckJob: Job? = null
 
     /**
-     * Proof for Intel AMT input, scoped to one control socket: the server accepted the session
-     * (`userinfo`), sent the group rights (`meshes`) and sent the device itself (a list answer, an event
-     * or a read by ID). A record kept from an earlier socket, a local selection or a partial page keeps
-     * the session and its picture alive but carries no input ([MeshClientState.confirmedDeviceIds]).
+     * What one control socket proved about a device's access and rights, for Intel AMT input and rights
+     * decisions ([MeshClientState.confirmedDeviceGroups]). Three outcomes, never a guess:
+     * - known: the server accepted the socket (`userinfo`), sent the device record itself with its group
+     *   (a list answer, a full event or a read by ID), and its `meshes` answer covers that group — it
+     *   lists the group, or arrived after the record, so the group's absence is the server's answer;
+     *   input and denial then follow the resolved rights;
+     * - unknown: anything less — a record kept from an earlier socket or by a local selection, a group
+     *   changed by a move event on a stored copy, or a group the latest `meshes` predates. The session
+     *   stays, view-only; nothing ends it, and the client checks by ID or asks for `meshes`;
+     * - lost: only an [ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss] signal.
      */
     private val confirmationLock = Any()
     private var connectionAuthorized = false
-    private var connectionGroups = false
-    private val connectionDeviceIds = HashSet<String>()
+    /** Ids of the groups in the latest `meshes` answer on this socket, or null before one. */
+    private var connectionGroupIds: Set<String>? = null
+    private var connectionGroupsSerial = 0L
+    /** The group each device record had when the server sent it on this socket, and the `meshes` serial then. */
+    private val connectionDeviceGroups = HashMap<String, Pair<String, Long>>()
+    private var requestedGroupsFor: Pair<String, Long>? = null
 
     private fun resetConnectionConfirmation() = updateConfirmation {
-        connectionAuthorized = false; connectionGroups = false; connectionDeviceIds.clear()
+        connectionAuthorized = false; connectionGroupIds = null; connectionDeviceGroups.clear(); requestedGroupsFor = null
     }
-    private fun confirmConnection(authorized: Boolean = false, groups: Boolean = false) = updateConfirmation {
-        if (authorized) connectionAuthorized = true
-        if (groups) connectionGroups = true
+    private fun confirmAuthorized() = updateConfirmation { connectionAuthorized = true }
+    private fun confirmGroups(groups: List<MeshGroup>) = updateConfirmation {
+        connectionGroupIds = groups.map { it.id }.toSet(); connectionGroupsSerial++
     }
-    private fun confirmDevices(ids: Collection<String>) = updateConfirmation { connectionDeviceIds += ids }
-    private fun forgetConfirmedDevice(nodeId: String) = updateConfirmation { connectionDeviceIds -= nodeId }
+    /** Server-sent records only; a record without its group proves nothing. */
+    private fun confirmDevices(devices: Collection<MeshDevice>) = updateConfirmation {
+        devices.forEach { device ->
+            if (device.meshId.isBlank()) connectionDeviceGroups -= device.nodeId
+            else connectionDeviceGroups[device.nodeId] = device.meshId to connectionGroupsSerial
+        }
+    }
+    private fun forgetConfirmedDevice(nodeId: String) = updateConfirmation { connectionDeviceGroups -= nodeId }
+
+    /** Called with [confirmationLock] held. */
+    private fun groupRightsKnown(meshId: String, seenAtSerial: Long): Boolean {
+        val groups = connectionGroupIds ?: return false
+        return meshId in groups || connectionGroupsSerial > seenAtSerial
+    }
 
     private fun updateConfirmation(change: () -> Unit) {
-        val ids = synchronized(confirmationLock) {
+        val confirmed = synchronized(confirmationLock) {
             change()
-            if (connectionAuthorized && connectionGroups) connectionDeviceIds.toSet() else emptySet()
+            if (!connectionAuthorized) emptyMap()
+            else connectionDeviceGroups.filter { (_, seen) -> groupRightsKnown(seen.first, seen.second) }.mapValues { it.value.first }
         }
-        _clientState.update { if (it.confirmedDeviceIds == ids) it else it.copy(confirmedDeviceIds = ids) }
-        // A running Intel AMT session whose device this socket has not confirmed is checked by ID.
-        val pending = amtDesktop.checkedNodeId?.takeIf { id ->
-            synchronized(confirmationLock) { connectionAuthorized && connectionGroups && id !in connectionDeviceIds }
+        _clientState.update { if (it.confirmedDeviceGroups == confirmed) it else it.copy(confirmedDeviceGroups = confirmed) }
+        reviewAmtConfirmation()
+    }
+
+    /**
+     * A running Intel AMT session whose device this socket has not confirmed in its current group is
+     * read by ID; a record whose group the latest `meshes` does not cover asks for `meshes` once.
+     */
+    private fun reviewAmtConfirmation() {
+        val id = amtDesktop.checkedNodeId ?: return
+        val listedGroup = _clientState.value.devices.firstOrNull { it.nodeId == id }?.meshId
+        val action = synchronized(confirmationLock) {
+            if (!connectionAuthorized || connectionGroupIds == null) return
+            val seen = connectionDeviceGroups[id]
+            when {
+                seen == null || seen.first != listedGroup -> 1
+                !groupRightsKnown(seen.first, seen.second) && requestedGroupsFor != (seen.first to connectionGroupsSerial) -> {
+                    requestedGroupsFor = seen.first to connectionGroupsSerial; 2
+                }
+                else -> 0
+            }
         }
-        pending?.let(::checkAmtDevice)
+        when (action) {
+            1 -> checkAmtDevice(id)
+            2 -> sendControlJson(MeshControlMessages.meshes())
+        }
     }
 
     /**
@@ -1849,8 +1892,12 @@ class MeshCentralClient(
             is MeshNodeEvent.MeshChanged -> {
                 if (event.nodeId != null && event.meshId != null) {
                     _clientState.value.devices.firstOrNull { it.nodeId == event.nodeId }?.let { moved ->
-                        upsertDevice(moved.copy(meshId = event.meshId,
-                            meshName = _clientState.value.groups.firstOrNull { it.id == event.meshId }?.name ?: event.meshId))
+                        // A stored copy with a new group proves no access or rights there (MeshCentral also
+                        // tells the old group): the move withdraws the confirmation until the server sends
+                        // the device in its new group and that group's rights.
+                        upsertListed(moved.copy(meshId = event.meshId,
+                            meshName = _clientState.value.groups.firstOrNull { it.id == event.meshId }?.name ?: event.meshId), addressed = false)
+                        forgetConfirmedDevice(moved.nodeId)
                     }
                 }
                 if (event.meshId != null) eventRefresh.request()
@@ -1887,9 +1934,9 @@ class MeshCentralClient(
     }
 
     private fun upsertDevice(device: MeshDevice, addressed: Boolean = false) {
-        // Every caller passes the server's data for this device: an event or a read by ID.
+        // Every caller passes the server's record of this device: a full event or a read by ID.
         upsertListed(device, addressed)
-        confirmDevices(listOf(device.nodeId))
+        confirmDevices(listOf(device))
     }
 
     private fun upsertListed(device: MeshDevice, addressed: Boolean) {
@@ -1924,7 +1971,7 @@ class MeshCentralClient(
             if (controlSocket !== webSocket) return
             opened = true
             controlConnected = true
-            // Nothing this socket has not confirmed yet carries Intel AMT input; see confirmedDeviceIds.
+            // Nothing this socket has not confirmed yet carries Intel AMT input; see confirmedDeviceGroups.
             resetConnectionConfirmation()
             // MeshCentral checks credentials only after the upgrade, so an open socket does not
             // restore the retry budget; `userinfo` does.
@@ -1972,7 +2019,7 @@ class MeshCentralClient(
                         )
                     }
                     applyGroups(_clientState.value.groups)
-                    confirmConnection(authorized = true)
+                    confirmAuthorized()
                     // Credentials are only persisted once the server accepted them.
                     sessionUsername?.let { user ->
                         sessionPassword?.let { pass ->
@@ -1991,7 +2038,7 @@ class MeshCentralClient(
                     if (DeviceListPolicy.needsInitialSnapshot(nodesPager.pending, _clientState.value.devicesCurrent)) requestNodes()
                 }
 
-                is Meshes -> { applyGroups(event.groups); confirmConnection(groups = true) }
+                is Meshes -> { applyGroups(event.groups); confirmGroups(event.groups) }
 
                 is Nodes -> synchronized(phoneInfoLock) {
                     val result = nodesPager.accept(event)
@@ -2031,7 +2078,7 @@ class MeshCentralClient(
                             ),
                         )
                     }
-                    confirmDevices(incoming.map { it.nodeId })
+                    confirmDevices(incoming)
                     checkAmt?.let(::checkAmtDevice)
                     syncPhoneDesktop()
                     desktopState.value.device?.takeIf { it.isAndroidAgent && it.remoteInput == PhoneRemoteInput.Unknown }

@@ -274,11 +274,12 @@ data class MeshClientState(
     /** False until a fresh nodes snapshot arrives after reconnecting. */
     val devicesCurrent: Boolean = false,
     /**
-     * Devices the current control socket confirmed after the server accepted it: `userinfo` and the
-     * group rights arrived, and the server sent the device itself. Only these accept Intel AMT input; a
-     * record kept from before a reconnect or by a local selection does not.
+     * Devices whose access and rights the current control socket confirmed, with the group they were
+     * confirmed in: the server accepted the socket (`userinfo`), sent the device record in that group,
+     * and its `meshes` answer covers that group. Only a listed device still in that group accepts Intel
+     * AMT input or rights decisions; a kept record, a moved copy or an uncovered group does not.
      */
-    val confirmedDeviceIds: Set<String> = emptySet(),
+    val confirmedDeviceGroups: Map<String, String> = emptyMap(),
     val resolvingDeviceIds: Set<String> = emptySet(),
     val deviceBrowserSearch: String? = null,
     val serverCapabilities: MeshServerCapabilities = MeshServerCapabilities(),
