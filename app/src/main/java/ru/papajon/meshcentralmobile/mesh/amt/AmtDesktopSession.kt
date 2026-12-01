@@ -45,6 +45,7 @@ data class AmtSessionFailure(val generation: Long, val nodeId: String, val reaso
  * gives the slot to one transport at a time. There is no automatic reconnect: Intel AMT allows a
  * single KVM viewer, so a retry is an explicit user action. The input policy is read from the
  * current device list and server features at every input event, never from a connect-time copy.
+ * An explicit loss of access ends the session through [onAccessLost]; see [AmtAccessLoss].
  */
 class AmtDesktopSession(
     private val socketFactory: WebSocket.Factory,
@@ -67,6 +68,10 @@ class AmtDesktopSession(
     private var frameVersion = 0L
     private var generation = 0L
     private var retriedWithTls1 = false
+    /** The current session already reported its terminal failure; the slot is being released. */
+    private var ended = false
+    /** Set by [onAccessLost]: this session never opens a relay again, not even on Retry. */
+    private var lostAccess = false
     @Volatile private var backgroundPaused = false
     @Volatile private var appLocked = false
     @Volatile private var inputSuppressed = false
@@ -92,6 +97,8 @@ class AmtDesktopSession(
             this.baseUrl = baseUrl
             this.device = device
             retriedWithTls1 = false
+            ended = false
+            lostAccess = false
             state.value = RemoteDesktopState(
                 connectionState = ConnectionState.LoadingRemoteDesktop,
                 device = device,
@@ -106,9 +113,15 @@ class AmtDesktopSession(
         return created
     }
 
-    /** Explicit retry: uses the device as it is now, so revoked rights or credentials are honoured. */
+    /**
+     * Explicit retry: uses the device as it is now, so revoked rights or credentials are honoured. A
+     * session that lost access stays ended.
+     */
     fun reconnect(): Long? {
-        val (server, target) = synchronized(lock) { (baseUrl ?: return null) to (device ?: return null) }
+        val (server, target) = synchronized(lock) {
+            if (lostAccess) return null
+            (baseUrl ?: return null) to (device ?: return null)
+        }
         val now = currentDevice(target.nodeId)
         val availability = now?.let(IntelAmtPolicy::kvm)
         if (now == null || availability != AmtKvmAvailability.Available) {
@@ -121,6 +134,28 @@ class AmtDesktopSession(
             return null
         }
         return connect(server, now)
+    }
+
+    /**
+     * An explicit loss of access that covers this session's device: close the relay, free the frame and
+     * report the reason that releases the desktop slot. Irreversible for this session: later list
+     * updates and Retry do not reopen it; only a new [connect] does.
+     */
+    fun onAccessLost(loss: AmtAccessLoss) {
+        val previous = synchronized(lock) {
+            val target = device ?: return
+            if (lostAccess || !loss.covers(target.nodeId)) return
+            lostAccess = true
+            val old = detachLocked()
+            if (ended) {
+                // Already ending for another reason and the slot is being released: show why it cannot come back.
+                if (state.value.transport == DesktopTransport.IntelAmt) state.update { it.copy(message = loss.reason) }
+            } else {
+                terminalLocked(loss.reason)
+            }
+            old
+        }
+        previous?.close()
     }
 
     fun disconnect() {
@@ -331,6 +366,7 @@ class AmtDesktopSession(
 
     /** Called with [lock] held: show the reason and announce that the desktop slot can be released. */
     private fun terminalLocked(message: UiText) {
+        ended = true
         pressedKeys.clear(); buttonMask = 0; shiftDown = false
         state.update {
             it.copy(connectionState = ConnectionState.Failed, handshakeComplete = false, framebuffer = null, message = message)

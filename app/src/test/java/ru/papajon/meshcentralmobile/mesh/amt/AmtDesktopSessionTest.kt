@@ -16,6 +16,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.launch
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.DesktopTransport
@@ -272,5 +273,86 @@ class AmtDesktopSessionTest {
         assertEquals(1, sockets.size)
         assertTrue(certificateFailures.isEmpty())
         assertEquals(UiText.Resource(R.string.runtime_error_unreachable), state.value.message)
+    }
+
+    /** Every failure the workspace would see; a replayed or repeated one is counted, unlike `replayCache`. */
+    private val reported = java.util.concurrent.CopyOnWriteArrayList<AmtSessionFailure>()
+    private val subscriber = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        .launch { session.failures.collect { reported += it } }
+
+    /**
+     * The session ended for good: relay closed, both frame buffers freed (the JVM surface has no bitmap,
+     * so the freed pixels are the evidence), the shared state cleared, and exactly one failure that
+     * releases the slot.
+     */
+    private fun assertEnded(socket: FakeSocket, generation: Long, reason: Int) {
+        assertTrue(socket.closed || socket.cancelled)
+        assertEquals(ConnectionState.Failed, state.value.connectionState)
+        assertFalse(state.value.handshakeComplete)
+        assertNull(state.value.framebuffer)
+        assertEquals(UiText.Resource(reason), state.value.message)
+        assertEquals(0, session.retainedPixels)
+        assertEquals(listOf(AmtSessionFailure(generation, device.nodeId, UiText.Resource(reason))), reported.toList())
+        assertFalse(session.sendMouseMove(2, 2))
+        assertFalse(session.sendRemoteKey(0x41, true, false))
+        // A late frame on the closed relay draws nothing.
+        val version = state.value.frameVersion
+        socket.receive(AmtTestWire.updateHeader(1), AmtTestWire.rect(0, 0, 64, 32, -223))
+        assertEquals(version, state.value.frameVersion)
+        assertEquals(0, session.retainedPixels)
+    }
+
+    @Test fun aRemovalEndsAnOpenStreamAtOnceAndForGood() {
+        val socket = streaming(width = 640, height = 480)
+        assertEquals(640 * 480 * 2, session.retainedPixels)
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertEnded(socket, 1L, R.string.device_missing)
+        // The list still showing the device, a repeated signal and Retry change nothing.
+        session.refreshPolicy()
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
+        assertEquals(1, reported.size)
+        // Only a new open does.
+        session.connect(base, device)
+        assertEquals(2, sockets.size)
+    }
+
+    @Test fun aSignInRefusalEndsTheSession() {
+        val socket = streaming()
+        session.onAccessLost(AmtAccessLoss.SignInRefused)
+        assertEnded(socket, 1L, R.string.relay_sign_in_required)
+    }
+
+    @Test fun aSignalForAnotherDeviceLeavesTheSessionAlone() {
+        val socket = streaming()
+        session.onAccessLost(AmtAccessLoss.Removed("node//other"))
+        assertFalse(socket.closed || socket.cancelled)
+        assertTrue(reported.isEmpty())
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertEnded(socket, 1L, R.string.device_missing)
+    }
+
+    @Test fun aLossDuringTheRelayOpeningEndsItBeforeAnyFrame() {
+        session.connect(base, device)
+        val socket = sockets.single()
+        socket.open()
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertTrue(socket.closed || socket.cancelled)
+        assertEquals(UiText.Resource(R.string.device_missing), state.value.message)
+        assertEquals(1, reported.size)
+        // The rest of the handshake arriving late opens nothing.
+        socket.receive(AmtTestWire.startReply)
+        assertEquals(ConnectionState.Failed, state.value.connectionState)
+    }
+
+    @Test fun aDroppedDesktopWaitingForRetryIsReleasedByALoss() {
+        val socket = streaming()
+        socket.listener.onFailure(socket, java.io.IOException("reset"), null)
+        assertTrue(reported.isEmpty())
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertEquals(listOf(UiText.Resource(R.string.device_missing)), reported.map { it.reason })
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
     }
 }
