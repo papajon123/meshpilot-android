@@ -78,12 +78,20 @@ class ManagedRelayConnectionTest {
         assertRefused(f, UiText.Literal("Failed to start remote terminal session, no shell found"))
     }
 
-    @Test fun closeRightAfterAServiceFrameIsARefusalWithAGeneralReason() = forAgentSessions { f ->
-        // No rights: the agent ends the tunnel after the protocol number without a word.
+    @Test fun closeRightAfterAServiceFrameEndsTheSessionWithANeutralReason() = forAgentSessions { f ->
+        // No rights, or the agent's own connection dropped: meshrelay.js closes both the same way.
         f.connection.connect(); f.open(); f.text("c")
         f.text("""{"ctrlChannel":"102938","type":"rtt","time":1}""")
         f.factory.listener.onClosed(f.factory.socket, 1000, "")
-        assertRefused(f, UiText.Resource(R.string.relay_agent_refused))
+        assertRefused(f, UiText.Resource(R.string.relay_session_not_started))
+    }
+
+    @Test fun theAndroidKeepaliveDoesNotMakeAFilesSessionUsable() = fixture(RelayProtocol.AgentFiles) { f ->
+        f.connection.connect(); f.open(); f.text("c")
+        // MeshTunnel.kt sends a standalone 00 at once and every 120 s on p5.
+        f.factory.listener.onMessage(f.factory.socket, byteArrayOf(0).toByteString())
+        f.closing()
+        assertRefused(f, UiText.Resource(R.string.relay_session_not_started))
     }
 
     @Test fun consentCodeThenCloseIsARefusalWithTheAgentsText() = forAgentSessions { f ->
@@ -98,7 +106,7 @@ class ManagedRelayConnectionTest {
         f.connection.connect(); f.open(); f.text("c")
         f.text("""{"ctrlChannel":"102938","type":"console","msg":"Waiting for user to grant access...","msgid":1}""")
         f.text("""{"ctrlChannel":"102938","type":"close"}""")
-        assertRefused(f, UiText.Resource(R.string.relay_agent_refused))
+        assertRefused(f, UiText.Resource(R.string.relay_session_not_started))
     }
 
     @Test fun agentConsoleTextDoesNotGrantConsent() = forAgentSessions { f ->

@@ -26,8 +26,6 @@ class DesktopConsentTest {
         peers.single().send("""{"ctrlChannel":"102938","type":"console","msgid":2}""")
         await { relay.desktopState.value.connectionState == ConnectionState.Failed }
         assertEquals(UiText.Resource(R.string.consent_denied), relay.desktopState.value.message)
-        // Refused before the first frame: the workspace frees the desktop slot (issue 18).
-        assertTrue(relay.desktopState.value.refused)
         assertFalse(relay.hasActiveSession())
         assertFalse(relay.sendRemoteKey(65, true))
         Thread.sleep(1200)
@@ -38,26 +36,7 @@ class DesktopConsentTest {
         peers.single().send("c")
         await { relay.desktopState.value.connectionState == ConnectionState.Failed }
         assertEquals(UiText.Resource(R.string.consent_timeout), relay.desktopState.value.message)
-        assertTrue(relay.desktopState.value.refused)
         assertFalse(relay.hasActiveSession())
-    }
-
-    @Test fun aRefusalAfterTheDesktopWasShownDoesNotFreeTheSlot() = fixture { relay, peers, _ ->
-        peers.single().send("c")
-        // The agent streams the desktop: its screen size (800 x 600).
-        peers.single().send(okio.ByteString.of(0, 7, 0, 8, 3, 32, 2, 88))
-        await { relay.desktopState.value.remoteWidth == 800 }
-        peers.single().send("""{"ctrlChannel":"102938","type":"console","msgid":2}""")
-        await { relay.desktopState.value.connectionState == ConnectionState.Failed }
-        assertFalse(relay.desktopState.value.refused)
-    }
-
-    @Test fun aReconnectClearsTheRefusal() = fixture { relay, peers, _ ->
-        peers.single().send("c")
-        peers.single().send("""{"ctrlChannel":"102938","type":"console","msgid":2}""")
-        await { relay.desktopState.value.refused }
-        relay.reconnect()
-        assertFalse(relay.desktopState.value.refused)
     }
 
     private fun fixture(timeout: Long = 90_000, test: (MeshDesktopRelay, ConcurrentLinkedQueue<WebSocket>, ConcurrentLinkedQueue<String>) -> Unit) {

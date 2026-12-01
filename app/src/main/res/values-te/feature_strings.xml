@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">సెషన్ తన డేటా బఫర్ పరిమితిని మించిపోయింది, కాబట్టి మూసివేయబడింది</string>
     <string name="relay_routing_failed">సర్వర్ పరికరాన్ని చేరుకోలేకపోయింది</string>
     <string name="relay_remote_closed">రిమోట్ సెషన్ ముగిసింది. మళ్లీ కనెక్ట్ కావడానికి కొత్త సెషన్ ప్రారంభించండి.</string>
+    <string name="relay_session_not_started">సెషన్ ప్రారంభం కాలేదు: కంప్యూటర్ కనెక్షన్‌ను మూసివేసింది.</string>
     <string name="relay_protocol_error">సర్వర్ ఊహించని సెషన్ డేటాను పంపింది</string>
     <string name="terminal_title">టెర్మినల్</string>
     <string name="terminal_ssh_title">SSH టెర్మినల్</string>

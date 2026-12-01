@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">تجاوزت الجلسة حد مخزن البيانات المؤقت وأُغلقت</string>
     <string name="relay_routing_failed">تعذّر على الخادم الوصول إلى الجهاز</string>
     <string name="relay_remote_closed">انتهت الجلسة البعيدة. ابدأ جلسة جديدة لإعادة الاتصال.</string>
+    <string name="relay_session_not_started">لم تبدأ الجلسة: أغلق الكمبيوتر الاتصال.</string>
     <string name="relay_protocol_error">أرسل الخادم بيانات جلسة غير متوقعة</string>
     <string name="terminal_title">الطرفية</string>
     <string name="terminal_ssh_title">طرفية SSH</string>

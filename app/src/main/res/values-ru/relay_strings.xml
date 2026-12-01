@@ -9,5 +9,6 @@
     <string name="relay_buffer_limit">Сеанс закрыт из-за превышения размера буфера данных</string>
     <string name="relay_routing_failed">Сервер не смог связаться с устройством</string>
     <string name="relay_remote_closed">Удалённый сеанс завершён. Для подключения откройте новый сеанс.</string>
+    <string name="relay_session_not_started">Сеанс не начался: компьютер закрыл соединение.</string>
     <string name="relay_protocol_error">Сервер прислал неожиданные данные сеанса</string>
 </resources>

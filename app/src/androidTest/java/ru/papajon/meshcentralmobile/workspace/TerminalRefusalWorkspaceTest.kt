@@ -53,12 +53,12 @@ class TerminalRefusalWorkspaceTest {
         assertClosedAndSlotsFree(UiText.literal("Failed to start remote terminal session, no shell found"))
     }
 
-    @Test fun closeRightAfterAServiceFrameClosesTheTerminalWithAGeneralReason() {
+    @Test fun aSilentEndOrADropBeforeTheFirstFrameClosesTheTerminalWithANeutralReason() {
         val agent = openScripted()
-        // No terminal rights: the agent ends the tunnel without a word.
         agent.text("""{"ctrlChannel":"102938","type":"console","msg":null,"msgid":0}""")
+        // No terminal rights, or the agent's own connection dropped: meshrelay.js closes both alike.
         agent.end()
-        assertClosedAndSlotsFree(UiText.resource(R.string.relay_agent_refused))
+        assertClosedAndSlotsFree(UiText.resource(R.string.relay_session_not_started))
     }
 
     @Test fun consentCodeThenCloseClosesTheTerminalWithTheAgentsText() {

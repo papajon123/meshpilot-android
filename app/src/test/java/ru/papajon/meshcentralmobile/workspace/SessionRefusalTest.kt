@@ -5,12 +5,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
-import ru.papajon.meshcentralmobile.mesh.DesktopTransport
-import ru.papajon.meshcentralmobile.mesh.MeshDevice
-import ru.papajon.meshcentralmobile.mesh.RemoteDesktopState
 import ru.papajon.meshcentralmobile.mesh.files.FilesState
 import ru.papajon.meshcentralmobile.mesh.session.RelayPhase
-import ru.papajon.meshcentralmobile.model.ConnectionState
 import ru.papajon.meshcentralmobile.terminal.TerminalState
 
 class SessionRefusalTest {
@@ -30,15 +26,5 @@ class SessionRefusalTest {
         assertEquals(agentText, SessionRefusal.of(FilesState(message = agentText, refused = true)))
         assertNull(SessionRefusal.of(FilesState(message = agentText, refused = true, busy = true)))
         assertNull(SessionRefusal.of(FilesState(message = UiText.resource(R.string.files_disconnected))))
-    }
-
-    @Test fun onlyTheRefusedAgentDesktopOfTheSameComputerIsClosed() {
-        val device = MeshDevice("node//desktop-a", "mesh//fixture", "Example PC", conn = 1, agentId = 3)
-        val refused = RemoteDesktopState(connectionState = ConnectionState.Failed, device = device,
-            message = UiText.resource(R.string.consent_denied), refused = true)
-        assertEquals(UiText.resource(R.string.consent_denied), SessionRefusal.of(refused, device.nodeId))
-        assertNull(SessionRefusal.of(refused, "node//desktop-b"))
-        assertNull(SessionRefusal.of(refused.copy(refused = false), device.nodeId))
-        assertNull(SessionRefusal.of(refused.copy(transport = DesktopTransport.IntelAmt), device.nodeId))
     }
 }

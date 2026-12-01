@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">सेशन ने डेटा बफ़र की सीमा पार कर ली, इसलिए उसे बंद कर दिया गया</string>
     <string name="relay_routing_failed">सर्वर डिवाइस तक नहीं पहुँच सका</string>
     <string name="relay_remote_closed">रिमोट सेशन समाप्त हो गया। फिर से कनेक्ट करने के लिए नया सेशन शुरू करें।</string>
+    <string name="relay_session_not_started">सत्र शुरू नहीं हुआ: कंप्यूटर ने कनेक्शन बंद कर दिया।</string>
     <string name="relay_protocol_error">सर्वर ने अप्रत्याशित सेशन डेटा भेजा</string>
     <string name="terminal_title">टर्मिनल</string>
     <string name="terminal_ssh_title">SSH टर्मिनल</string>

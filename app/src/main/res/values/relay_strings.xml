@@ -9,5 +9,6 @@
     <string name="relay_buffer_limit">The session exceeded its data buffer limit and was closed</string>
     <string name="relay_routing_failed">The server could not reach the device</string>
     <string name="relay_remote_closed">The remote session ended. Start a new session to reconnect.</string>
+    <string name="relay_session_not_started">The session did not start: the computer closed the connection.</string>
     <string name="relay_protocol_error">The server sent unexpected session data</string>
 </resources>

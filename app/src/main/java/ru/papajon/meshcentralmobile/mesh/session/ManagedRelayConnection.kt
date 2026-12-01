@@ -221,8 +221,12 @@ internal class ManagedRelayConnection(
      */
     private fun notStarted(): Boolean = agentSession && protocolStarted && !usable
 
-    /** A far-end close: before the first payload frame the agent did not start the session. */
-    private fun remoteClosedReason(): Int = if (notStarted()) R.string.relay_agent_refused else R.string.relay_remote_closed
+    /**
+     * A far-end close. Before the first payload frame it is neutral: meshrelay.js turns both an agent
+     * that ends the session on purpose (missing rights) and an agent whose own connection dropped into
+     * the same close without a status, so the app cannot tell a refusal from a network failure.
+     */
+    private fun remoteClosedReason(): Int = if (notStarted()) R.string.relay_session_not_started else R.string.relay_remote_closed
 
     /** Called for every frame handed to the consumer: payload ends the window in which a close is a refusal. */
     private fun acceptedPayload() {
@@ -363,7 +367,8 @@ internal class ManagedRelayConnection(
             if (agent && protocolStarted && consentWaiting) finishConsentWait()
             if (agent && mutableState.value.phase != RelayPhase.Connected) { fail(R.string.relay_protocol_error); return }
             if (mediaListing != null && bytes.size > 1 && bytes[0] == '{'.code.toByte()) observeMediaResponse(bytes.utf8())
-            acceptedPayload()
+            // The Android agent's p5 keepalive, a standalone 00 sent at once and every 120 s, is not an answer.
+            if (!(protocol == RelayProtocol.AgentFiles && bytes.size == 1 && bytes[0] == 0.toByte())) acceptedPayload()
             RelayFrame.Binary(bytes.toByteArray())
           }
           receive(frame)

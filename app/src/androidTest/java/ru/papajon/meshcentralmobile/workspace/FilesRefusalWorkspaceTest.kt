@@ -26,6 +26,7 @@ import ru.papajon.meshcentralmobile.mesh.files.FilesController
 import ru.papajon.meshcentralmobile.mesh.files.HeldFailure
 import ru.papajon.meshcentralmobile.mesh.files.RefusingRelay
 import ru.papajon.meshcentralmobile.mesh.files.controllerJobs
+import ru.papajon.meshcentralmobile.mesh.session.RelayFrame
 import ru.papajon.meshcentralmobile.mesh.session.RelayPhase
 import ru.papajon.meshcentralmobile.mesh.session.RelayProtocol
 import ru.papajon.meshcentralmobile.mesh.session.RelayStatus
@@ -58,12 +59,37 @@ class FilesRefusalWorkspaceTest {
         assertClosedAndSlotsFree(UiText.literal("Failed to start remote files session"))
     }
 
-    @Test fun closeRightAfterAServiceFrameClosesTheSessionWithAGeneralReason() {
+    @Test fun aSilentEndOrADropBeforeTheFirstFrameClosesTheSessionWithANeutralReason() {
         val agent = openScripted()
-        // No files rights: the agent ends the tunnel without a word.
         agent.text("""{"ctrlChannel":"102938","type":"console","msg":null}""")
+        agent.binary("\u0000") // The Android agent's keepalive is not an answer either.
+        // No files rights, or the agent's own connection dropped: meshrelay.js closes both alike.
         agent.end()
-        assertClosedAndSlotsFree(UiText.resource(R.string.relay_agent_refused))
+        assertClosedAndSlotsFree(UiText.resource(R.string.relay_session_not_started))
+    }
+
+    @Test fun aRefusalAfterAWorkingSessionReconnectedKeepsTheSession() {
+        val old = RefusingRelay()
+        val fresh = RefusingRelay(refuseOnFirstSend = true)
+        val opened = onMainValue { workspace.admitSession(ID) {
+            OpenSession(ID, NODE, "Example PC", DeviceTab.Files,
+                files = FilesController(old, scope, app, connectionFactory = { fresh }))
+        } }
+        val files = requireNotNull(opened?.files)
+        onMain { files.connect() }
+        val request = org.json.JSONObject(runBlocking { withTimeout(3000) { old.sent.receive() } }.toString(Charsets.UTF_8))
+        runBlocking { old.input.send(RelayFrame.Binary(request.put("dir", org.json.JSONArray()).toString().toByteArray())) }
+        await { files.state.value.connected && !files.state.value.busy } // The session works.
+        old.state.value = RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_remote_closed))
+        await { files.state.value.message == UiText.resource(R.string.files_disconnected) }
+
+        // The queue reconnects; the computer refuses the new connection before its first answer.
+        assertFalse(runBlocking { files.reconnectForBatch() })
+        assertEquals(UiText.resource(R.string.relay_agent_refused), files.state.value.message)
+        assertFalse(files.state.value.refused)
+        // The refusal watcher runs on the main thread: let it observe the final state first.
+        instrumentation.waitForIdleSync()
+        assertTrue(onMainValue { workspace.sessions.any { it.id == ID } })
     }
 
     @Test fun consentCodeThenCloseClosesTheSessionWithTheAgentsText() {

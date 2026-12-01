@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import ru.papajon.meshcentralmobile.R
@@ -74,6 +75,9 @@ class TerminalController(
     private var sshHandshakeStarted = false
     private var sshAuthenticated = false
     private var sshOutputReceived = false
+    /** The agent sent output in this session, on any of its connections: a later refusal does not close it. */
+    private var worked = false
+    private var consentJob: Job? = null
 
     init {
         require(connection.protocol in setOf(RelayProtocol.AgentTerminal, RelayProtocol.SshTerminal))
@@ -149,7 +153,7 @@ class TerminalController(
                         auth = if (closed) TerminalAuth.None else mutableState.value.auth,
                     )
                     renderer?.setInputEnabled(ready)
-                    if (closed) finish(status.phase, status.message, refused = !isSsh && status.refused)
+                    if (closed) finish(status.phase, status.message, refused = !isSsh && status.refused && !worked)
                     else if (ready && !isSsh) sendSize()
                     else if (isSsh && status.phase == RelayPhase.Connected && !sshHandshakeStarted) {
                         sshHandshakeStarted = true
@@ -200,7 +204,9 @@ class TerminalController(
     @Synchronized private fun receive(frame: RelayFrame, session: Int): ByteArray? {
         if (!isCurrent(session)) return null
         if (frame is RelayFrame.Binary) {
-            return if (!isSsh) frame.value else null
+            if (isSsh) return null
+            worked = true
+            return frame.value
         }
         val text = (frame as RelayFrame.Text).value
         if (isSsh && text == "c") {
@@ -259,7 +265,7 @@ class TerminalController(
                 "sessiontimeout" -> fail(R.string.terminal_session_timeout)
                 "connectionerror" -> fail(R.string.terminal_ssh_connection_failed)
             }
-        } else return text.toByteArray(Charsets.UTF_8)
+        } else { worked = true; return text.toByteArray(Charsets.UTF_8) }
         return null
     }
 
@@ -316,7 +322,8 @@ class TerminalController(
         if (bytes.size > MAX_INPUT_BYTES) return false
         renderer?.userInput()
         val accepted = if (isSsh) connection.sendText("~$text") else connection.sendBinary(bytes)
-        if (!accepted) fail(R.string.terminal_send_failed)
+        // Input typed while the agent asks for consent is dropped, not a reason to end the session.
+        if (!accepted && !awaitingConsent()) fail(R.string.terminal_send_failed)
         return accepted
     }
 
@@ -337,13 +344,43 @@ class TerminalController(
         .put("rows", rows).put("width", pixelWidth).put("height", pixelHeight)
 
     private fun sendSize() {
-        sendControl(if (isSsh) sizeMessage("resize") else JSONObject().put("ctrlChannel", "102938")
+        val sent = sendControl(if (isSsh) sizeMessage("resize") else JSONObject().put("ctrlChannel", "102938")
             .put("type", "termsize").put("cols", columns).put("rows", rows))
+        if (!sent && !isSsh && sessionActive && awaitingConsent()) sizeAfterConsent()
     }
 
     private fun sendControl(message: JSONObject): Boolean {
         if (disposed || !sessionActive) return false
-        return connection.sendText(message.toString()).also { if (!it) fail(R.string.terminal_send_failed) }
+        if (connection.sendText(message.toString())) return true
+        if (!awaitingConsent()) fail(R.string.terminal_send_failed)
+        return false
+    }
+
+    /**
+     * The agent asked for consent after the relay reported Connected, so the relay refused a send
+     * without ending the session. Its end (a refusal or the consent timeout) still has to arrive.
+     */
+    private fun awaitingConsent(): Boolean = connection.state.value.phase == RelayPhase.Waiting
+
+    /**
+     * Sends the terminal size once consent is granted. The state collector may never see that change:
+     * the relay returns to a Connected status equal to the one it already handled. An end is left to it.
+     */
+    private fun sizeAfterConsent() {
+        val target = connection
+        val session = generation
+        mutableState.value = mutableState.value.copy(ready = false)
+        renderer?.setInputEnabled(false)
+        consentJob?.cancel()
+        consentJob = scope.launch {
+            val next = target.state.first { it.phase != RelayPhase.Waiting }
+            synchronized(this@TerminalController) {
+                if (!isCurrent(session) || next.phase != RelayPhase.Connected) return@launch
+                mutableState.value = mutableState.value.copy(phase = next.phase, ready = true, message = next.message)
+                renderer?.setInputEnabled(true)
+                sendSize()
+            }
+        }
     }
 
     @Synchronized internal fun rendererFailed() = rendererFailure(R.string.terminal_renderer_failed)
@@ -369,8 +406,8 @@ class TerminalController(
 
     private fun showRelayRefusal(status: RelayStatus) {
         if (isSsh || !status.refused || status.phase != RelayPhase.Failed) return
-        mutableState.value = mutableState.value.copy(refused = true,
-            message = status.message ?: UiText.Resource(R.string.relay_agent_refused))
+        mutableState.value = mutableState.value.copy(refused = !worked,
+            message = status.message ?: UiText.Resource(R.string.relay_session_not_started))
     }
 
     private fun isCurrent(session: Int): Boolean =
@@ -391,6 +428,7 @@ class TerminalController(
         generation++
         sshHandshakeStarted = false
         frameJob?.cancel(); frameJob = null
+        consentJob?.cancel(); consentJob = null
         stateJob?.cancel(); stateJob = null
         shellTimeoutJob?.cancel(); shellTimeoutJob = null
         sshHandshakeTimeoutJob?.cancel(); sshHandshakeTimeoutJob = null

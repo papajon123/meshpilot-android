@@ -400,34 +400,16 @@ class ConnectionWorkspace private constructor(private val application: Applicati
             return false
         }
         val id = "${device.nodeId}|Desktop"
-        val created = registry.get(id) == null
         if (registry.admit(id) {
             client.connectDesktop(device)
             OpenSession(id, device.nodeId, device.name, DeviceTab.Desktop, onClose = client::disconnectDesktop)
         } == null) { message = UiText.resource(R.string.workspace_capacity); return false }
         // The same computer's desktop slot may hold an Intel AMT session; the agent desktop replaces it.
         if (client.desktopState.value.transport == ru.papajon.meshcentralmobile.mesh.DesktopTransport.IntelAmt) {
-            // Stop the Intel AMT watcher first: ending that session must not close the new agent desktop.
             refusalWatchers.remove(id)?.cancel()
             client.connectDesktop(device)
-            watchDesktopRefusal(id, device.nodeId)
-        } else if (created) watchDesktopRefusal(id, device.nodeId)
-        return showDesktop(device)
-    }
-
-    /** A refused agent desktop releases the desktop slot, as a refused terminal or file session does. */
-    private fun watchDesktopRefusal(id: String, nodeId: String) {
-        refusalWatchers.remove(id)?.cancel()
-        val session = registry.get(id) ?: return
-        val owner = client
-        refusalWatchers[id] = scope.launch {
-            val reason = owner.desktopState.map { SessionRefusal.of(it, nodeId) }.first { it != null }
-            refusalWatchers.remove(id)
-            if (client === owner && registry.get(id) === session) {
-                closeSession(id)
-                message = reason
-            }
         }
+        return showDesktop(device)
     }
 
     /** Intel AMT KVM uses the desktop slot and screen; it replaces an agent desktop of the same computer. */

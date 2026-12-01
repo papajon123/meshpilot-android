@@ -336,11 +336,6 @@ data class RemoteDesktopState(
     val transport: DesktopTransport = DesktopTransport.Agent,
     /** The server announced that it records this session (Intel AMT `0xF0`). */
     val recorded: Boolean = false,
-    /**
-     * The computer refused this agent desktop before its first frame (the user rejected or did not
-     * answer the prompt, or the agent could not start it). It is final: no reconnect follows.
-     */
-    val refused: Boolean = false,
 ) {
     val hasFrame: Boolean
         get() = framebuffer != null && remoteWidth > 0 && remoteHeight > 0

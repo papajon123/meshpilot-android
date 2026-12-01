@@ -66,8 +66,6 @@ class MeshDesktopRelay(
     private var keepAliveJob: Job? = null
     private var consentWaitJob: Job? = null
     private var requestConsentForSession = false
-    /** The agent has streamed this session's desktop (a screen size or an image); reconnects keep it. */
-    @Volatile private var desktopStreamed = false
     private var resumeWatchdogJob: Job? = null
     @Volatile private var quality = DesktopQuality()
     private val streamMeter = DesktopStreamMeter()
@@ -116,7 +114,6 @@ class MeshDesktopRelay(
         currentBaseUrl = baseUrl
         currentDevice = device
         requestConsentForSession = requestConsent
-        desktopStreamed = false
         preferredDisplay = null
         displayListReceived = false
         retry.reset()
@@ -145,8 +142,7 @@ class MeshDesktopRelay(
         previousSocket?.close(CLOSE_NORMAL, "Reconnecting desktop")
         if (resetBudget) retry.reset()
         _desktopState.update {
-            it.copy(connectionState = ConnectionState.Reconnecting, message = UiText.Resource(R.string.runtime_desktop_reconnecting_relay),
-                refused = false)
+            it.copy(connectionState = ConnectionState.Reconnecting, message = UiText.Resource(R.string.runtime_desktop_reconnecting_relay))
         }
         openRelay()
     }
@@ -621,7 +617,6 @@ class MeshDesktopRelay(
         val previousSize = _desktopState.value.remoteWidth to _desktopState.value.remoteHeight
         // An upgrade or "c" can precede an immediate refusal. A real KVM frame proves recovery.
         if (update != null || screenSize != null) {
-            desktopStreamed = true
             retry.reset()
             consentWaitJob?.cancel()
             consentWaitJob = null
@@ -717,7 +712,7 @@ class MeshDesktopRelay(
                 }
                 // msgid 2 is also how the agent reports a desktop it could not start.
                 2 -> stopSessionWithFailure(webSocket,
-                    if (consentWaitJob?.isActive == true) R.string.consent_denied else R.string.relay_agent_refused, refused = true)
+                    if (consentWaitJob?.isActive == true) R.string.consent_denied else R.string.relay_agent_refused)
             }
             "ping" -> webSocket.send(
                 JSONObject()
@@ -778,12 +773,11 @@ class MeshDesktopRelay(
         if (consentWaitJob?.isActive == true) return
         consentWaitJob = scope.launch {
             delay(consentTimeoutMillis)
-            if (relaySocket === socket) stopSessionWithFailure(socket, R.string.consent_timeout, refused = true)
+            if (relaySocket === socket) stopSessionWithFailure(socket, R.string.consent_timeout)
         }
     }
 
-    /** [refused]: the computer refused the session; if it never streamed, that frees its slot (RemoteDesktopState.refused). */
-    private fun stopSessionWithFailure(socket: WebSocket, message: Int, refused: Boolean = false) {
+    private fun stopSessionWithFailure(socket: WebSocket, message: Int) {
         if (relaySocket !== socket) return
         manualClose = true
         cancelReconnect()
@@ -794,7 +788,7 @@ class MeshDesktopRelay(
         protocolNumberSent = false
         socket.cancel()
         _desktopState.update { it.copy(connectionState = ConnectionState.Failed,
-            handshakeComplete = false, message = UiText.Resource(message), refused = refused && !desktopStreamed) }
+            handshakeComplete = false, message = UiText.Resource(message)) }
     }
 
     private fun sendControlClose(socket: WebSocket? = relaySocket) {

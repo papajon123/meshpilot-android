@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">会话超出数据缓冲区限制，已关闭</string>
     <string name="relay_routing_failed">服务器无法连接到设备</string>
     <string name="relay_remote_closed">远程会话已结束。请启动新会话重新连接。</string>
+    <string name="relay_session_not_started">会话未开始：计算机关闭了连接。</string>
     <string name="relay_protocol_error">服务器发送了意外的会话数据</string>
     <string name="terminal_title">终端</string>
     <string name="terminal_ssh_title">SSH 终端</string>
