@@ -1,5 +1,6 @@
 package ru.papajon.meshcentralmobile.mesh
 
+import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -62,6 +63,20 @@ data class RemoteViewport(
 
     val left: Float get() = contentLeft + (contentWidth - drawnWidth) / 2f + panX
     val top: Float get() = contentTop + (contentHeight - drawnHeight) / 2f + panY
+
+    /**
+     * Remote pixel at the centre of the part of the picture that is inside the uncovered canvas area,
+     * or null when no part of the picture is visible there.
+     */
+    fun visibleImageCentre(): Pair<Int, Int>? {
+        if (!remoteValid || !canvasValid) return null
+        val visibleLeft = max(left, availableLeft)
+        val visibleRight = min(left + drawnWidth, availableRight)
+        val visibleTop = max(top, availableTop)
+        val visibleBottom = min(top + drawnHeight, availableBottom)
+        if (visibleRight <= visibleLeft || visibleBottom <= visibleTop) return null
+        return toRemote((visibleLeft + visibleRight) / 2f, (visibleTop + visibleBottom) / 2f)
+    }
 
     /** Converts a touch position inside the canvas to absolute remote framebuffer pixels. */
     fun toRemote(x: Float, y: Float): Pair<Int, Int> {

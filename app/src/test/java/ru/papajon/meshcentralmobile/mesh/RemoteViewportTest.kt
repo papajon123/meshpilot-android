@@ -355,4 +355,25 @@ class RemoteViewportTest {
         assertEquals(before.toRemote(400f, 500f),
             after.toRemote(after.availableLeft + after.availableWidth / 2f, after.availableTop + after.availableHeight / 2f))
     }
+
+    @Test
+    fun visibleImageCentreIsTheCentreOfThePictureOnScreenNotOfTheCanvas() {
+        // 1600x400 in a 400x400 canvas at scale 0.25 and moved down by 140: the picture takes rows 290..390.
+        val panned = RemoteViewport(400, 400, 1600, 400, panY = 140f)
+        assertEquals(800 to 0, panned.toRemote(200f, 200f)) // the canvas centre misses the picture: its top edge
+        assertEquals(800 to 200, panned.visibleImageCentre())
+        // Zoomed to scale 1 and moved right: only remote columns 0..200 are on screen, from canvas x 200.
+        val zoomed = RemoteViewport(400, 400, 800, 600, zoom = 2f, panX = 400f)
+        assertEquals(100 to 300, zoomed.visibleImageCentre())
+        // Chrome covering the bottom half: the centre of the uncovered part of the picture.
+        val covered = RemoteViewport(400, 400, 400, 400, insets = ViewportInsets(bottom = 200f))
+        assertEquals(200 to 200, covered.visibleImageCentre())
+    }
+
+    @Test
+    fun visibleImageCentreIsNullWhenThePictureIsOffScreen() {
+        assertEquals(null, RemoteViewport(400, 400, 1600, 400, panY = 400f).visibleImageCentre())
+        assertEquals(null, RemoteViewport(400, 400, 800, 600, panX = -900f).visibleImageCentre())
+        assertEquals(null, RemoteViewport(0, 0, 800, 600).visibleImageCentre())
+    }
 }

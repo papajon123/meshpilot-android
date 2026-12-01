@@ -61,6 +61,14 @@ object SessionGesturePolicy {
     /** Two taps within this window count as a double click. */
     const val DOUBLE_TAP_WINDOW_MILLIS = 300L
 
+    /**
+     * Farthest the second tap of a double tap may land from the first for its click to be sent at the
+     * first tap's point. Windows pairs clicks only within 4 px and Linux toolkits within 5 px, far less
+     * than a finger's drift at most zoom levels; a third of the 48 dp minimum touch target keeps taps on
+     * two different targets apart.
+     */
+    const val DOUBLE_TAP_PAIR_DP = 16f
+
     /** Zoom limits for the view (1 = fit the whole framebuffer on screen). */
     const val MIN_ZOOM = RemoteViewport.MIN_ZOOM
     const val MAX_ZOOM = RemoteViewport.MAX_ZOOM
@@ -159,6 +167,22 @@ object SessionGesturePolicy {
         val delta = nowMillis - previousTapUpMillis
         return delta in 0..DOUBLE_TAP_WINDOW_MILLIS
     }
+
+    /**
+     * Whether the second tap of a double tap pairs with the first, so both clicks go to the first tap's
+     * point and form a double click. Only in the stable case: the first click went out, and neither the
+     * pointer mode nor the view changed in between. On a trackpad the pointer must not have moved; in
+     * direct touch the second tap must land within [DOUBLE_TAP_PAIR_DP]. Otherwise the taps stay two clicks.
+     */
+    fun pairsWithFirstTap(
+        firstClickSent: Boolean,
+        modeUnchanged: Boolean,
+        viewUnchanged: Boolean,
+        trackpad: Boolean,
+        pointerUnchanged: Boolean,
+        tapDistanceDp: Float,
+    ): Boolean = firstClickSent && modeUnchanged && viewUnchanged &&
+        (if (trackpad) pointerUnchanged else tapDistanceDp.isFinite() && tapDistanceDp <= DOUBLE_TAP_PAIR_DP)
 
     fun nextZoom(current: Float, gestureZoom: Float): Float {
         if (!gestureZoom.isFinite() || gestureZoom <= 0f) return current
