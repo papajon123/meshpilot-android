@@ -464,6 +464,40 @@ class MeshCentralClient(
     private var amtCheckJob: Job? = null
 
     /**
+     * Proof for Intel AMT input, scoped to one control socket: the server accepted the session
+     * (`userinfo`), sent the group rights (`meshes`) and sent the device itself (a list answer, an event
+     * or a read by ID). A record kept from an earlier socket, a local selection or a partial page keeps
+     * the session and its picture alive but carries no input ([MeshClientState.confirmedDeviceIds]).
+     */
+    private val confirmationLock = Any()
+    private var connectionAuthorized = false
+    private var connectionGroups = false
+    private val connectionDeviceIds = HashSet<String>()
+
+    private fun resetConnectionConfirmation() = updateConfirmation {
+        connectionAuthorized = false; connectionGroups = false; connectionDeviceIds.clear()
+    }
+    private fun confirmConnection(authorized: Boolean = false, groups: Boolean = false) = updateConfirmation {
+        if (authorized) connectionAuthorized = true
+        if (groups) connectionGroups = true
+    }
+    private fun confirmDevices(ids: Collection<String>) = updateConfirmation { connectionDeviceIds += ids }
+    private fun forgetConfirmedDevice(nodeId: String) = updateConfirmation { connectionDeviceIds -= nodeId }
+
+    private fun updateConfirmation(change: () -> Unit) {
+        val ids = synchronized(confirmationLock) {
+            change()
+            if (connectionAuthorized && connectionGroups) connectionDeviceIds.toSet() else emptySet()
+        }
+        _clientState.update { if (it.confirmedDeviceIds == ids) it else it.copy(confirmedDeviceIds = ids) }
+        // A running Intel AMT session whose device this socket has not confirmed is checked by ID.
+        val pending = amtDesktop.checkedNodeId?.takeIf { id ->
+            synchronized(confirmationLock) { connectionAuthorized && connectionGroups && id !in connectionDeviceIds }
+        }
+        pending?.let(::checkAmtDevice)
+    }
+
+    /**
      * The addressed check of an Intel AMT device that a complete list did not show: two reads by ID a
      * second apart ([readAddressedDevice]). Only their confirmed absence ends the session, through
      * `NodeRemoved`; a found device is put back into the list.
@@ -1806,6 +1840,7 @@ class MeshCentralClient(
                     state.copy(devices = devices, devicePage = if (page.completeSnapshot)
                         page.copy(nodeIds = ids, totalCount = ids.size, returnedCount = ids.size) else page)
                 }
+                forgetConfirmedDevice(event.nodeId)
                 // Confirmed by the server whatever the list state; published in the state first, so an
                 // Intel AMT open racing this either sees the removal or is ended here.
                 amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.Removed(event.nodeId))
@@ -1852,6 +1887,12 @@ class MeshCentralClient(
     }
 
     private fun upsertDevice(device: MeshDevice, addressed: Boolean = false) {
+        // Every caller passes the server's data for this device: an event or a read by ID.
+        upsertListed(device, addressed)
+        confirmDevices(listOf(device.nodeId))
+    }
+
+    private fun upsertListed(device: MeshDevice, addressed: Boolean) {
         _clientState.update { state ->
             val existing = state.devices.firstOrNull { it.nodeId == device.nodeId }
             if (!addressed && existing == null && state.devicePage.serverLimited &&
@@ -1883,6 +1924,8 @@ class MeshCentralClient(
             if (controlSocket !== webSocket) return
             opened = true
             controlConnected = true
+            // Nothing this socket has not confirmed yet carries Intel AMT input; see confirmedDeviceIds.
+            resetConnectionConfirmation()
             // MeshCentral checks credentials only after the upgrade, so an open socket does not
             // restore the retry budget; `userinfo` does.
             _clientState.update {
@@ -1929,6 +1972,7 @@ class MeshCentralClient(
                         )
                     }
                     applyGroups(_clientState.value.groups)
+                    confirmConnection(authorized = true)
                     // Credentials are only persisted once the server accepted them.
                     sessionUsername?.let { user ->
                         sessionPassword?.let { pass ->
@@ -1947,7 +1991,7 @@ class MeshCentralClient(
                     if (DeviceListPolicy.needsInitialSnapshot(nodesPager.pending, _clientState.value.devicesCurrent)) requestNodes()
                 }
 
-                is Meshes -> applyGroups(event.groups)
+                is Meshes -> { applyGroups(event.groups); confirmConnection(groups = true) }
 
                 is Nodes -> synchronized(phoneInfoLock) {
                     val result = nodesPager.accept(event)
@@ -1965,6 +2009,8 @@ class MeshCentralClient(
                         result.page?.let(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss::warrantsCheck) == true && incoming.none { it.nodeId == id }
                     }
                     val devices = mergeNodes(incoming, replaceAll = true)
+                    // A suspected absence withdraws the confirmation until the check answers.
+                    checkAmt?.let(::forgetConfirmedDevice)
                     phoneInfoRequests.keys.retainAll(devices.map { it.nodeId }.toSet())
                     taskToolsBroker.nodesSnapshot(incoming)
                     _clientState.update {
@@ -1985,6 +2031,7 @@ class MeshCentralClient(
                             ),
                         )
                     }
+                    confirmDevices(incoming.map { it.nodeId })
                     checkAmt?.let(::checkAmtDevice)
                     syncPhoneDesktop()
                     desktopState.value.device?.takeIf { it.isAndroidAgent && it.remoteInput == PhoneRemoteInput.Unknown }

@@ -48,11 +48,14 @@ sealed interface AmtAccessLoss {
             !page.localSearch && (page.limit == null || page.collecting || (page.skip == 0 && page.returnedCount < page.limit))
 
         /**
-         * The device as the current, rights-resolved list knows it, for admission and input; null while
-         * the list is not current, a sign-in is required, or the device is not listed. Null never ends
-         * a session by itself.
+         * The device as the current, rights-resolved list knows it, for admission, input and rights
+         * decisions; null while the list is not current, a sign-in is required, the device is not listed,
+         * or the current control socket has not confirmed it ([MeshClientState.confirmedDeviceIds]). A
+         * record kept without that confirmation keeps the session alive but yields null here. Null never
+         * ends a session by itself.
          */
         fun currentDevice(state: MeshClientState, nodeId: String): MeshDevice? =
-            state.takeIf { it.devicesCurrent && !it.requiresSignIn }?.devices?.firstOrNull { it.nodeId == nodeId }
+            state.takeIf { it.devicesCurrent && !it.requiresSignIn && nodeId in it.confirmedDeviceIds }
+                ?.devices?.firstOrNull { it.nodeId == nodeId }
     }
 }

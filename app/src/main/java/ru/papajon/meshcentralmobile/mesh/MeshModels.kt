@@ -273,6 +273,12 @@ data class MeshClientState(
     val requiresSignIn: Boolean = true,
     /** False until a fresh nodes snapshot arrives after reconnecting. */
     val devicesCurrent: Boolean = false,
+    /**
+     * Devices the current control socket confirmed after the server accepted it: `userinfo` and the
+     * group rights arrived, and the server sent the device itself. Only these accept Intel AMT input; a
+     * record kept from before a reconnect or by a local selection does not.
+     */
+    val confirmedDeviceIds: Set<String> = emptySet(),
     val resolvingDeviceIds: Set<String> = emptySet(),
     val deviceBrowserSearch: String? = null,
     val serverCapabilities: MeshServerCapabilities = MeshServerCapabilities(),

@@ -162,6 +162,59 @@ class AmtAccessLossClientTest {
         f.assertAlive(relay, agent)
     }
 
+    // A record kept across a reconnect keeps the session and its picture, never the input: that waits for
+    // the new socket's authorization, the group rights and the device itself.
+
+    @Test fun reconnectWithAnEmptySelectionResumesInputOnlyAfterAuthorization() = authorizationHeld(rights = -1) { f, relay ->
+        await { !f.client.desktopState.value.viewOnly && f.client.sendMouseMove(5, 5) }
+        assertTrue(f.readsById.get() >= 1)
+        assertTrue(f.client.sendRemoteKey(0x41, true, false))
+        assertTrue(f.client.sendRemoteKey(0x41, false, false))
+        assertFalse(relay.closed)
+        assertTrue(f.failures.isEmpty())
+    }
+
+    @Test fun reconnectAuthorizedWithViewOnlyRightsKeepsInputOff() = authorizationHeld(rights = 8 or 256) { f, relay ->
+        await { f.readsById.get() >= 1 && NODE in f.client.clientState.value.confirmedDeviceIds }
+        Thread.sleep(300)
+        assertTrue(f.client.desktopState.value.viewOnly)
+        assertFalse(f.client.sendMouseMove(5, 5))
+        assertFalse(f.client.sendRemoteKey(0x41, true, false))
+        assertFalse(relay.closed)
+        assertTrue(f.failures.isEmpty())
+    }
+
+    @Test fun reconnectAuthorizedWithIntelAmtRevokedEndsTheSession() = authorizationHeld(rights = 8 or 0x800) { f, relay ->
+        f.assertEnded(relay, R.string.amt_reason_denied)
+    }
+
+    /**
+     * An open stream, a saved empty Favorites selection and a reconnect whose `userinfo` and `meshes`
+     * are held: the local list is current at once, yet input stays off. [rights] then arrive with them.
+     */
+    private fun authorizationHeld(rights: Int, after: (Fixture, Relay) -> Unit) = fixture { f ->
+        val relay = f.stream()
+        val query = DeviceListQuery(ids = emptySet()).normalized()
+        f.client.searchDevices(query.filter, query.collect, query.ids)
+        await { f.client.clientState.value.let { it.devicesCurrent && it.devicePage.query == query } }
+        f.holdAuthorization = true
+        f.dropControl()
+        await { f.controlOpens.get() == 2 }
+        await { f.client.clientState.value.let { it.socketConnected && it.devicesCurrent } }
+        await { f.client.desktopState.value.viewOnly }
+        Thread.sleep(300)
+        assertFalse(relay.closed)
+        assertEquals(ConnectionState.Connected, f.client.desktopState.value.connectionState)
+        assertNotNull("The picture stays", f.client.desktopState.value.framebuffer)
+        assertTrue("The kept record is still listed", f.client.clientState.value.devices.any { it.nodeId == NODE })
+        assertFalse("No pointer input before authorization", f.client.sendMouseMove(5, 5))
+        assertFalse("No keyboard input before authorization", f.client.sendRemoteKey(0x41, true, false))
+        assertTrue(f.failures.isEmpty())
+        f.rights = rights
+        f.releaseAuthorization()
+        after(f, relay)
+    }
+
     // A transport drop reconnects the control channel; the session survives every list it gets back
     // unless that list is the server's complete, unfiltered answer without the device.
 
@@ -229,6 +282,8 @@ class AmtAccessLossClientTest {
         @Volatile var streamOnOpen = true
         /** Listings (not reads by ID) leave the Intel AMT computer out, though it is reachable. */
         @Volatile var hideFromListings = false
+        /** The next control socket gets `userinfo` and `meshes` only on [releaseAuthorization]. */
+        @Volatile var holdAuthorization = false
         /** The next listing is MeshCentral's answer to a database error: an ordinary, empty `nodes`. */
         @Volatile var emptyNextListing = false
         /** Runs after a listing is answered, before the next request: lets devices shift between pages. */
@@ -262,6 +317,12 @@ class AmtAccessLossClientTest {
         }).toString())
 
         fun dropControl() { control!!.close(1000, null) }
+
+        private fun authorize(socket: WebSocket) {
+            socket.send("""{"action":"userinfo","userinfo":{"_id":"$USER","name":"lab"}}""")
+            socket.send(meshes())
+        }
+        fun releaseAuthorization() { holdAuthorization = false; authorize(control!!) }
 
         private fun answer(request: JSONObject): String {
             val id = request.optString("id").takeIf { it.isNotEmpty() }
@@ -307,8 +368,7 @@ class AmtAccessLossClientTest {
                             control = webSocket
                             controlOpens.incrementAndGet()
                             webSocket.send("""{"action":"serverinfo","serverinfo":{"maxdeviceview":$limit,"features2":0}}""")
-                            webSocket.send("""{"action":"userinfo","userinfo":{"_id":"$USER","name":"lab"}}""")
-                            webSocket.send(meshes())
+                            if (!holdAuthorization) authorize(webSocket)
                             webSocket.send("""{"action":"authcookie","cookie":"synthetic-cookie"}""")
                         }
                         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -393,7 +453,7 @@ class AmtAccessLossClientTest {
             client.login(f.server.url("/").toString(), "lab", "synthetic-password")
             await { client.clientState.value.devicesCurrent && client.clientState.value.devices.any { it.nodeId == NODE } &&
                 client.clientState.value.serverCapabilities.features2 != null }
-            await { runCatching { f.listed().intelAmt != null }.getOrDefault(false) }
+            await { runCatching { f.listed().intelAmt != null }.getOrDefault(false) && NODE in client.clientState.value.confirmedDeviceIds }
             block(f)
         } finally { client.close(); scope.cancel(); vault.clearCredentials(); f.server.shutdown() }
     }

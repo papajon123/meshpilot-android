@@ -74,8 +74,10 @@ class AmtDesktopSessionTest {
     private var listed = true
     private var devicesCurrent = true
     private var requiresSignIn = false
+    /** The current control socket confirmed the device after authorization; a kept record is not. */
+    private var confirmed = true
     private fun clientState() = MeshClientState(requiresSignIn = requiresSignIn, devicesCurrent = devicesCurrent,
-        devices = if (listed) listOf(device) else emptyList())
+        devices = if (listed) listOf(device) else emptyList(), confirmedDeviceIds = if (confirmed) setOf(device.nodeId) else emptySet())
     private val surfaces = mutableListOf<StrictSurface>()
     private var beforeSocket: () -> Unit = {}
     private val certificateFailures = mutableListOf<ServerCertificateFailure>()
@@ -355,7 +357,7 @@ class AmtDesktopSessionTest {
 
     @Test fun anUnconfirmedAbsenceOnlyStopsInputUntilTheDeviceIsListedAgain() {
         val socket = streaming()
-        for (stale in listOf({ devicesCurrent = false }, { listed = false })) {
+        for (stale in listOf({ devicesCurrent = false }, { listed = false }, { confirmed = false })) {
             stale()
             session.refreshPolicy()
             assertFalse(socket.closed || socket.cancelled)
@@ -364,6 +366,7 @@ class AmtDesktopSessionTest {
             assertFalse(session.sendMouseMove(3, 3))
             devicesCurrent = true
             listed = true
+            confirmed = true
             session.refreshPolicy()
             assertFalse(state.value.viewOnly)
             assertTrue(session.sendMouseMove(4, 4))
@@ -392,6 +395,9 @@ class AmtDesktopSessionTest {
         devicesCurrent = false
         assertNull(session.connect(base, device.nodeId))
         devicesCurrent = true
+        confirmed = false
+        assertNull(session.connect(base, device.nodeId))
+        confirmed = true
         requiresSignIn = true
         assertNull(session.connect(base, device.nodeId))
         assertTrue(sockets.isEmpty())
@@ -442,8 +448,11 @@ class AmtDesktopSessionTest {
     }
 
     @Test fun theListAdmitsOnlyACurrentSignedInListing() {
-        val listedState = MeshClientState(requiresSignIn = false, devicesCurrent = true, devices = listOf(device))
+        val listedState = MeshClientState(requiresSignIn = false, devicesCurrent = true, devices = listOf(device),
+            confirmedDeviceIds = setOf(device.nodeId))
         assertEquals(device, AmtAccessLoss.currentDevice(listedState, device.nodeId))
+        // A record kept from before a reconnect, or by a local selection, is not confirmed: no input.
+        assertNull(AmtAccessLoss.currentDevice(listedState.copy(confirmedDeviceIds = emptySet()), device.nodeId))
         assertNull(AmtAccessLoss.currentDevice(listedState.copy(devicesCurrent = false), device.nodeId))
         assertNull(AmtAccessLoss.currentDevice(listedState.copy(requiresSignIn = true), device.nodeId))
         assertNull(AmtAccessLoss.currentDevice(listedState.copy(devices = emptyList()), device.nodeId))
