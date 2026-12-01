@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">工作階段超過資料緩衝區上限，已關閉</string>
     <string name="relay_routing_failed">伺服器無法連線到裝置</string>
     <string name="relay_remote_closed">遠端工作階段已結束。請開始新的工作階段以重新連線。</string>
+    <string name="relay_session_not_started">工作階段未開始：電腦關閉了連線。</string>
     <string name="relay_protocol_error">伺服器傳送了未預期的工作階段資料</string>
     <string name="terminal_title">終端機</string>
     <string name="terminal_ssh_title">SSH 終端機</string>

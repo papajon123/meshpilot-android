@@ -492,21 +492,19 @@ class ConnectionWorkspace private constructor(private val application: Applicati
     private val refusalWatchers = mutableMapOf<String, Job>()
 
     /**
-     * A terminal or file session that the computer refused (permission denied, prompt timed out,
-     * agent could not start it) cannot recover. Close it so it stops holding one of the two
-     * session slots, and tell the user why. Other failures keep the session for an explicit reconnect.
+     * A terminal or file session that the computer ended before it ever worked (see [SessionRefusal])
+     * cannot recover. Close it so it stops holding one of the two session slots, and tell the user why.
+     * A session that worked and then ended stays for an explicit reconnect.
      */
     private fun watchRefusal(session: OpenSession) {
-        val statuses: Flow<ru.papajon.meshcentralmobile.localization.UiText?> = when {
-            session.terminal != null -> session.terminal.state.map {
-                if (it.phase == ru.papajon.meshcentralmobile.mesh.session.RelayPhase.Failed) it.message else null
-            }
-            session.files != null -> session.files.state.map { if (!it.connected && !it.busy) it.message else null }
+        val refusals: Flow<ru.papajon.meshcentralmobile.localization.UiText?> = when {
+            session.terminal != null -> session.terminal.state.map { SessionRefusal.of(it) }
+            session.files != null -> session.files.state.map { SessionRefusal.of(it) }
             else -> return
         }
         refusalWatchers.remove(session.id)?.cancel()
         refusalWatchers[session.id] = scope.launch {
-            val reason = statuses.first { ConsentRefusal.matches(it) }
+            val reason = refusals.first { it != null }
             // Drop our own entry first: closeSession cancels the watcher registered for the id.
             refusalWatchers.remove(session.id)
             if (registry.get(session.id) === session) {

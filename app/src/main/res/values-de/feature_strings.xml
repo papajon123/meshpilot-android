@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">Die Sitzung hat ihr Datenpufferlimit überschritten und wurde geschlossen</string>
     <string name="relay_routing_failed">Der Server konnte das Gerät nicht erreichen</string>
     <string name="relay_remote_closed">Die Remote-Sitzung wurde beendet. Starten Sie eine neue Sitzung, um erneut eine Verbindung herzustellen.</string>
+    <string name="relay_session_not_started">Die Sitzung wurde nicht gestartet: Der Computer hat die Verbindung geschlossen.</string>
     <string name="relay_protocol_error">Der Server hat unerwartete Sitzungsdaten gesendet</string>
     <string name="terminal_title">Terminal</string>
     <string name="terminal_ssh_title">SSH-Terminal</string>

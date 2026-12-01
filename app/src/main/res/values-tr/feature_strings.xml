@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">Oturum veri arabelleği sınırını aştı ve kapatıldı</string>
     <string name="relay_routing_failed">Sunucu cihaza ulaşamadı</string>
     <string name="relay_remote_closed">Uzak oturum sona erdi. Yeniden bağlanmak için yeni bir oturum başlatın.</string>
+    <string name="relay_session_not_started">Oturum başlamadı: bilgisayar bağlantıyı kapattı.</string>
     <string name="relay_protocol_error">Sunucu beklenmeyen oturum verisi gönderdi</string>
     <string name="terminal_title">Terminal</string>
     <string name="terminal_ssh_title">SSH terminali</string>

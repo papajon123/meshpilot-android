@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">セッションがデータバッファの上限を超えたため閉じられました</string>
     <string name="relay_routing_failed">サーバーがデバイスに到達できませんでした</string>
     <string name="relay_remote_closed">リモートセッションが終了しました。新しいセッションを開始して再接続してください。</string>
+    <string name="relay_session_not_started">セッションは開始されませんでした。コンピューターが接続を閉じました。</string>
     <string name="relay_protocol_error">サーバーから予期しないセッションデータが送信されました</string>
     <string name="terminal_title">ターミナル</string>
     <string name="terminal_ssh_title">SSH ターミナル</string>

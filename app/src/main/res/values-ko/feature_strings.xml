@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">세션이 데이터 버퍼 한도를 초과해 종료되었습니다</string>
     <string name="relay_routing_failed">서버가 장치에 연결할 수 없습니다</string>
     <string name="relay_remote_closed">원격 세션이 종료되었습니다. 새 세션을 시작해 다시 연결하세요.</string>
+    <string name="relay_session_not_started">세션이 시작되지 않았습니다. 컴퓨터가 연결을 닫았습니다.</string>
     <string name="relay_protocol_error">서버가 예기치 않은 세션 데이터를 보냈습니다</string>
     <string name="terminal_title">터미널</string>
     <string name="terminal_ssh_title">SSH 터미널</string>

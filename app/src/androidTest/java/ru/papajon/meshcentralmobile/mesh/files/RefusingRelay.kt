@@ -17,7 +17,16 @@ import ru.papajon.meshcentralmobile.mesh.session.RelayStatus
  * is cancelled before the refusal is published. Once ended, close() keeps the published end state.
  * Used directly it is a plain agent relay; wrapped in AndroidFilesConnection, an Android phone's.
  */
-internal class RefusingRelay(private val refuseOnFirstSend: Boolean = false) : RelayConnection {
+internal class RefusingRelay(
+    private val refuseOnFirstSend: Boolean = false,
+    /** The agent asks for consent just before the first send: the relay waits and refuses that send. */
+    @Volatile private var consentOnFirstSend: Boolean = false,
+    /**
+     * The agent asks for consent just before the first send, the relay refuses it, and this happens
+     * before the controller looks at the result: consent granted, refused or timed out.
+     */
+    @Volatile private var consentThenOnFirstSend: (RefusingRelay.() -> Unit)? = null,
+) : RelayConnection {
     override val protocol = RelayProtocol.AgentFiles
     override val state = MutableStateFlow(RelayStatus())
     val input = Channel<RelayFrame>(16)
@@ -32,6 +41,18 @@ internal class RefusingRelay(private val refuseOnFirstSend: Boolean = false) : R
     override fun sendBinary(value: ByteArray): Boolean {
         if (ended) return false
         if (refuseOnFirstSend) { refuse(); return false }
+        if (consentOnFirstSend) {
+            consentOnFirstSend = false
+            state.value = RelayStatus(RelayPhase.Waiting, UiText.resource(R.string.consent_waiting))
+        }
+        consentThenOnFirstSend?.let { after ->
+            consentThenOnFirstSend = null
+            state.value = RelayStatus(RelayPhase.Waiting, UiText.resource(R.string.consent_waiting))
+            after() // The relay has refused this send; the controller has not seen that yet.
+            return false
+        }
+        // ManagedRelayConnection refuses sends while it waits for consent.
+        if (state.value.phase == RelayPhase.Waiting) return false
         return sent.trySend(value).isSuccess
     }
     override fun close() {
@@ -43,9 +64,17 @@ internal class RefusingRelay(private val refuseOnFirstSend: Boolean = false) : R
     /** The relay ends: buffered and future frames are dropped (ManagedRelayConnection.finish). */
     fun cancelFrames() { ended = true; input.cancel() }
 
-    /** The agent's refusal reaches the relay state. */
-    fun refuse() {
+    @Volatile private var grants = 0
+
+    /** The agent asks for consent: the relay waits and refuses sends. */
+    fun ask() { state.value = RelayStatus(RelayPhase.Waiting, UiText.resource(R.string.consent_waiting)) }
+
+    /** The computer user grants consent: Connected again, a new value for the grant (ManagedRelayConnection). */
+    fun grant() { state.value = RelayStatus(RelayPhase.Connected, consentGrants = ++grants) }
+
+    /** The agent's refusal reaches the relay state: it ended the session before its first payload frame. */
+    fun refuse(reason: UiText = UiText.resource(R.string.relay_agent_refused)) {
         ended = true
-        state.value = RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_agent_refused))
+        state.value = RelayStatus(RelayPhase.Failed, reason, refused = true)
     }
 }

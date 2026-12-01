@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">Phiên đã vượt quá giới hạn bộ đệm dữ liệu và bị đóng</string>
     <string name="relay_routing_failed">Máy chủ không thể kết nối tới thiết bị</string>
     <string name="relay_remote_closed">Phiên từ xa đã kết thúc. Bắt đầu phiên mới để kết nối lại.</string>
+    <string name="relay_session_not_started">Phiên chưa bắt đầu: máy tính đã đóng kết nối.</string>
     <string name="relay_protocol_error">Máy chủ đã gửi dữ liệu phiên không mong đợi</string>
     <string name="terminal_title">Terminal</string>
     <string name="terminal_ssh_title">Terminal SSH</string>
