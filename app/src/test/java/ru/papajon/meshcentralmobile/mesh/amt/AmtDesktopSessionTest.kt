@@ -16,6 +16,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.launch
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.DesktopTransport
@@ -39,12 +40,14 @@ class AmtDesktopSessionTest {
         val sent = mutableListOf<ByteArray>()
         var cancelled = false
         var closed = false
+        /** Runs when the session closes or cancels this socket, outside the session's lock. */
+        var onClose: () -> Unit = {}
         override fun request() = request
         override fun queueSize() = 0L
         override fun send(text: String) = !cancelled && !closed
         override fun send(bytes: ByteString): Boolean { if (cancelled || closed) return false; sent += bytes.toByteArray(); return true }
-        override fun close(code: Int, reason: String?): Boolean { closed = true; return true }
-        override fun cancel() { cancelled = true }
+        override fun close(code: Int, reason: String?): Boolean { closed = true; onClose(); return true }
+        override fun cancel() { cancelled = true; onClose() }
         fun open() = listener.onOpen(this, Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(101).message("Switching Protocols").build())
         fun receive(vararg parts: ByteArray) = listener.onMessage(this, parts.fold(ByteArray(0)) { a, b -> a + b }.toByteString())
         fun pointerEvents() = sent.count { it.size == 6 && it[0].toInt() == 5 }
@@ -70,12 +73,14 @@ class AmtDesktopSessionTest {
     private var features2: Long? = 0L
     private val surfaces = mutableListOf<StrictSurface>()
     private var beforeSocket: () -> Unit = {}
+    /** Runs at every device lookup, before it answers. */
+    private var onLookup: () -> Unit = {}
     private val certificateFailures = mutableListOf<ServerCertificateFailure>()
     private val session = AmtDesktopSession(
         socketFactory = { request, listener -> beforeSocket(); factory.newWebSocket(request, listener) },
         state = state,
         authCookie = { "synthetic-cookie" },
-        currentDevice = { id -> device.takeIf { it.nodeId == id } },
+        currentDevice = { id -> onLookup(); device.takeIf { it.nodeId == id } },
         features2 = { features2 },
         onCertificateFailure = { certificateFailures += it },
         surfaceFactory = { w, h -> StrictSurface(w, h).also { surfaces += it } },
@@ -286,5 +291,114 @@ class AmtDesktopSessionTest {
         assertEquals(1, sockets.size)
         assertTrue(certificateFailures.isEmpty())
         assertEquals(UiText.Resource(R.string.runtime_error_unreachable), state.value.message)
+    }
+
+    /** Every failure the workspace would see; a replayed or repeated one is counted, unlike `replayCache`. */
+    private val reported = java.util.concurrent.CopyOnWriteArrayList<AmtSessionFailure>()
+    private val subscriber = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        .launch { session.failures.collect { reported += it } }
+
+    /**
+     * The session ended for good: relay closed, both frame buffers freed (the JVM surface has no bitmap,
+     * so the freed pixels are the evidence), the shared state cleared, and exactly one failure that
+     * releases the slot.
+     */
+    private fun assertEnded(socket: FakeSocket, generation: Long, reason: Int) {
+        assertTrue(socket.closed || socket.cancelled)
+        assertEquals(ConnectionState.Failed, state.value.connectionState)
+        assertFalse(state.value.handshakeComplete)
+        assertNull(state.value.framebuffer)
+        assertEquals(UiText.Resource(reason), state.value.message)
+        assertEquals(0, session.retainedPixels)
+        assertEquals(listOf(AmtSessionFailure(generation, device.nodeId, UiText.Resource(reason))), reported.toList())
+        assertFalse(session.sendMouseMove(2, 2))
+        assertFalse(session.sendRemoteKey(0x41, true, false))
+        // A late frame on the closed relay draws nothing.
+        val version = state.value.frameVersion
+        socket.receive(AmtTestWire.updateHeader(1), AmtTestWire.rect(0, 0, 64, 32, -223))
+        assertEquals(version, state.value.frameVersion)
+        assertEquals(0, session.retainedPixels)
+    }
+
+    @Test fun aRemovalEndsAnOpenStreamAtOnceAndForGood() {
+        val socket = streaming(width = 640, height = 480)
+        assertEquals(640 * 480 * 2, session.retainedPixels)
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertEnded(socket, 1L, R.string.device_missing)
+        // The list still showing the device, a repeated signal and Retry change nothing.
+        session.refreshPolicy()
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
+        assertEquals(1, reported.size)
+        // Only a new open does.
+        session.connect(base, device)
+        assertEquals(2, sockets.size)
+    }
+
+    @Test fun aSignInRefusalEndsTheSession() {
+        val socket = streaming()
+        session.onAccessLost(AmtAccessLoss.SignInRefused)
+        assertEnded(socket, 1L, R.string.relay_sign_in_required)
+    }
+
+    @Test fun aSignalForAnotherDeviceLeavesTheSessionAlone() {
+        val socket = streaming()
+        session.onAccessLost(AmtAccessLoss.Removed("node//other"))
+        assertFalse(socket.closed || socket.cancelled)
+        assertTrue(reported.isEmpty())
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertEnded(socket, 1L, R.string.device_missing)
+    }
+
+    @Test fun aLossDuringTheRelayOpeningEndsItBeforeAnyFrame() {
+        session.connect(base, device)
+        val socket = sockets.single()
+        socket.open()
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertTrue(socket.closed || socket.cancelled)
+        assertEquals(UiText.Resource(R.string.device_missing), state.value.message)
+        assertEquals(1, reported.size)
+        // The rest of the handshake arriving late opens nothing.
+        socket.receive(AmtTestWire.startReply)
+        assertEquals(ConnectionState.Failed, state.value.connectionState)
+    }
+
+    @Test fun aDroppedDesktopWaitingForRetryIsReleasedByALoss() {
+        val socket = streaming()
+        socket.listener.onFailure(socket, java.io.IOException("reset"), null)
+        assertTrue(reported.isEmpty())
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertEquals(listOf(UiText.Resource(R.string.device_missing)), reported.map { it.reason })
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
+    }
+
+    @Test fun aLossBetweenPublishingAnOpenAndCreatingItsSocketCreatesNoSocket() {
+        val first = streaming()
+        // The new open closes the previous relay outside the lock, after publishing itself: deliver the loss there.
+        first.onClose = { first.onClose = {}; session.onAccessLost(AmtAccessLoss.Removed(device.nodeId)) }
+        val generation = session.connect(base, device)
+        assertEquals(1, sockets.size)
+        assertEquals(ConnectionState.Failed, state.value.connectionState)
+        assertEquals(listOf(AmtSessionFailure(generation, device.nodeId, UiText.Resource(R.string.device_missing))), reported.toList())
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
+    }
+
+    @Test fun aLossBeforeOrDuringRetryCreatesNoSocket() {
+        val socket = streaming()
+        session.onNetworkLost()
+        // During: Retry has read the session and looks the device up when the loss arrives.
+        onLookup = { onLookup = {}; session.onAccessLost(AmtAccessLoss.Removed(device.nodeId)) }
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
+        assertEquals(listOf(UiText.Resource(R.string.device_missing)), reported.map { it.reason })
+        assertEquals(UiText.Resource(R.string.device_missing), state.value.message)
+        // Before: a later Retry stays refused.
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
+        assertEquals(1, reported.size)
+        assertTrue(socket.closed || socket.cancelled)
     }
 }
