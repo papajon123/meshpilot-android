@@ -92,7 +92,7 @@
     <string name="session_action_show_controls">Tampilkan panel</string>
     <string name="session_action_hide_controls">Sembunyikan panel</string>
     <string name="session_remote_input_locked">Input pengguna komputer dikunci</string>
-    <string name="session_remote_input_locked_description">Mouse dan keyboard orang di depan komputer dikunci. Input Anda dari ponsel ini tetap berfungsi.</string>
+    <string name="session_remote_input_locked_description">Mouse dan keyboard orang di depan komputer dikunci.</string>
     <string name="session_action_end">Akhiri sesi</string>
     <string name="session_rotate_hint">Putar ponsel agar gambar lebih besar</string>
     <string name="session_title_fallback">Sesi</string>

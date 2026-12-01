@@ -92,7 +92,7 @@
     <string name="session_action_show_controls">显示面板</string>
     <string name="session_action_hide_controls">隐藏面板</string>
     <string name="session_remote_input_locked">计算机用户的输入已锁定</string>
-    <string name="session_remote_input_locked_description">计算机前用户的鼠标和键盘已锁定。您在此手机上的输入仍然有效。</string>
+    <string name="session_remote_input_locked_description">计算机前用户的鼠标和键盘已锁定。</string>
     <string name="session_action_end">结束会话</string>
     <string name="session_rotate_hint">旋转手机以放大画面</string>
     <string name="session_title_fallback">会话</string>

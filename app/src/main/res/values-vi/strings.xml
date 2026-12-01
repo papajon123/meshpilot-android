@@ -92,7 +92,7 @@
     <string name="session_action_show_controls">Hiện các bảng điều khiển</string>
     <string name="session_action_hide_controls">Ẩn các bảng điều khiển</string>
     <string name="session_remote_input_locked">Đầu vào của người dùng máy tính đã bị khóa</string>
-    <string name="session_remote_input_locked_description">Chuột và bàn phím của người ngồi tại máy tính đã bị khóa. Thao tác của bạn từ điện thoại này vẫn hoạt động.</string>
+    <string name="session_remote_input_locked_description">Chuột và bàn phím của người ngồi tại máy tính đã bị khóa.</string>
     <string name="session_action_end">Kết thúc phiên</string>
     <string name="session_rotate_hint">Xoay điện thoại để hình ảnh lớn hơn</string>
     <string name="session_title_fallback">Phiên</string>

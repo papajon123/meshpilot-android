@@ -121,8 +121,21 @@ class SessionToolbarTest {
             .assertContentDescriptionEquals(compose.activity.getString(R.string.session_remote_input_locked_description))
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.session_dock_typing)).assertIsEnabled()
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.session_dock_keys)).assertIsEnabled()
-        compose.runOnIdle { state.value = ready().copy(inputLocked = true, viewOnly = true) }
+    }
+
+    /** The lock indicator describes the computer user only; view-only still disables this phone's input. */
+    @Test fun computerUserLockWithViewOnlyShowsTheLockAndDisablesTheDock() {
+        compose.setContent { MeshCentralMobileTheme {
+            Column(Modifier.width(320.dp)) {
+                val state = ready().copy(inputLocked = true, viewOnly = true)
+                SessionTopBar(state, {}, {}, {}, {}, {})
+                SessionDock(state, RemoteControlMode.Trackpad, false, false, {}, {}, {}, {}, {}, {})
+            }
+        } }
+        compose.onNodeWithTag("session-input-locked").assertIsDisplayed()
+            .assertContentDescriptionEquals(compose.activity.getString(R.string.session_remote_input_locked_description))
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.session_dock_typing)).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.session_dock_keys)).assertIsNotEnabled()
     }
 
     @Test fun bottomHeightIsStableAcrossModesDragAndLargeFont() {

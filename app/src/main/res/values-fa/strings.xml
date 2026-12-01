@@ -94,7 +94,7 @@
     <string name="session_action_show_controls">نمایش نوارها</string>
     <string name="session_action_hide_controls">پنهان کردن نوارها</string>
     <string name="session_remote_input_locked">ورودی کاربر رایانه قفل است</string>
-    <string name="session_remote_input_locked_description">ماوس و صفحه‌کلید فردی که پشت رایانه است قفل شده‌اند. ورودی شما از این تلفن همچنان کار می‌کند.</string>
+    <string name="session_remote_input_locked_description">ماوس و صفحه‌کلید فردی که پشت رایانه است قفل شده‌اند.</string>
     <string name="session_action_end">پایان نشست</string>
     <string name="session_rotate_hint">برای بزرگ‌تر شدن تصویر، گوشی را بچرخانید</string>
     <string name="session_title_fallback">نشست</string>

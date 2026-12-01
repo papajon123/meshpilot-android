@@ -92,7 +92,7 @@
     <string name="session_action_show_controls">แสดงแผงควบคุม</string>
     <string name="session_action_hide_controls">ซ่อนแผงควบคุม</string>
     <string name="session_remote_input_locked">อินพุตของผู้ใช้คอมพิวเตอร์ถูกล็อก</string>
-    <string name="session_remote_input_locked_description">เมาส์และแป้นพิมพ์ของผู้ที่อยู่ที่คอมพิวเตอร์ถูกล็อก อินพุตของคุณจากโทรศัพท์นี้ยังใช้งานได้</string>
+    <string name="session_remote_input_locked_description">เมาส์และแป้นพิมพ์ของผู้ที่อยู่ที่คอมพิวเตอร์ถูกล็อก</string>
     <string name="session_action_end">จบเซสชัน</string>
     <string name="session_rotate_hint">หมุนโทรศัพท์เพื่อให้ภาพใหญ่ขึ้น</string>
     <string name="session_title_fallback">เซสชัน</string>

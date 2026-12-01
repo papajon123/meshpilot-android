@@ -92,7 +92,7 @@
     <string name="session_action_show_controls">パネルを表示</string>
     <string name="session_action_hide_controls">パネルを非表示</string>
     <string name="session_remote_input_locked">コンピューター側の入力はロック中</string>
-    <string name="session_remote_input_locked_description">コンピューターの前にいる人のマウスとキーボードはロックされています。このスマートフォンからの入力は引き続き使えます。</string>
+    <string name="session_remote_input_locked_description">コンピューターの前にいる人のマウスとキーボードはロックされています。</string>
     <string name="session_action_end">セッションを終了</string>
     <string name="session_rotate_hint">端末を回転すると画面が大きくなります</string>
     <string name="session_title_fallback">セッション</string>

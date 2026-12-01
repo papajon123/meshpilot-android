@@ -85,7 +85,7 @@ internal fun SessionTopBar(
     }
 }
 
-/** The agent reports the computer user's mouse and keyboard as locked; input from this phone still works. */
+/** The agent reports the computer user's mouse and keyboard as locked; the lock itself does not restrict this phone. */
 @Composable
 private fun RemoteInputLockedLabel() {
     val description = stringResource(R.string.session_remote_input_locked_description)
