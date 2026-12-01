@@ -135,6 +135,14 @@ class ManagedRelayConnectionTest {
         assertEquals(UiText.Resource(R.string.relay_connection_failed), f.connection.state.value.message)
     }
 
+    @Test fun aTunnelClosedBeforeTheAgentPairedIsNotARefusal() = forAgentSessions { f ->
+        f.connection.connect(); f.open()
+        f.closing() // The server ends a tunnel the agent never joined, for example an offline agent.
+        assertEquals(RelayPhase.Failed, f.connection.state.value.phase)
+        assertFalse(f.connection.state.value.refused)
+        assertEquals(UiText.Resource(R.string.relay_remote_closed), f.connection.state.value.message)
+    }
+
     @Test fun sshAndDownloadEndsAreNeverRefusals() {
         for (protocol in listOf(RelayProtocol.SshTerminal, RelayProtocol.SshFiles, RelayProtocol.AgentFileDownload)) fixture(protocol) { f ->
             f.connection.connect(); f.open(); f.text("c")

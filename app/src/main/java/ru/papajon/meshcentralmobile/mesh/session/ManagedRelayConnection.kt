@@ -206,18 +206,23 @@ internal class ManagedRelayConnection(
 
     /**
      * The computer's side ended the session: the agent refused it, its prompt went unanswered, or the
-     * tunnel was closed from the far end. An agent session that never delivered a payload frame is
-     * refused; its reason is [reason], else the agent's last console text, else [fallback].
+     * tunnel was closed from the far end. An agent session that paired but never delivered a payload
+     * frame is refused; its reason is [reason], else the agent's last console text, else [fallback].
      */
     private fun endByComputer(fallback: Int, reason: UiText? = null) {
         val text = agentText.takeIf { agentSession }
         finish(RelayPhase.Failed, reason ?: text?.let { UiText.Literal(it) } ?: UiText.Resource(fallback),
-            refused = agentSession && !usable)
+            refused = notStarted())
     }
 
+    /**
+     * The agent paired and received the protocol but never delivered a payload frame. Before pairing
+     * the server, not the agent, ends the tunnel (for example an offline agent); that is not a refusal.
+     */
+    private fun notStarted(): Boolean = agentSession && protocolStarted && !usable
+
     /** A far-end close: before the first payload frame the agent did not start the session. */
-    private fun remoteClosedReason(): Int =
-        if (agentSession && !usable) R.string.relay_agent_refused else R.string.relay_remote_closed
+    private fun remoteClosedReason(): Int = if (notStarted()) R.string.relay_agent_refused else R.string.relay_remote_closed
 
     /** Called for every frame handed to the consumer: payload ends the window in which a close is a refusal. */
     private fun acceptedPayload() {
