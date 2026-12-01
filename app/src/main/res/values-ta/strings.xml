@@ -93,6 +93,8 @@
     <string name="session_empty_action">கணினி பட்டியலுக்குச் செல்</string>
     <string name="session_action_show_controls">பேனல்களைக் காட்டு</string>
     <string name="session_action_hide_controls">பேனல்களை மறை</string>
+    <string name="session_remote_input_locked">கணினி பயனரின் உள்ளீடு பூட்டப்பட்டது</string>
+    <string name="session_remote_input_locked_description">கணினியின் முன் உள்ளவரின் மவுஸ் மற்றும் விசைப்பலகை பூட்டப்பட்டுள்ளன.</string>
     <string name="session_action_end">அமர்வை முடி</string>
     <string name="session_rotate_hint">படத்தைப் பெரிதாக்க ஃபோனைச் சுழற்று</string>
     <string name="session_title_fallback">அமர்வு</string>
