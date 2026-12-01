@@ -69,6 +69,12 @@ internal class ManagedRelayConnection(
     private val tunnelId = MeshControlMessages.randomTunnelId(SecureRandom())
     internal val responseId = "android-relay-$tunnelId"
     private val agent = protocol == RelayProtocol.AgentTerminal || protocol == RelayProtocol.AgentFiles || protocol == RelayProtocol.AgentFileDownload
+    /** An interactive agent session: the computer may refuse it before it starts (RelayStatus.refused). */
+    private val agentSession = protocol == RelayProtocol.AgentTerminal || protocol == RelayProtocol.AgentFiles
+    /** The agent delivered a payload frame: terminal output or a files answer, not relay control. */
+    private var usable = false
+    /** The agent's last console text since its last payload frame: why the computer ended the session. */
+    private var agentText: String? = null
     // Snapshot caller-owned mutable JSON; do not retain it after handshake or close.
     private var optionsText = if (agent) options?.let {
         JSONObject(it.toString()).apply { remove("action"); put("type", "options") }.toString()
@@ -179,11 +185,12 @@ internal class ManagedRelayConnection(
 
     private fun fail(message: Int) { finish(RelayPhase.Failed, UiText.Resource(message)) }
 
-    private fun finish(phase: RelayPhase, message: UiText?, drain: Boolean = false) {
+    private fun finish(phase: RelayPhase, message: UiText?, drain: Boolean = false, refused: Boolean = false) {
         if (ended) return
         ended = true
         optionsText = null
         mediaListing = null
+        agentText = null
         startJob?.cancel()
         timeoutJob?.cancel()
         scopeCompletion?.dispose()
@@ -193,8 +200,30 @@ internal class ManagedRelayConnection(
         // Drop buffered sensitive output when the owner ends the session.
         // cancel (rather than close) also wakes suspended sends and discards buffered output.
         if (drain) frames.close() else frames.cancel()
-        mutableState.value = mutableState.value.copy(phase = phase, message = message)
+        mutableState.value = mutableState.value.copy(phase = phase, message = message, refused = refused)
         onFinished(this)
+    }
+
+    /**
+     * The computer's side ended the session: the agent refused it, its prompt went unanswered, or the
+     * tunnel was closed from the far end. An agent session that never delivered a payload frame is
+     * refused; its reason is [reason], else the agent's last console text, else [fallback].
+     */
+    private fun endByComputer(fallback: Int, reason: UiText? = null) {
+        val text = agentText.takeIf { agentSession }
+        finish(RelayPhase.Failed, reason ?: text?.let { UiText.Literal(it) } ?: UiText.Resource(fallback),
+            refused = agentSession && !usable)
+    }
+
+    /** A far-end close: before the first payload frame the agent did not start the session. */
+    private fun remoteClosedReason(): Int =
+        if (agentSession && !usable) R.string.relay_agent_refused else R.string.relay_remote_closed
+
+    /** Called for every frame handed to the consumer: payload ends the window in which a close is a refusal. */
+    private fun acceptedPayload() {
+        if (!agentSession || !protocolStarted) return
+        usable = true
+        agentText = null
     }
 
     private fun receive(frame: RelayFrame) {
@@ -229,13 +258,14 @@ internal class ManagedRelayConnection(
         timeoutJob?.cancel()
         timeoutJob = scope.launch {
             delay(handshakeTimeoutMillis)
-            synchronized(lock) { if (!ended && consentWaiting) fail(R.string.consent_timeout) }
+            synchronized(lock) { if (!ended && consentWaiting) endByComputer(R.string.consent_timeout, UiText.Resource(R.string.consent_timeout)) }
         }
     }
 
     private fun finishConsentWait() {
         if (!consentWaiting) return
         consentWaiting = false
+        agentText = null
         timeoutJob?.cancel()
         mutableState.value = mutableState.value.copy(phase = RelayPhase.Connected, message = null)
     }
@@ -267,21 +297,37 @@ internal class ManagedRelayConnection(
                 mutableState.value = RelayStatus(RelayPhase.Connected, recorded = text == "cr")
                 return
             }
+            var relayControl = false
             if (agent && text.startsWith("{")) {
                 val control = runCatching { JSONObject(text) }.getOrNull()
                 if (control?.optText("ctrlChannel") == MeshControlMessages.CTRL_CHANNEL.toString()) {
+                    relayControl = true
                     when (control.optText("type")) {
                         "ping" -> {
                             if (!webSocket.send(JSONObject().put("ctrlChannel", "102938").put("type", "pong").toString())) fail(R.string.relay_connection_failed)
                             return
                         }
-                        "close" -> { fail(R.string.relay_remote_closed); return }
-                        "console" -> when (control.optInt("msgid", -1)) {
-                            1 -> { waitForConsent(); return }
-                            // meshcore.js sends msgid 2 both for a rejected consent prompt and for an agent
-                            // that could not start the session (no console user, spawn failure).
-                            2 -> { fail(if (consentWaiting) R.string.consent_denied else R.string.relay_agent_refused); return }
-                            else -> if (control.opt("msg") == JSONObject.NULL) { finishConsentWait(); return }
+                        "close" -> { endByComputer(remoteClosedReason()); return }
+                        "console" -> {
+                            val said = control.optText("msg").takeIf { it.isNotBlank() }?.take(MAX_AGENT_TEXT_CHARS)
+                            when (control.optInt("msgid", -1)) {
+                                // msgid 1 is the consent prompt, and also how meshcore.js 1.3.2 says that
+                                // PowerShell is unavailable just before it ends the session.
+                                1 -> { if (said != null && said != CONSENT_PROMPT) agentText = said; waitForConsent(); return }
+                                // meshcore.js sends msgid 2 both for a rejected consent prompt and for an agent
+                                // that could not start the session (no console user, spawn failure).
+                                2 -> {
+                                    if (said != null) agentText = said
+                                    if (consentWaiting) endByComputer(R.string.consent_denied, UiText.Resource(R.string.consent_denied))
+                                    else endByComputer(R.string.relay_agent_refused)
+                                    return
+                                }
+                                else -> when {
+                                    control.opt("msg") == JSONObject.NULL -> { finishConsentWait(); return }
+                                    // meshcore.js 1.3.2 sends "Failed to start…" without a msgid, then ends the session.
+                                    said != null && agentSession -> agentText = said
+                                }
+                            }
                         }
                         // pong, RTT, recording and other relay metadata are not file bytes.
                         else -> if (protocol == RelayProtocol.AgentFileDownload) return
@@ -290,7 +336,11 @@ internal class ManagedRelayConnection(
             }
             if (protocol == RelayProtocol.AgentFileDownload && (text == "pong" || text == "ping")) return
             if (mediaListing != null) observeMediaResponse(text)
-            if (agent && protocolStarted && consentWaiting) finishConsentWait()
+            // Relay control, such as the agent's console text, neither grants consent nor makes the session usable.
+            if (!relayControl) {
+                if (agent && protocolStarted && consentWaiting) finishConsentWait()
+                acceptedPayload()
+            }
             // Includes other status control messages and raw SSH auth messages.
             RelayFrame.Text(text)
           }
@@ -308,6 +358,7 @@ internal class ManagedRelayConnection(
             if (agent && protocolStarted && consentWaiting) finishConsentWait()
             if (agent && mutableState.value.phase != RelayPhase.Connected) { fail(R.string.relay_protocol_error); return }
             if (mediaListing != null && bytes.size > 1 && bytes[0] == '{'.code.toByte()) observeMediaResponse(bytes.utf8())
+            acceptedPayload()
             RelayFrame.Binary(bytes.toByteArray())
           }
           receive(frame)
@@ -333,12 +384,12 @@ internal class ManagedRelayConnection(
                 // that empty Close frame as 1005. Both are normal, size-checked EOF.
                 if (protocol == RelayProtocol.AgentFileDownload && code in setOf(1000, 1005) && validSession())
                     finish(RelayPhase.Closed, null, drain = true)
-                else fail(R.string.relay_remote_closed)
+                else endByComputer(remoteClosedReason())
             }
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = synchronized(lock) {
-            if (!ended && socket === webSocket) fail(R.string.relay_remote_closed)
+            if (!ended && socket === webSocket) endByComputer(remoteClosedReason())
         }
     }
 
@@ -346,5 +397,8 @@ internal class ManagedRelayConnection(
         internal const val INCOMING_FRAMES = 8
         internal const val MAX_FRAME_BYTES = 1024 * 1024
         internal const val MAX_OUTGOING_BYTES = 1024L * 1024
+        private const val MAX_AGENT_TEXT_CHARS = 2048
+        /** meshcore.js consent prompt text: a wait, not a reason for an end. */
+        private const val CONSENT_PROMPT = "Waiting for user to grant access..."
     }
 }

@@ -1,3 +1,11 @@
+# Unreleased
+
+- A terminal, file or desktop session that the computer ends before it ever started is now closed and frees its
+  session slot, with the computer's own explanation when it gives one, whatever the agent says. This covers
+  MeshCentral 1.3.2 agents that report "Failed to start…" without the refusal code, agents that end the session
+  silently for missing rights, "PowerShell is not supported", and a refused desktop. A session that worked and then
+  dropped still stays for an explicit reconnect (GitHub issue 18).
+
 # 0.14.0 — 2026-11-30
 
 - Intel AMT remote desktop (GitHub issue 29): for a computer whose MeshCentral server reports Intel AMT, the device

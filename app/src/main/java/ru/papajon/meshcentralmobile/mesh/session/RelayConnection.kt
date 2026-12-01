@@ -14,6 +14,13 @@ data class RelayStatus(
     val phase: RelayPhase = RelayPhase.Idle,
     val message: UiText? = null,
     val recorded: Boolean = false,
+    /**
+     * An agent terminal or files session that the computer ended before it delivered its first
+     * payload frame (output or a protocol answer, not relay control): the user refused it, the
+     * prompt went unanswered, or the agent could not or would not start it. It never worked, so
+     * its owner closes it. Never set for SSH/SFTP, a local close or a transport failure.
+     */
+    val refused: Boolean = false,
 )
 
 sealed interface RelayFrame {

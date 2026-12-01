@@ -400,16 +400,32 @@ class ConnectionWorkspace private constructor(private val application: Applicati
             return false
         }
         val id = "${device.nodeId}|Desktop"
+        val created = registry.get(id) == null
         if (registry.admit(id) {
             client.connectDesktop(device)
             OpenSession(id, device.nodeId, device.name, DeviceTab.Desktop, onClose = client::disconnectDesktop)
         } == null) { message = UiText.resource(R.string.workspace_capacity); return false }
         // The same computer's desktop slot may hold an Intel AMT session; the agent desktop replaces it.
         if (client.desktopState.value.transport == ru.papajon.meshcentralmobile.mesh.DesktopTransport.IntelAmt) {
-            refusalWatchers.remove(id)?.cancel()
             client.connectDesktop(device)
-        }
+            watchDesktopRefusal(id, device.nodeId)
+        } else if (created) watchDesktopRefusal(id, device.nodeId)
         return showDesktop(device)
+    }
+
+    /** A refused agent desktop releases the desktop slot, as a refused terminal or file session does. */
+    private fun watchDesktopRefusal(id: String, nodeId: String) {
+        refusalWatchers.remove(id)?.cancel()
+        val session = registry.get(id) ?: return
+        val owner = client
+        refusalWatchers[id] = scope.launch {
+            val reason = owner.desktopState.map { SessionRefusal.of(it, nodeId) }.first { it != null }
+            refusalWatchers.remove(id)
+            if (client === owner && registry.get(id) === session) {
+                closeSession(id)
+                message = reason
+            }
+        }
     }
 
     /** Intel AMT KVM uses the desktop slot and screen; it replaces an agent desktop of the same computer. */
@@ -492,21 +508,19 @@ class ConnectionWorkspace private constructor(private val application: Applicati
     private val refusalWatchers = mutableMapOf<String, Job>()
 
     /**
-     * A terminal or file session that the computer refused (permission denied, prompt timed out,
-     * agent could not start it) cannot recover. Close it so it stops holding one of the two
-     * session slots, and tell the user why. Other failures keep the session for an explicit reconnect.
+     * A terminal or file session that the computer ended before it ever worked (see [SessionRefusal])
+     * cannot recover. Close it so it stops holding one of the two session slots, and tell the user why.
+     * A session that worked and then ended stays for an explicit reconnect.
      */
     private fun watchRefusal(session: OpenSession) {
-        val statuses: Flow<ru.papajon.meshcentralmobile.localization.UiText?> = when {
-            session.terminal != null -> session.terminal.state.map {
-                if (it.phase == ru.papajon.meshcentralmobile.mesh.session.RelayPhase.Failed) it.message else null
-            }
-            session.files != null -> session.files.state.map { if (!it.connected && !it.busy) it.message else null }
+        val refusals: Flow<ru.papajon.meshcentralmobile.localization.UiText?> = when {
+            session.terminal != null -> session.terminal.state.map { SessionRefusal.of(it) }
+            session.files != null -> session.files.state.map { SessionRefusal.of(it) }
             else -> return
         }
         refusalWatchers.remove(session.id)?.cancel()
         refusalWatchers[session.id] = scope.launch {
-            val reason = statuses.first { ConsentRefusal.matches(it) }
+            val reason = refusals.first { it != null }
             // Drop our own entry first: closeSession cancels the watcher registered for the id.
             refusalWatchers.remove(session.id)
             if (registry.get(session.id) === session) {

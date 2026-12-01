@@ -22,14 +22,16 @@ class AndroidFilesControllerTest {
     @Test fun ownerCancellationDeletesOwnedContentDocument() = failedContentDownload("owner")
     @Test fun shortDownloadDeletesOwnedContentDocument() = failedContentDownload("short")
 
-    @Test fun agentRefusalKeepsItsReason() =
-        assertEndReason(RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_agent_refused)), R.string.relay_agent_refused)
-    @Test fun consentDenialKeepsItsReason() =
-        assertEndReason(RelayStatus(RelayPhase.Failed, UiText.resource(R.string.consent_denied)), R.string.consent_denied)
-    @Test fun consentTimeoutKeepsItsReason() =
-        assertEndReason(RelayStatus(RelayPhase.Failed, UiText.resource(R.string.consent_timeout)), R.string.consent_timeout)
+    @Test fun agentRefusalKeepsItsReason() = assertRefusal(UiText.resource(R.string.relay_agent_refused))
+    @Test fun consentDenialKeepsItsReason() = assertRefusal(UiText.resource(R.string.consent_denied))
+    @Test fun consentTimeoutKeepsItsReason() = assertRefusal(UiText.resource(R.string.consent_timeout))
+    @Test fun agentTextOfARefusalIsItsReason() = assertRefusal(UiText.literal("Failed to start remote files session"))
     @Test fun otherEndsReportDisconnected() =
-        assertEndReason(RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_remote_closed)), R.string.files_disconnected)
+        assertEndReason(RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_remote_closed)), UiText.resource(R.string.files_disconnected), refused = false)
+    @Test fun aRefusalReasonWithoutTheFlagIsAnOrdinaryEnd() =
+        assertEndReason(RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_agent_refused)), UiText.resource(R.string.files_disconnected), refused = false)
+
+    private fun assertRefusal(reason: UiText) = assertEndReason(RelayStatus(RelayPhase.Failed, reason, refused = true), reason, refused = true)
 
     @Test fun refusalPublishedDuringFirstSendKeepsItsReason() = runBlocking {
         val relay = RefusingRelay(refuseOnFirstSend = true)
@@ -64,10 +66,10 @@ class AndroidFilesControllerTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val controller = FilesController(relay, scope, context)
+        val failure = HeldFailure()
         try {
             controller.connect()
             withTimeout(3000) { relay.sent.receive() } // The first listing is in flight.
-            val failure = HeldFailure()
             relay.input.close(failure)
             failure.awaitHeld() // The frame handler caught the failure and has not taken the mutex.
             relay.refuse()
@@ -76,9 +78,11 @@ class AndroidFilesControllerTest {
             val pending = controllerJobs(scope)
             failure.release()
             waitFor { pending.all { it.isCompleted } }
+            failure.assertHeldUntilReleased()
             assertEquals(UiText.resource(R.string.relay_agent_refused), controller.state.value.message)
+            assertTrue(controller.state.value.refused)
             assertEquals(1, relay.closeCount)
-        } finally { controller.close(); scope.cancel() }
+        } finally { failure.release(); controller.close(); scope.cancel() }
     }
 
     @Test fun heldFrameFailureOfAReplacedConnectionDoesNotEndTheNewOne() = runBlocking {
@@ -87,10 +91,10 @@ class AndroidFilesControllerTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val controller = FilesController(old, scope, context, connectionFactory = { fresh })
+        val failure = HeldFailure()
         try {
             controller.connect()
             withTimeout(3000) { old.sent.receive() }
-            val failure = HeldFailure()
             old.input.close(failure)
             failure.awaitHeld()
             old.state.value = RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_remote_closed))
@@ -103,17 +107,18 @@ class AndroidFilesControllerTest {
             assertTrue(reconnected.await())
             failure.release()
             waitFor { pending.all { it.isCompleted } }
+            failure.assertHeldUntilReleased()
             assertTrue(controller.state.value.connected)
             assertNotEquals(UiText.resource(R.string.files_disconnected), controller.state.value.message)
             assertEquals(0, fresh.closeCount)
-        } finally { controller.close(); scope.cancel() }
+        } finally { failure.release(); controller.close(); scope.cancel() }
     }
 
     private fun refusedController(relay: RefusingRelay, scope: CoroutineScope) = FilesController(
         AndroidFilesConnection(relay, scope) { error("Unexpected download") }, scope,
         InstrumentationRegistry.getInstrumentation().targetContext)
 
-    private fun assertEndReason(end: RelayStatus, expected: Int) = runBlocking {
+    private fun assertEndReason(end: RelayStatus, expected: UiText, refused: Boolean) = runBlocking {
         val control = Fake(RelayProtocol.AgentFiles)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -124,7 +129,8 @@ class AndroidFilesControllerTest {
             control.state.value = end
             waitFor { !controller.state.value.busy }
             assertFalse(controller.state.value.connected)
-            assertEquals(UiText.resource(expected), controller.state.value.message)
+            assertEquals(expected, controller.state.value.message)
+            assertEquals(refused, controller.state.value.refused)
         } finally { controller.close(); scope.cancel() }
     }
 

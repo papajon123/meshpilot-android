@@ -43,9 +43,9 @@ internal class RefusingRelay(private val refuseOnFirstSend: Boolean = false) : R
     /** The relay ends: buffered and future frames are dropped (ManagedRelayConnection.finish). */
     fun cancelFrames() { ended = true; input.cancel() }
 
-    /** The agent's refusal reaches the relay state. */
-    fun refuse() {
+    /** The agent's refusal reaches the relay state: it ended the session before its first payload frame. */
+    fun refuse(reason: UiText = UiText.resource(R.string.relay_agent_refused)) {
         ended = true
-        state.value = RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_agent_refused))
+        state.value = RelayStatus(RelayPhase.Failed, reason, refused = true)
     }
 }

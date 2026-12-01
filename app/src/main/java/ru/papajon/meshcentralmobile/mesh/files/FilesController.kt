@@ -69,13 +69,12 @@ data class FilesState(
     val androidPhone: Boolean = false,
     val batchBusy: Boolean = false,
     val uploadPickerPhase: UploadPickerPhase = UploadPickerPhase.None,
+    /** The computer ended this agent session before it ever worked ([RelayStatus.refused]); its owner closes it. */
+    val refused: Boolean = false,
 ) {
     val uploadPickerPending: Boolean get() = uploadPickerPhase == UploadPickerPhase.Choosing
     val uploadPickerOutstanding: Boolean get() = uploadPickerPhase != UploadPickerPhase.None
 }
-
-/** End reasons that mean the computer refused the session; the workspace closes such sessions. */
-private val REFUSALS = setOf(R.string.consent_denied, R.string.consent_timeout, R.string.relay_agent_refused)
 
 /** One operation and one chunk in flight. Every retry requires a new explicit user action.
  * All protocol and SAF stream work runs on IO, serialized by a mutex; no per-frame coroutine queue.
@@ -222,9 +221,9 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                         }
                         RelayPhase.Closed, RelayPhase.Failed -> {
                             val reason = (status.message as? UiText.Resource)?.id
-                            // Keep the refusal reason: the workspace closes refused sessions (ConsentRefusal).
-                            if (reason in REFUSALS) {
-                                fail(requireNotNull(reason))
+                            // Keep the computer's reason: the workspace closes refused sessions.
+                            if (status.refused && !sftp) {
+                                fail(R.string.relay_agent_refused, refusal = status.message ?: text(R.string.relay_agent_refused))
                             } else if (listingId != null && reason == R.string.relay_buffer_limit) {
                                 fail(R.string.files_directory_failed, preferReason = true)
                             } else fail(R.string.files_disconnected)
@@ -440,7 +439,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             frameJob?.cancel(); stateJob?.cancel(); connection.close()
             connection = fresh
             closed.set(false); started.set(false)
-            mutable.value = mutable.value.copy(connected = false, busy = false, authRequired = false, message = null)
+            mutable.value = mutable.value.copy(connected = false, busy = false, authRequired = false, message = null, refused = false)
             connect()
         }
         // A human entering SSH credentials is deliberately not put on a password deadline.
@@ -1321,7 +1320,8 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         archiveDraining = false
         return removed
     }
-    private fun fail(reason: Int, preferReason: Boolean = false) {
+    /** [refusal] is the computer's reason for ending a session that never worked; it marks the state refused. */
+    private fun fail(reason: Int, preferReason: Boolean = false, refusal: UiText? = null) {
         val failedOperation = operation; operation = null
         val failedArchiveStart = archiveStartSignal; archiveStartSignal = null
         val failedCancel = pendingCancel; pendingCancel = null
@@ -1331,12 +1331,12 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         val changed = deletionSent || verification != null || transfer?.expectedDigest != null
         val unverifiedSftp = sftp && transfer != null
         val removed = cleanup()
-        val message = lateDocumentMessage.get() ?: if (removed != null) downloadCleanupMessage(text(reason), removed)
+        val message = lateDocumentMessage.get() ?: refusal ?: if (removed != null) downloadCleanupMessage(text(reason), removed)
             else text(if (preferReason) reason
             else if (unverifiedSftp) R.string.files_sftp_unverified else if (changed) R.string.files_change_unverified else if (partial) R.string.files_partial else reason)
         closed.set(true)
         mutable.value = mutable.value.copy(connected = false, busy = false, confirmation = null, authRequired = false,
-            message = message)
+            message = message, refused = refusal != null)
         connection.close()
         frameJob?.cancel()
         // A transport end can surface as a failed send or a cancelled frame stream before the relay
@@ -1361,11 +1361,10 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
      */
     private fun showLateRefusal(status: RelayStatus) {
         if (status.phase != RelayPhase.Closed && status.phase != RelayPhase.Failed) return
-        val reason = (status.message as? UiText.Resource)?.id
         val shown = mutable.value.message
-        if (!disposed.get() && reason in REFUSALS &&
+        if (!disposed.get() && !sftp && status.refused &&
             (shown == text(R.string.files_disconnected) || shown == text(R.string.files_operation_failed))) {
-            mutable.value = mutable.value.copy(message = text(requireNotNull(reason)))
+            mutable.value = mutable.value.copy(message = status.message ?: text(R.string.relay_agent_refused), refused = true)
         }
         stateJob?.cancel()
     }

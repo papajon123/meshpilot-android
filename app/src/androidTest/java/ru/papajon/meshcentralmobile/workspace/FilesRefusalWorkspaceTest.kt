@@ -14,6 +14,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -26,6 +27,7 @@ import ru.papajon.meshcentralmobile.mesh.files.HeldFailure
 import ru.papajon.meshcentralmobile.mesh.files.RefusingRelay
 import ru.papajon.meshcentralmobile.mesh.files.controllerJobs
 import ru.papajon.meshcentralmobile.mesh.session.RelayPhase
+import ru.papajon.meshcentralmobile.mesh.session.RelayProtocol
 import ru.papajon.meshcentralmobile.mesh.session.RelayStatus
 import ru.papajon.meshcentralmobile.ui.DeviceTab
 
@@ -38,11 +40,52 @@ class FilesRefusalWorkspaceTest {
     private val app get() = instrumentation.targetContext.applicationContext as Application
     private val workspace get() = ConnectionWorkspace.get(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val agents = mutableListOf<ScriptedAgent>()
 
     @Before fun prepare() = onMain { workspace.closeAll(); workspace.message = null }
     @After fun cleanup() {
         onMain { workspace.closeAll(); workspace.message = null }
+        agents.forEach { it.close() }
         scope.cancel()
+    }
+
+    // The three ways meshcore.js 1.3.2 ends a session it does not start, through the real relay.
+
+    @Test fun agentTextWithoutACodeThenCloseClosesTheSessionWithThatText() {
+        val agent = openScripted()
+        agent.text("""{"ctrlChannel":"102938","type":"console","msg":"Failed to start remote files session"}""")
+        agent.end()
+        assertClosedAndSlotsFree(UiText.literal("Failed to start remote files session"))
+    }
+
+    @Test fun closeRightAfterAServiceFrameClosesTheSessionWithAGeneralReason() {
+        val agent = openScripted()
+        // No files rights: the agent ends the tunnel without a word.
+        agent.text("""{"ctrlChannel":"102938","type":"console","msg":null}""")
+        agent.end()
+        assertClosedAndSlotsFree(UiText.resource(R.string.relay_agent_refused))
+    }
+
+    @Test fun consentCodeThenCloseClosesTheSessionWithTheAgentsText() {
+        val agent = openScripted()
+        agent.text("""{"ctrlChannel":"102938","type":"console","msg":"The computer cannot ask for consent","msgid":1}""")
+        agent.end()
+        assertClosedAndSlotsFree(UiText.literal("The computer cannot ask for consent"))
+    }
+
+    @Test fun aFilesSessionThatWorkedAndThenDroppedKeepsItsSession() {
+        val agent = openScripted { agent, listing ->
+            // Answer the first listing: the session works.
+            agent.binary(org.json.JSONObject(listing).put("dir", org.json.JSONArray()).toString())
+        }
+        val files = requireNotNull(onMainValue { workspace.sessions.single { it.id == ID }.files })
+        await { files.state.value.connected && !files.state.value.busy }
+        agent.end()
+        await { files.state.value.message == UiText.resource(R.string.files_disconnected) }
+        assertFalse(files.state.value.refused)
+        // The refusal watcher runs on the main thread: let it observe the final state first.
+        instrumentation.waitForIdleSync()
+        assertTrue(onMainValue { workspace.sessions.any { it.id == ID } })
     }
 
     @Test fun agentRefusedFilesSessionIsClosedWithItsReason() {
@@ -72,21 +115,22 @@ class FilesRefusalWorkspaceTest {
         val files = open(relay, phone = false)
         runBlocking { withTimeout(3000) { relay.sent.receive() } } // The first listing is in flight.
         val failure = HeldFailure()
-        relay.input.close(failure)
-        failure.awaitHeld() // The frame handler caught the failure and has not taken the mutex.
-        // Hold the main thread, where the refusal watcher runs, until the held handler has finished.
-        val mainHeld = CountDownLatch(1)
         val mainRelease = CountDownLatch(1)
-        Handler(Looper.getMainLooper()).post { mainHeld.countDown(); mainRelease.await(10, TimeUnit.SECONDS) }
-        assertTrue(mainHeld.await(5, TimeUnit.SECONDS))
         try {
+            relay.input.close(failure)
+            failure.awaitHeld() // The frame handler caught the failure and has not taken the mutex.
+            // Hold the main thread, where the refusal watcher runs, until the held handler has finished.
+            val mainHeld = CountDownLatch(1)
+            Handler(Looper.getMainLooper()).post { mainHeld.countDown(); mainRelease.await(10, TimeUnit.SECONDS) }
+            assertTrue(mainHeld.await(5, TimeUnit.SECONDS))
             relay.refuse()
             await { files.state.value.message == UiText.resource(R.string.relay_agent_refused) }
             runBlocking { files.reserveBatch(false, Any()) } // The refusal's handler has released the mutex.
             val pending = controllerJobs(scope)
             failure.release()
             await { pending.all { it.isCompleted } }
-        } finally { mainRelease.countDown() }
+            failure.assertHeldUntilReleased()
+        } finally { failure.release(); mainRelease.countDown() }
         assertClosedWithRefusalAndSlotsFree()
     }
 
@@ -101,11 +145,25 @@ class FilesRefusalWorkspaceTest {
         assertTrue(onMainValue { workspace.sessions.any { it.id == ID } })
     }
 
-    private fun assertClosedWithRefusalAndSlotsFree() {
+    private fun assertClosedWithRefusalAndSlotsFree() = assertClosedAndSlotsFree(UiText.resource(R.string.relay_agent_refused))
+
+    private fun assertClosedAndSlotsFree(reason: UiText) {
         await { onMainValue { workspace.sessions.none { it.id == ID } } }
-        assertEquals(UiText.resource(R.string.relay_agent_refused), onMainValue { workspace.message })
+        assertEquals(reason, onMainValue { workspace.message })
         assertNotNull(onMainValue { workspace.admitSession("node//refusal-b|Files") { session("node//refusal-b") } })
         assertNotNull(onMainValue { workspace.admitSession("node//refusal-c|Files") { session("node//refusal-c") } })
+    }
+
+    /** Opens a computer's file session on a scripted agent and waits for its first listing: it is Connected. */
+    private fun openScripted(answer: (ScriptedAgent, String) -> Unit = { _, _ -> }): ScriptedAgent {
+        val agent = ScriptedAgent(RelayProtocol.AgentFiles).also { agents += it }
+        val opened = onMainValue { workspace.admitSession(ID) {
+            OpenSession(ID, NODE, "Example PC", DeviceTab.Files, files = FilesController(agent.relay, scope, app))
+        } }
+        onMain { requireNotNull(opened?.files).connect() }
+        agent.start()
+        answer(agent, agent.awaitSent("\"ls\""))
+        return agent
     }
 
     /** Opens a file session through the same registration as a selected Files tab. */

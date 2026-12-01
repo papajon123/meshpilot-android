@@ -19,6 +19,7 @@ import ru.papajon.meshcentralmobile.mesh.session.RelayConnection
 import ru.papajon.meshcentralmobile.mesh.session.RelayFrame
 import ru.papajon.meshcentralmobile.mesh.session.RelayPhase
 import ru.papajon.meshcentralmobile.mesh.session.RelayProtocol
+import ru.papajon.meshcentralmobile.mesh.session.RelayStatus
 
 enum class TerminalAuth { None, PasswordOrKey, KeyPassphrase }
 
@@ -31,6 +32,8 @@ data class TerminalState(
     val recorded: Boolean = false,
     val canReconnect: Boolean = false,
     val reopenRequired: Boolean = false,
+    /** The computer ended this agent session before it ever worked ([RelayStatus.refused]); its owner closes it. */
+    val refused: Boolean = false,
 )
 
 /** One terminal view with explicit, non-automatic reconnects. Own in a ViewModel, close when leaving. No saved state. */
@@ -146,7 +149,7 @@ class TerminalController(
                         auth = if (closed) TerminalAuth.None else mutableState.value.auth,
                     )
                     renderer?.setInputEnabled(ready)
-                    if (closed) finish(status.phase, status.message)
+                    if (closed) finish(status.phase, status.message, refused = !isSsh && status.refused)
                     else if (ready && !isSsh) sendSize()
                     else if (isSsh && status.phase == RelayPhase.Connected && !sshHandshakeStarted) {
                         sshHandshakeStarted = true
@@ -358,17 +361,27 @@ class TerminalController(
         if (disposed || !sessionActive) return
         finish(RelayPhase.Failed, UiText.Resource(message))
         connection.close()
+        // A send can fail because the computer has just ended the session: the relay publishes its end
+        // before it rejects the send, and finish() has already stopped watching the relay state. After
+        // close() that end is final, so show a refusal now instead of the generic failure.
+        showRelayRefusal(connection.state.value)
+    }
+
+    private fun showRelayRefusal(status: RelayStatus) {
+        if (isSsh || !status.refused || status.phase != RelayPhase.Failed) return
+        mutableState.value = mutableState.value.copy(refused = true,
+            message = status.message ?: UiText.Resource(R.string.relay_agent_refused))
     }
 
     private fun isCurrent(session: Int): Boolean =
         !disposed && sessionActive && session == generation
 
     /** Ends the current session without throwing away its pending output, scrollback or renderer. */
-    private fun finish(phase: RelayPhase, message: UiText?) {
+    private fun finish(phase: RelayPhase, message: UiText?, refused: Boolean = false) {
         endSessionLocked()
         mutableState.value = mutableState.value.copy(phase = phase, ready = false, awaitingShell = false,
             auth = TerminalAuth.None, message = message ?: mutableState.value.message,
-            canReconnect = connectionFactory != null && started && !disposed && !rendererBroken)
+            canReconnect = connectionFactory != null && started && !disposed && !rendererBroken, refused = refused)
         renderer?.setInputEnabled(false)
     }
 
