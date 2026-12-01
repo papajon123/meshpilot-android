@@ -97,6 +97,8 @@
     <string name="session_empty_action">К\u00A0списку компьютеров</string>
     <string name="session_action_show_controls">Показать панели</string>
     <string name="session_action_hide_controls">Скрыть панели</string>
+    <string name="session_remote_input_locked">Ввод пользователя компьютера заблокирован</string>
+    <string name="session_remote_input_locked_description">Мышь и клавиатура человека за компьютером заблокированы.</string>
     <string name="session_action_end">Завершить сеанс</string>
     <string name="session_rotate_hint">Поверните телефон, чтобы изображение стало крупнее</string>
     <string name="session_title_fallback">Сеанс</string>

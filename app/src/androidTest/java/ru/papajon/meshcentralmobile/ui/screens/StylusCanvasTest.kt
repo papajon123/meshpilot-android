@@ -101,7 +101,7 @@ class StylusCanvasTest {
                 if (shown.value) SessionCanvas(
                     RemoteDesktopState(device = device, connectionState = ConnectionState.Connected,
                         framebuffer = frame, remoteWidth = 400, remoteHeight = 400,
-                        handshakeComplete = true, inputLocked = !permitted.value),
+                        handshakeComplete = true, viewOnly = !permitted.value),
                     mode.value, dragArmed.value, { dragArmed.value = false }, scale, panX, panY,
                     { z, x, y -> scale = z; zoom = z; panX = x; panY = y }, {},
                     inputSink = input,

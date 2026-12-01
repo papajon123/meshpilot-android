@@ -91,6 +91,8 @@
     <string name="session_empty_action">컴퓨터 목록으로</string>
     <string name="session_action_show_controls">패널 표시</string>
     <string name="session_action_hide_controls">패널 숨기기</string>
+    <string name="session_remote_input_locked">컴퓨터 사용자 입력 잠김</string>
+    <string name="session_remote_input_locked_description">컴퓨터 앞 사용자의 마우스와 키보드가 잠겨 있습니다.</string>
     <string name="session_action_end">세션 종료</string>
     <string name="session_rotate_hint">휴대폰을 돌리면 화면이 커집니다</string>
     <string name="session_title_fallback">세션</string>

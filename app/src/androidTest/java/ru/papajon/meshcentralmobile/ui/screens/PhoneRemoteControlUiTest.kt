@@ -38,7 +38,7 @@ class PhoneRemoteControlUiTest {
         for (unavailable in listOf(state(phone.copy(remoteInput = PhoneRemoteInput.Unknown)),
             state(phone.copy(remoteInput = PhoneRemoteInput.Disabled)), state(phone.copy(remoteInput = PhoneRemoteInput.Unsupported)),
             state(phone.copy(rights = 256)), state(phone.copy(rights = 264)), state(phone.copy(rights = null)),
-            state(phone.copy(agentId = 3)), state().copy(inputLocked = true), state().copy(handshakeComplete = false),
+            state(phone.copy(agentId = 3)), state().copy(viewOnly = true), state().copy(handshakeComplete = false),
             state().copy(connectionState = ConnectionState.Reconnecting))) {
             compose.runOnIdle { current.value = unavailable }
             compose.onNodeWithTag("phone_control_panel").assertDoesNotExist()

@@ -1,5 +1,9 @@
 # Unreleased
 
+- When the computer user's mouse and keyboard are locked (the lock button in the MeshCentral web panel), the desktop
+  no longer turns view-only: taps, the keyboard and the bottom bar keep working, as they do in the web panel, and the
+  top bar shows "Computer user’s input locked" with a lock icon (GitHub issue 62). Only the Windows agent supports the
+  lock.
 - A terminal or file session that the computer ends before it ever started is now closed and frees its session slot,
   with the computer's own explanation when it gives one. This covers MeshCentral 1.3.2 agents that report "Failed to
   start…" without the refusal code, "PowerShell is not supported", and agents that end the session without a word.
@@ -20,6 +24,8 @@
 - Verified against the upstream MeshCentral 1.3.2 source and a fake Intel AMT relay; acceptance on a real Intel AMT
   device is still pending. Entering the user-consent code of Intel AMT in Client Control Mode is not supported (GitHub
   issue 51); Serial-over-LAN and IDE redirection are not included (GitHub issues 49 and 50).
+- An open Intel AMT desktop ends at once with the reason when the server reports the computer removed or refuses the
+  sign-in; other access changes during a session may apply with a delay (GitHub issue 58).
 
 # 0.13.1 — 2026-11-30
 

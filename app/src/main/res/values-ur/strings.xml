@@ -93,6 +93,8 @@
     <string name="session_empty_action">کمپیوٹرز کی فہرست پر جائیں</string>
     <string name="session_action_show_controls">پینل دکھائیں</string>
     <string name="session_action_hide_controls">پینل چھپائیں</string>
+    <string name="session_remote_input_locked">کمپیوٹر صارف کا ان پٹ مقفل ہے</string>
+    <string name="session_remote_input_locked_description">کمپیوٹر کے سامنے موجود شخص کا ماؤس اور کی بورڈ مقفل ہیں۔</string>
     <string name="session_action_end">سیشن ختم کریں</string>
     <string name="session_rotate_hint">تصویر بڑی کرنے کے لیے فون گھمائیں</string>
     <string name="session_title_fallback">سیشن</string>

@@ -301,7 +301,7 @@ and the real Android capture session.
 | 27 | Jumbo wrapper |
 | 65 | Alert text (a leading `.` means "log quietly") |
 | 82 | Display geometry: 10-byte records `id:u16, x:u16, y:u16, w:u16, h:u16` |
-| 87 | Input lock state: size must be 5, payload byte 0/1 |
+| 87 | Input lock state: size must be 5, payload byte 0/1. Locks the computer user's mouse and keyboard (Windows `BlockInput`), not the viewer |
 | 88 | Mouse cursor index: size must be 5 |
 
 ### Client to server
@@ -564,7 +564,7 @@ it. Replies are correlated to the node/request and superseded replies cannot res
 
 Input additionally requires a current online agent connection, right 8 and no right 256, 4096 or
 65536. The server's full-rights sentinel is handled explicitly. Unknown rights, lost control-channel
-state, a locked input stream and an incomplete desktop handshake cannot enable input. The relay
+state and an incomplete desktop handshake cannot enable input. The relay
 rechecks the latest device rights before sending; the agent still enforces owner consent separately.
 
 All integers are big endian. KVM 2 uses `00 02 00 0A 00 flags x:u16 y:u16` with absolute **framebuffer**
