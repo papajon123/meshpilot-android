@@ -42,7 +42,7 @@ class DoubleTapInputTest {
     private val mode = mutableStateOf(RemoteControlMode.DirectTouch)
     private val panX = mutableStateOf(0f)
     private val panY = mutableStateOf(0f)
-    private val inputLocked = mutableStateOf(false)
+    private val viewOnly = mutableStateOf(false)
     private val sheetDoubleClick = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private var nowMillis = 1_000L
 
@@ -167,7 +167,7 @@ class DoubleTapInputTest {
         // 400 px canvas, scale 0.5 x 2 = 1, left = (400 - 800) / 2 + 60 = -140, top = (400 - 600) / 2 - 40 = -140:
         // the canvas centre (200, 200) is remote (340, 340); the frame's centre (400, 300) is not visible there.
         val centre = "%04x%04x".format(340, 340)
-        assertEquals(RemoteViewport(400, 400, 800, 600, zoom = 2f, panX = 60f, panY = -40f).toRemote(200f, 200f), 340 to 340)
+        assertEquals(340 to 340, RemoteViewport(400, 400, 800, 600, zoom = 2f, panX = 60f, panY = -40f).visibleImageCentre())
         assertEquals(mesh.packets.toString(), listOf("02", "04", "02", "88", "04"), mesh.buttons().map { it.mask })
         assertEquals(mesh.packets.toString(), setOf(centre), mesh.buttons().map { it.point }.toSet())
         assertTrackpadTapAt(centre) { mesh.buttons().map { it.point } }
@@ -185,8 +185,29 @@ class DoubleTapInputTest {
         assertEquals(listOf("click $pointer", "double $pointer"), amt.calls.toList())
     }
 
-    @Test fun sheetDoubleClickSendsNothingWhileInputIsLocked() {
-        inputLocked.value = true
+    /**
+     * The centre of the picture on screen, not of the canvas: 1600x400 at scale 0.25 moved down by 140 takes
+     * canvas rows 290..390, so the canvas centre would hit remote row 0; the click goes to (800, 200).
+     */
+    @Test fun sheetDoubleClickWithoutAPointerUsesTheCentreOfThePictureNotOfTheCanvas() {
+        panY.value = 140f
+        canvas(mesh, remoteWidth = 1600, remoteHeight = 400)
+        pressSheetDoubleClick { mesh.buttons().size >= 5 }
+        val centre = "%04x%04x".format(800, 200)
+        assertEquals(mesh.packets.toString(), setOf(centre), mesh.buttons().map { it.point }.toSet())
+        assertTrackpadTapAt(centre) { mesh.buttons().map { it.point } }
+    }
+
+    /** No part of the picture on screen: nothing to aim at, so the button sends nothing and the pointer stays unset. */
+    @Test fun sheetDoubleClickSendsNothingWhenThePictureIsOffScreen() {
+        panY.value = 400f
+        canvas(mesh, remoteWidth = 1600, remoteHeight = 400)
+        pressSheetDoubleClick()
+        assertEquals(emptyList<String>(), mesh.packets.toList())
+    }
+
+    @Test fun sheetDoubleClickSendsNothingInViewOnly() {
+        viewOnly.value = true
         canvas(mesh)
         pressSheetDoubleClick()
         assertEquals(emptyList<String>(), mesh.packets.toList())
@@ -243,21 +264,26 @@ class DoubleTapInputTest {
         compose.waitForIdle()
     }
 
-    private fun canvas(sink: NativeRemoteInputSink, initialMode: RemoteControlMode = RemoteControlMode.DirectTouch) {
+    private fun canvas(
+        sink: NativeRemoteInputSink,
+        initialMode: RemoteControlMode = RemoteControlMode.DirectTouch,
+        remoteWidth: Int = 800,
+        remoteHeight: Int = 600,
+    ) {
         mode.value = initialMode
-        val frame = Bitmap.createBitmap(800, 600, Bitmap.Config.ARGB_8888)
+        val frame = Bitmap.createBitmap(remoteWidth, remoteHeight, Bitmap.Config.ARGB_8888)
         compose.setContent {
-            // 400 px for 800 remote pixels: scale 0.5, so pointer positions map back exactly.
+            // 400 px: scale 0.5 for 800 remote pixels (0.25 for 1600), so pointer positions map back exactly.
             val size = with(LocalDensity.current) { 400.toDp() }
             MeshCentralMobileTheme {
                 SessionCanvas(
                     desktopState = RemoteDesktopState(
                         connectionState = ConnectionState.Connected,
                         framebuffer = frame,
-                        remoteWidth = 800,
-                        remoteHeight = 600,
+                        remoteWidth = remoteWidth,
+                        remoteHeight = remoteHeight,
                         handshakeComplete = true,
-                        inputLocked = inputLocked.value,
+                        viewOnly = viewOnly.value,
                     ),
                     mode = mode.value,
                     dragArmed = false,

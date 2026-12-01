@@ -5,7 +5,8 @@
   app sends both clicks with the double-click signal in the MeshCentral web client's order; macOS keeps working as
   before. Two quick taps less than 16 dp apart count as a double click, even over different small items; farther
   apart, or with the view or pointer moved in between, they stay two clicks. The **Double click** button clicks at the
-  drawn pointer, or at the centre of the visible area before there is one, instead of the centre of the whole screen.
+  drawn pointer, or at the centre of the visible part of the picture before there is one, instead of the centre of the
+  whole screen.
 - When the computer user's mouse and keyboard are locked (the lock button in the MeshCentral web panel), the desktop
   no longer turns view-only: taps, the keyboard and the bottom bar keep working, as they do in the web panel, and the
   top bar shows "Computer user’s input locked" with a lock icon (GitHub issue 62). Only the Windows agent supports the

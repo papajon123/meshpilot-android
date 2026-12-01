@@ -1026,16 +1026,16 @@ internal fun SessionCanvas(
     val currentOnDragConsumed by rememberUpdatedState(onDragConsumed)
     val currentInputEnabled by rememberUpdatedState(desktopState.inputEnabled)
     val currentHasFrame by rememberUpdatedState(desktopState.hasFrame)
-    // Double click from the pointer sheet: at the drawn pointer, or at the centre of the visible area
-    // before there is one. The pointer and the trackpad's origin then sit where the clicks went.
+    // Double click from the pointer sheet: at the drawn pointer, or at the centre of the visible part of
+    // the picture before there is one (nothing when none of it is visible). The pointer and the
+    // trackpad's origin then sit where the clicks went.
     // Same keys as remoteCursor, so the effect always writes the current pointer state.
     LaunchedEffect(doubleClickRequests, inputSink, desktopState.device?.nodeId, desktopState.attempt,
         desktopState.remoteWidth, desktopState.remoteHeight) {
         doubleClickRequests.collect {
             if (!currentInputEnabled || !currentHasFrame) return@collect
-            val view = currentViewport
             val target = if (remoteCursor != Offset.Unspecified) remoteCursor.x.toInt() to remoteCursor.y.toInt()
-                else view.toRemote(view.availableLeft + view.availableWidth / 2f, view.availableTop + view.availableHeight / 2f)
+                else currentViewport.visibleImageCentre() ?: return@collect
             if (inputSink.sendMouseDoubleClick(target.first, target.second)) {
                 remoteCursor = Offset(target.first.toFloat(), target.second.toFloat())
                 forgetFirstTap()
