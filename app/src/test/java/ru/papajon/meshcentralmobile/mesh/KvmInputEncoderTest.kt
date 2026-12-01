@@ -97,10 +97,18 @@ class KvmInputEncoderTest {
     }
 
     @Test
-    fun mouseDoubleClickUsesHardcodedMask() {
-        assertArrayEquals(
-            bytes(0x00, 0x02, 0x00, 0x0A, 0x00, 0x88, 0x00, 0x01, 0x00, 0x02),
-            KvmInputEncoder.mouseDoubleClick(1, 2).single(),
+    fun mouseDoubleClickSendsTwoClicksThenTheHardcodedMask() {
+        // Same order as the MeshCentral web client: mousedown, mouseup, mousedown, mouseup, dblclick.
+        val down = bytes(0x00, 0x02, 0x00, 0x0A, 0x00, 0x02, 0x00, 0x01, 0x00, 0x02)
+        val up = bytes(0x00, 0x02, 0x00, 0x0A, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02)
+        val marker = bytes(0x00, 0x02, 0x00, 0x0A, 0x00, 0x88, 0x00, 0x01, 0x00, 0x02)
+        assertEquals(
+            listOf(down, up, down, up, marker).map { it.toList() },
+            KvmInputEncoder.mouseDoubleClick(1, 2).map { it.toList() },
+        )
+        assertEquals(
+            listOf(down, up, marker).map { it.toList() },
+            KvmInputEncoder.mouseSecondClick(1, 2).map { it.toList() },
         )
     }
 

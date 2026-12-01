@@ -320,6 +320,11 @@ and the real Android capture session.
 | 87 | Input lock: 0 unlock, 1 lock, 2 query |
 
 Mouse buttons: left `0x02`/`0x04`, right `0x08`/`0x10`, middle `0x20`/`0x40`, double click `0x88`.
+`0x88` alone is not a double click: Mesh Agent ignores it on Windows (`meshcore/KVM/Windows/input.c` `MouseAction`)
+and Linux (`meshcore/KVM/Linux/linux_events.c`, `linux_events_evdev.c`), and only macOS
+(`meshcore/KVM/MacOS/mac_events.c`) posts it as a click with click count 2. Like the browser, which sends the
+`mousedown`/`mouseup` pairs of both clicks before `dblclick`, the app sends a double click as left down, up, down,
+up, then `0x88`, all at the first click's point (issue 61).
 Mouse coordinates are **absolute framebuffer pixels** (`obj.SendMouseMsg` uses canvas coordinates directly).
 Negative wheel deltas use MeshCentral's complement form (`255 - (abs >> 8)`, `255 - (abs & 0xFF)`), not
 two's complement.

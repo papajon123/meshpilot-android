@@ -35,6 +35,16 @@ class StylusRelayInputTest {
         assertEquals("0002000a0010000a0014", packets.poll(3, TimeUnit.SECONDS))
     }
 
+    /** The pointer sheet's Double click button and a double tap's second tap (issue 61). */
+    @Test fun doubleClickSendsFullClicksBeforeTheMarker() = withRelay { relay, _, packets ->
+        val down = "0002000a0002006400c8"; val up = "0002000a0004006400c8"; val marker = "0002000a0088006400c8"
+        assertTrue(relay.sendDoubleClick(100, 200))
+        assertEquals(listOf(down, up, down, up, marker), (1..5).map { packets.poll(3, TimeUnit.SECONDS) })
+        assertTrue(relay.sendMouseSecondClick(100, 200))
+        assertEquals(listOf(down, up, marker), (1..3).map { packets.poll(3, TimeUnit.SECONDS) })
+        assertNull(packets.poll(100, TimeUnit.MILLISECONDS))
+    }
+
     private fun withRelay(check: (MeshDesktopRelay, WebSocket, LinkedBlockingQueue<String>) -> Unit) {
         val server = MockWebServer()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

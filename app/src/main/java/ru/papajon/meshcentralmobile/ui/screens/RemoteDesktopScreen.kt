@@ -973,6 +973,7 @@ internal fun SessionCanvas(
     // Double-tap detection state, kept across gestures.
     var lastTapUpMillis by remember { mutableStateOf(0L) }
     var lastTapPosition by remember { mutableStateOf(Offset.Zero) }
+    var lastTapRemote by remember { mutableStateOf(0 to 0) }
     val density = androidx.compose.ui.platform.LocalDensity.current
 
     val viewport = RemoteViewport(
@@ -1373,13 +1374,17 @@ internal fun SessionCanvas(
                                         SessionGesturePolicy.isDoubleTap(lastTapUpMillis, now) &&
                                         (downPosition - lastTapPosition).getDistance() <= slopPx * 2
                                     if (doubleClick) {
-                                        inputSink.sendMouseDoubleClick(remote.first, remote.second)
+                                        // Windows and Linux pair clicks only a few pixels apart: repeat the first point.
+                                        val first = lastTapRemote
+                                        remoteCursor = Offset(first.first.toFloat(), first.second.toFloat())
+                                        inputSink.sendMouseSecondClick(first.first, first.second)
                                         lastTapUpMillis = 0L
                                     } else {
                                         inputSink.sendMouseClick(remote.first, remote.second, button)
                                         if (upAction == SessionGestureAction.LeftClick && !multiTouch) {
                                             lastTapUpMillis = now
                                             lastTapPosition = downPosition
+                                            lastTapRemote = remote
                                         }
                                     }
                                 }

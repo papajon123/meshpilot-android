@@ -1,3 +1,10 @@
+# Unreleased
+
+- A double tap on a Windows or Linux computer now double-clicks, so folders, files and shortcuts open; before, it
+  acted as a single click. The **Double click** button in the pointer sheet works there too (GitHub issue 61). The
+  app sends two full clicks followed by the double-click signal, as the MeshCentral web client does; macOS keeps
+  working as before.
+
 # 0.14.0 — 2026-11-30
 
 - Intel AMT remote desktop (GitHub issue 29): for a computer whose MeshCentral server reports Intel AMT, the device
