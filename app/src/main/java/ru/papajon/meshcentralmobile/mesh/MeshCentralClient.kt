@@ -1982,7 +1982,13 @@ class MeshCentralClient(
                     }
                 }
 
-                is NodeUpdated -> handleNodeEvent(event.event)
+                is NodeUpdated -> {
+                    handleNodeEvent(event.event)
+                    // The server's own `removenode`: ends an Intel AMT desktop on this device whatever the list state.
+                    (event.event as? MeshNodeEvent.NodeRemoved)?.let {
+                        amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.Removed(it.nodeId))
+                    }
+                }
 
                 is ClipMessage -> handleClipboardMessage(event)
 
@@ -2039,6 +2045,7 @@ class MeshCentralClient(
                     message = reason,
                 )
             }
+            if (authRejected) amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.SignInRefused)
             reconnectControl(R.string.runtime_control_failure_reconnecting,
                 ConnectionRetryPolicy.isNetworkFailure(t, response?.code, opened, networkAvailable))
         }
@@ -2104,6 +2111,7 @@ class MeshCentralClient(
                 message = description,
             )
         }
+        if (authRejected) amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.SignInRefused)
         controlSocket?.close(1000, null)
     }
 
