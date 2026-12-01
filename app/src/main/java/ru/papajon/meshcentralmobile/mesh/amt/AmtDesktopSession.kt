@@ -87,6 +87,9 @@ class AmtDesktopSession(
 
     val active: Boolean get() = device != null
 
+    /** The device of a session that has not lost access, for the client's addressed check. */
+    val checkedNodeId: String? get() = synchronized(lock) { device?.nodeId?.takeIf { lostAccess == null && !ended } }
+
     /**
      * Opens a new session for the device as the current list knows it and returns its generation for
      * [failures], or null when the list does not admit it. The lookup happens under the lock that

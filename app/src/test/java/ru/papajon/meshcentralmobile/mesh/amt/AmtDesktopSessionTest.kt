@@ -342,13 +342,14 @@ class AmtDesktopSessionTest {
         assertEnded(socket, 1L, R.string.relay_sign_in_required)
     }
 
-    @Test fun aCompleteListEndsOnlyTheSessionOfAnAbsentDevice() {
+    @Test fun aSignalForAnotherDeviceLeavesTheSessionAlone() {
         val socket = streaming()
-        session.onAccessLost(AmtAccessLoss.AbsentFromCompleteList(setOf(device.nodeId, "node//other")))
         session.onAccessLost(AmtAccessLoss.Removed("node//other"))
         assertFalse(socket.closed || socket.cancelled)
         assertTrue(reported.isEmpty())
-        session.onAccessLost(AmtAccessLoss.AbsentFromCompleteList(setOf("node//other")))
+        assertEquals(device.nodeId, session.checkedNodeId)
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertNull("An ended session needs no further check", session.checkedNodeId)
         assertEnded(socket, 1L, R.string.device_missing)
     }
 
@@ -422,22 +423,22 @@ class AmtDesktopSessionTest {
         assertEquals(2, sockets.size)
     }
 
-    @Test fun onlyAServerListWithEverythingConfirmsAbsence() {
+    @Test fun onlyAServerListMeantToHoldEverythingWarrantsACheck() {
         fun page(limit: Int?, returned: Int, skip: Int = 0, filter: String = "", collecting: Boolean = false,
                  ids: Set<String>? = null, localSearch: Boolean = false) =
             ru.papajon.meshcentralmobile.mesh.DevicePage(limit, skip, null, returned, filter, collecting,
                 requestedIds = ids, localSearch = localSearch)
-        assertTrue(AmtAccessLoss.confirmsAbsence(page(null, 3)))
-        assertTrue(AmtAccessLoss.confirmsAbsence(page(50, 3)))
-        assertTrue(AmtAccessLoss.confirmsAbsence(page(1, 0)))
-        assertTrue(AmtAccessLoss.confirmsAbsence(page(50, 120, collecting = true)))
-        assertFalse(AmtAccessLoss.confirmsAbsence(page(50, 50)))
-        assertFalse(AmtAccessLoss.confirmsAbsence(page(50, 3, skip = 50)))
-        assertFalse(AmtAccessLoss.confirmsAbsence(page(50, 3, filter = "cafe")))
-        assertFalse(AmtAccessLoss.confirmsAbsence(page(50, 3, collecting = true, filter = "cafe")))
-        assertFalse(AmtAccessLoss.confirmsAbsence(page(50, 0, ids = emptySet())))
-        assertFalse(AmtAccessLoss.confirmsAbsence(page(null, 0, ids = setOf("node//other"))))
-        assertFalse(AmtAccessLoss.confirmsAbsence(page(50, 3, localSearch = true)))
+        assertTrue(AmtAccessLoss.warrantsCheck(page(null, 3)))
+        assertTrue(AmtAccessLoss.warrantsCheck(page(50, 3)))
+        assertTrue(AmtAccessLoss.warrantsCheck(page(1, 0)))
+        assertTrue(AmtAccessLoss.warrantsCheck(page(50, 120, collecting = true)))
+        assertFalse(AmtAccessLoss.warrantsCheck(page(50, 50)))
+        assertFalse(AmtAccessLoss.warrantsCheck(page(50, 3, skip = 50)))
+        assertFalse(AmtAccessLoss.warrantsCheck(page(50, 3, filter = "cafe")))
+        assertFalse(AmtAccessLoss.warrantsCheck(page(50, 3, collecting = true, filter = "cafe")))
+        assertFalse(AmtAccessLoss.warrantsCheck(page(50, 0, ids = emptySet())))
+        assertFalse(AmtAccessLoss.warrantsCheck(page(null, 0, ids = setOf("node//other"))))
+        assertFalse(AmtAccessLoss.warrantsCheck(page(50, 3, localSearch = true)))
     }
 
     @Test fun theListAdmitsOnlyACurrentSignedInListing() {

@@ -461,6 +461,25 @@ class MeshCentralClient(
         }
     }
 
+    private var amtCheckJob: Job? = null
+
+    /**
+     * The addressed check of an Intel AMT device that a complete list did not show: two reads by ID a
+     * second apart ([readAddressedDevice]). Only their confirmed absence ends the session, through
+     * `NodeRemoved`; a found device is put back into the list.
+     */
+    private fun checkAmtDevice(nodeId: String) {
+        if (amtCheckJob?.isActive == true) return
+        amtCheckJob = scope.launch {
+            try { resolveDevice(nodeId, refresh = true) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                // An unanswered check confirms nothing; the next complete list checks again.
+                ru.papajon.meshcentralmobile.model.FailureLog.record(TAG, "Intel AMT device check", failure)
+            }
+        }
+    }
+
     private fun retainedDeviceIds(): Set<String> = additionalRelays.map { it.nodeId }.toSet() +
         chatDeviceIds.values + listOfNotNull(selectedDeviceId, desktopState.value.device?.nodeId)
     fun setDeviceBrowserFilter(filter: DeviceBrowserFilter) { _clientState.update { it.copy(deviceBrowserFilter = filter) } }
@@ -1939,10 +1958,13 @@ class MeshCentralClient(
                     nodesTimeout?.cancel()
                     nodesWatchdog.complete()
                     if (deferredNodes == null) result.page?.let { requestedNodes = DeferredNodes(it.filter, it.collecting, it.skip, it.requestedIds) }
-                    // A complete, unfiltered server answer confirms that an absent device is gone; a partial
-                    // or filtered one keeps the devices of open sessions.
-                    val complete = result.page?.let(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss::confirmsAbsence) == true
-                    val devices = mergeNodes(incoming, replaceAll = true, retainActive = !complete)
+                    // A complete answer without the Intel AMT device is only a reason to check it by ID:
+                    // MeshCentral answers a database error with an ordinary empty list, and collected pages
+                    // can miss a device that shifted between reads.
+                    val checkAmt = amtDesktop.checkedNodeId?.takeIf { id ->
+                        result.page?.let(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss::warrantsCheck) == true && incoming.none { it.nodeId == id }
+                    }
+                    val devices = mergeNodes(incoming, replaceAll = true)
                     phoneInfoRequests.keys.retainAll(devices.map { it.nodeId }.toSet())
                     taskToolsBroker.nodesSnapshot(incoming)
                     _clientState.update {
@@ -1963,7 +1985,7 @@ class MeshCentralClient(
                             ),
                         )
                     }
-                    if (complete) amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.AbsentFromCompleteList(incoming.map { it.nodeId }.toSet()))
+                    checkAmt?.let(::checkAmtDevice)
                     syncPhoneDesktop()
                     desktopState.value.device?.takeIf { it.isAndroidAgent && it.remoteInput == PhoneRemoteInput.Unknown }
                         ?.let { refreshPhoneInput(it.nodeId) }

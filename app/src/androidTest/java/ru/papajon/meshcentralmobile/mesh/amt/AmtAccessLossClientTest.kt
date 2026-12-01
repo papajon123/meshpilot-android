@@ -118,6 +118,50 @@ class AmtAccessLossClientTest {
         f.assertEnded(relay, R.string.amt_reason_denied)
     }
 
+    // A complete list without the device only starts the addressed check: two reads by ID a second apart.
+
+    @Test fun aDatabaseErrorAnsweredAsAnEmptyListEndsNoSession() = fixture { f ->
+        val relay = f.stream()
+        val agent = f.agentSessions()
+        f.emptyNextListing = true
+        val listings = f.listings.get()
+        f.client.refreshDevices()
+        await { f.listings.get() > listings && f.readsById.get() >= 1 }
+        await { f.client.clientState.value.resolvingDeviceIds.isEmpty() }
+        f.assertAlive(relay, agent)
+    }
+
+    @Test fun aDeviceThatShiftsBetweenCollectedPagesEndsNoSession() = fixture { f ->
+        val relay = f.stream()
+        val agent = f.agentSessions()
+        // A one-device page: the first read returns the other computer, which then disappears, so the
+        // Intel AMT computer shifts onto the page that was already read.
+        f.limit = 1
+        f.putFirst(OTHER, "Another computer")
+        f.afterListing = { f.afterListing = null; f.devices.remove(OTHER) }
+        f.client.searchDevices("", true)
+        await { f.client.clientState.value.let { it.devicesCurrent && it.devicePage.collecting && !it.devicePage.loading } }
+        await { f.readsById.get() >= 1 && f.client.clientState.value.resolvingDeviceIds.isEmpty() }
+        f.assertAlive(relay, agent)
+    }
+
+    @Test fun aCompleteListWithoutTheDeviceEndsTheSessionOnlyAfterTheCheckConfirmsIt() = fixture { f ->
+        val relay = f.stream()
+        f.devices.remove(NODE)
+        f.client.refreshDevices()
+        f.assertEnded(relay, R.string.device_missing)
+        assertTrue("Absence is confirmed by two reads by ID", f.readsById.get() >= 2)
+    }
+
+    @Test fun aCompleteListWithoutTheDeviceWhileTheCheckFindsItEndsNoSession() = fixture { f ->
+        val relay = f.stream()
+        val agent = f.agentSessions()
+        f.hideFromListings = true
+        f.client.refreshDevices()
+        await { f.readsById.get() >= 1 && f.client.clientState.value.resolvingDeviceIds.isEmpty() }
+        f.assertAlive(relay, agent)
+    }
+
     // A transport drop reconnects the control channel; the session survives every list it gets back
     // unless that list is the server's complete, unfiltered answer without the device.
 
@@ -183,6 +227,16 @@ class AmtAccessLossClientTest {
         @Volatile var rights = -1
         @Volatile var holdNodes = false
         @Volatile var streamOnOpen = true
+        /** Listings (not reads by ID) leave the Intel AMT computer out, though it is reachable. */
+        @Volatile var hideFromListings = false
+        /** The next listing is MeshCentral's answer to a database error: an ordinary, empty `nodes`. */
+        @Volatile var emptyNextListing = false
+        /** Runs after a listing is answered, before the next request: lets devices shift between pages. */
+        @Volatile var afterListing: (() -> Unit)? = null
+        val listings = java.util.concurrent.atomic.AtomicInteger()
+        val readsById = java.util.concurrent.atomic.AtomicInteger()
+        /** Mesh Agent terminal and file relays, server side. */
+        val agentRelays = CopyOnWriteArrayList<WebSocket>()
         val held = CopyOnWriteArrayList<JSONObject>()
         val relays = CopyOnWriteArrayList<Relay>()
         val failures = CopyOnWriteArrayList<AmtSessionFailure>()
@@ -193,7 +247,7 @@ class AmtAccessLossClientTest {
             val rest = LinkedHashMap(devices); devices.clear(); devices[id] = node(id, name); devices.putAll(rest)
         }
 
-        fun node(id: String, name: String) = JSONObject().put("_id", id).put("name", name).put("meshid", MESH).put("conn", 4)
+        fun node(id: String, name: String) = JSONObject().put("_id", id).put("name", name).put("meshid", MESH).put("conn", 5)
             .put("mtype", 2).put("agent", JSONObject().put("id", 3).put("caps", 15))
             .put("intelamt", JSONObject().put("state", 2).put("ver", "16.1.25").put("sku", 16392).put("tls", 0).put("user", "admin"))
         fun meshes(responseId: String? = null) = JSONObject().put("action", "meshes").put("meshes", JSONArray().put(JSONObject()
@@ -213,8 +267,11 @@ class AmtAccessLossClientTest {
             val id = request.optString("id").takeIf { it.isNotEmpty() }
             val filter = request.optString("filter").lowercase()
             val skip = request.optInt("skip", 0)
-            val all = synchronized(devices) { devices.values.toList() }
+            if (id == null) listings.incrementAndGet() else if (!id.startsWith("android-events-")) readsById.incrementAndGet()
+            val databaseError = id == null && emptyNextListing.also { if (it) emptyNextListing = false }
+            val all = if (databaseError) emptyList() else synchronized(devices) { devices.values.toList() }
                 .filter { (id == null || it.getString("_id") == id) && (filter.isEmpty() || it.getString("name").lowercase().contains(filter)) }
+                .filter { id != null || !hideFromListings || it.getString("_id") != NODE }
             return JSONObject().put("action", "nodes").put("responseid", request.optString("responseid")).put("skip", skip)
                 .put("limit", limit).put("filter", request.optString("filter")).put("totalcount", all.size)
                 .put("nodes", JSONObject().put(MESH, JSONArray(all.drop(skip).take(limit)))).toString()
@@ -225,6 +282,12 @@ class AmtAccessLossClientTest {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val path = request.requestUrl?.encodedPath
+                    if (path == "/meshrelay.ashx") {
+                        return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: Response) { agentRelays += webSocket; webSocket.send("c") }
+                            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
+                        })
+                    }
                     if (path == "/webrelay.ashx") {
                         assertEquals("2", request.requestUrl?.queryParameter("p"))
                         assertEquals(NODE, request.requestUrl?.queryParameter("host"))
@@ -252,7 +315,7 @@ class AmtAccessLossClientTest {
                             val message = JSONObject(text)
                             when (message.optString("action")) {
                                 "nodes" -> if (holdNodes && !message.optString("id").startsWith("android-events-")) held += message
-                                    else webSocket.send(answer(message))
+                                    else { webSocket.send(answer(message)); if (message.optString("id").isEmpty()) afterListing?.invoke() }
                                 "meshes" -> if (message.has("responseid")) webSocket.send(meshes(message.getString("responseid")))
                             }
                         }
@@ -260,6 +323,29 @@ class AmtAccessLossClientTest {
                     })
                 }
             }
+        }
+
+        /** Opens a Mesh Agent terminal and file session on the same computer; both reach Connected. */
+        fun agentSessions(): List<ru.papajon.meshcentralmobile.mesh.session.RelayConnection> {
+            val opened = listOf(ru.papajon.meshcentralmobile.mesh.session.RelayProtocol.AgentTerminal,
+                ru.papajon.meshcentralmobile.mesh.session.RelayProtocol.AgentFiles).map { client.createRelayConnection(listed(), it).also { c -> c.connect() } }
+            await { opened.all { it.state.value.phase == ru.papajon.meshcentralmobile.mesh.session.RelayPhase.Connected } && agentRelays.size == 2 }
+            return opened
+        }
+
+        /**
+         * Nothing ended: the Intel AMT relay is open with its frame and input, no failure was reported,
+         * the device is listed, and both agent sessions take a frame after the list update.
+         */
+        fun assertAlive(relay: Relay, agent: List<ru.papajon.meshcentralmobile.mesh.session.RelayConnection>) {
+            await { client.clientState.value.devices.any { it.nodeId == NODE } && !client.desktopState.value.viewOnly }
+            agentRelays.forEach { it.send(ByteString.of(1, 2, 3)) }
+            Thread.sleep(500)
+            assertFalse("The Intel AMT relay was closed", relay.closed)
+            assertTrue(failures.isEmpty())
+            assertEquals(ConnectionState.Connected, client.desktopState.value.connectionState)
+            assertNotNull(client.desktopState.value.framebuffer)
+            agent.forEach { assertEquals("${it.protocol} ended", ru.papajon.meshcentralmobile.mesh.session.RelayPhase.Connected, it.state.value.phase) }
         }
 
         /** Opens the Intel AMT desktop and waits for a drawn frame in a real bitmap. */

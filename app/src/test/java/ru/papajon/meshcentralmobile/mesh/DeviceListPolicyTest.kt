@@ -92,13 +92,14 @@ class DeviceListPolicyTest {
         assertEquals(listOf(next), DeviceListPolicy.retainSnapshot(listOf(next),result,emptySet(),selected.nodeId,false,true))
     }
 
-    @Test fun openSessionDevicesAreKeptUnlessTheServerConfirmedTheirAbsence() {
+    @Test fun openSessionDevicesAreKeptByALocalEmptySelectionAndAPagedServerAnswer() {
         val active = node("node//active")
         val next = node("node//next")
-        // A local empty selection keeps them even before the page limit is known again.
+        // A locally built empty selection keeps them even before the page limit is known again.
         assertTrue(DeviceListPolicy.retainSnapshot(emptyList(), listOf(active), setOf(active.nodeId), null, false, false, retainActive = true).contains(active))
-        // A complete, unfiltered server answer without the device drops it, even on a paged server.
-        assertEquals(listOf(next), DeviceListPolicy.retainSnapshot(listOf(next), listOf(active), setOf(active.nodeId), active.nodeId, true, true, retainActive = false))
+        // Any answer of a paged server keeps them, a complete one included: only `removenode` or a
+        // confirmed addressed read removes an open session's device.
+        assertTrue(DeviceListPolicy.retainSnapshot(listOf(next), listOf(active), setOf(active.nodeId), null, true, true).contains(active))
     }
 
     @Test fun androidInputIsNeverCarriedAcrossReconnectOrOnOrdinaryServer() {
