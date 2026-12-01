@@ -276,7 +276,8 @@ internal class ManagedRelayConnection(
         consentWaiting = false
         agentText = null
         timeoutJob?.cancel()
-        mutableState.value = mutableState.value.copy(phase = RelayPhase.Connected, message = null)
+        mutableState.value = mutableState.value.copy(phase = RelayPhase.Connected, message = null,
+            consentGrants = mutableState.value.consentGrants + 1)
     }
 
     private inner class Listener : WebSocketListener() {

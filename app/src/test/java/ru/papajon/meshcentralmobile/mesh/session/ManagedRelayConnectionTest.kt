@@ -35,6 +35,8 @@ class ManagedRelayConnectionTest {
         f.text("""{"ctrlChannel":"102938","type":"console","msg":null}""")
         assertEquals(RelayPhase.Connected, f.connection.state.value.phase)
         assertNull(f.connection.state.value.message)
+        // The grant makes Connected a new value, so a collector that missed the wait still sees it.
+        assertEquals(1, f.connection.state.value.consentGrants)
         assertTrue(f.connection.sendText("allowed-input"))
         assertEquals(1, f.factory.socket.sentText.count { it == "5" })
     }

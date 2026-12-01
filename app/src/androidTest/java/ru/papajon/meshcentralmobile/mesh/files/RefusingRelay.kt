@@ -64,8 +64,13 @@ internal class RefusingRelay(
     /** The relay ends: buffered and future frames are dropped (ManagedRelayConnection.finish). */
     fun cancelFrames() { ended = true; input.cancel() }
 
-    /** The computer user grants consent. */
-    fun grant() { state.value = RelayStatus(RelayPhase.Connected) }
+    @Volatile private var grants = 0
+
+    /** The agent asks for consent: the relay waits and refuses sends. */
+    fun ask() { state.value = RelayStatus(RelayPhase.Waiting, UiText.resource(R.string.consent_waiting)) }
+
+    /** The computer user grants consent: Connected again, a new value for the grant (ManagedRelayConnection). */
+    fun grant() { state.value = RelayStatus(RelayPhase.Connected, consentGrants = ++grants) }
 
     /** The agent's refusal reaches the relay state: it ended the session before its first payload frame. */
     fun refuse(reason: UiText = UiText.resource(R.string.relay_agent_refused)) {

@@ -7,6 +7,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -59,6 +60,12 @@ class TerminalRefusalTest {
             return true
         }
         override fun sendBinary(value: ByteArray) = sendText("")
+        private var grants = 0
+        /** The agent asks for consent: the relay waits and refuses sends. */
+        fun ask() { state.value = RelayStatus(RelayPhase.Waiting, UiText.resource(R.string.consent_waiting)) }
+        /** The agent grants consent: Connected again, a new value for the grant (ManagedRelayConnection). */
+        fun grant() { state.value = RelayStatus(RelayPhase.Connected, consentGrants = ++grants) }
+        fun termsizes() = sent.filter { it.contains("termsize") }.map { JSONObject(it) }
         override fun close() = end(RelayStatus(RelayPhase.Closed))
         fun end(status: RelayStatus) {
             if (ended) return
@@ -211,6 +218,39 @@ class TerminalRefusalTest {
             assertEquals(reason, controller.state.value.message)
             assertTrue(controller.state.value.canReconnect)
         } finally { controller.close(); scope.cancel() }
+    }
+
+    // The first size was accepted before the agent asked for consent; the agent may have dropped it
+    // (no terminal existed yet). After the grant it gets the latest size once.
+
+    @Test fun aResizeDuringAConsentWaitIsSentOnceWithTheNewSizeAfterTheGrant() = withTerminal { relay, controller ->
+        controller.connect()
+        assertEquals(1, relay.termsizes().size)
+        relay.ask()
+        assertFalse(controller.state.value.ready)
+        controller.resize(120, 40, 1200, 800)
+        assertEquals(1, relay.termsizes().size) // Stored while the relay waits.
+        relay.grant()
+        val sizes = relay.termsizes()
+        assertEquals(2, sizes.size)
+        assertEquals(120, sizes.last().getInt("cols"))
+        assertEquals(40, sizes.last().getInt("rows"))
+        assertTrue(controller.state.value.ready)
+    }
+
+    @Test fun theSizeIsSentAgainOnceAfterAGrant() = withTerminal { relay, controller ->
+        controller.connect()
+        relay.ask()
+        relay.grant()
+        val sizes = relay.termsizes()
+        assertEquals(2, sizes.size)
+        assertEquals(sizes.first().toString(), sizes.last().toString())
+    }
+
+    @Test fun aGrantWhoseWaitTheTerminalNeverSawStillResendsTheSizeOnce() = withTerminal { relay, controller ->
+        controller.connect()
+        relay.grant() // The wait and the grant came between two reads of the state.
+        assertEquals(2, relay.termsizes().size)
     }
 
     @Test fun anSshTerminalIsNeverRefused() = withTerminal(RelayProtocol.SshTerminal) { relay, controller ->

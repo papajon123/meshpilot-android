@@ -103,6 +103,12 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
     private var consentJob: Job? = null
     /** The agent answered a listing in this session, on any of its connections: a later refusal does not close it. */
     private var worked = false
+    /**
+     * The relay's consent grant count ([RelayStatus.consentGrants]) when the first listing was sent, -1
+     * before. Until a listing is answered, a later grant lists again: the agent may have dropped one
+     * sent before consent.
+     */
+    private var listedGrants = -1
     private var operation: CompletableDeferred<*>? = null
     private var deletionSent = false
     private var batchOwner: Any? = null
@@ -219,7 +225,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                             timeout?.cancel()
                             mutable.value = mutable.value.copy(connected = false, busy = true, message = status.message)
                         }
-                        RelayPhase.Connected -> if (!sftp && !mutable.value.connected && !closed.get()) startListing(source)
+                        RelayPhase.Connected -> if (!sftp && !closed.get() && needsListing(status)) startListing(source, status.consentGrants)
                         RelayPhase.Closed, RelayPhase.Failed -> {
                             val reason = (status.message as? UiText.Resource)?.id
                             // Keep the computer's reason: the workspace closes refused sessions.
@@ -237,11 +243,15 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         source.connect()
     }
 
-    /** The first listing of a Connected agent relay. Runs under the mutex. */
-    private suspend fun startListing(source: RelayConnection) {
+    /** The first listing is due: not sent on this connection yet, or sent before a consent grant and unanswered. */
+    private fun needsListing(status: RelayStatus): Boolean =
+        !mutable.value.connected || (!worked && status.consentGrants != listedGrants)
+
+    /** The first listing of a Connected agent relay, for its consent grant count [grants]. Runs under the mutex. */
+    private suspend fun startListing(source: RelayConnection, grants: Int) {
         mutable.value = mutable.value.copy(connected = true)
         guarded {
-            try { list("") }
+            try { list(""); listedGrants = grants }
             catch (rejected: SendRejected) {
                 // An open relay refuses a send only while it is not Connected: the agent asked for consent
                 // after the relay reported Connected. The consent result decides the session, not this
@@ -260,16 +270,15 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
 
     /**
      * Lists once the relay is Connected again, also when consent was granted before this started. The
-     * state collector may never see that change: the relay returns to a Connected status equal to the one
-     * it already handled. Whichever lists first wins (`connected`, under the mutex). An end is left to
-     * the collector.
+     * state collector sees the grant too, as a new Connected status ([RelayStatus.consentGrants]);
+     * whichever lists first wins ([needsListing], under the mutex). An end is left to the collector.
      */
     private fun listAfterConsent(source: RelayConnection) {
         consentJob?.cancel()
         consentJob = worker.launch {
             val next = source.state.first { it.phase == RelayPhase.Connected || it.ended }
             withCurrent(source) {
-                if (next.phase == RelayPhase.Connected && !closed.get() && !mutable.value.connected) startListing(source)
+                if (next.phase == RelayPhase.Connected && !closed.get() && needsListing(next)) startListing(source, next.consentGrants)
             }
         }
     }
@@ -476,7 +485,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             check(fresh.protocol == connection.protocol && fresh.androidFiles == androidPhone)
             frameJob?.cancel(); stateJob?.cancel(); consentJob?.cancel(); connection.close()
             connection = fresh
-            closed.set(false); started.set(false)
+            closed.set(false); started.set(false); listedGrants = -1
             mutable.value = mutable.value.copy(connected = false, busy = false, authRequired = false, message = null, refused = false)
             connect()
         }

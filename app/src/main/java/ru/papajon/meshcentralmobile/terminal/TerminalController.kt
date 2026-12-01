@@ -79,8 +79,12 @@ class TerminalController(
     /** The agent sent output in this session, on any of its connections: a later refusal does not close it. */
     private var worked = false
     private var consentJob: Job? = null
-    /** The agent terminal's first size message of the current connection has been sent. */
-    private var sizeDelivered = false
+    /**
+     * The relay's consent grant count ([RelayStatus.consentGrants]) when the size was last sent from a
+     * Connected status, -1 before. After a grant the size is sent once more, with the latest dimensions:
+     * a size sent before consent may have been dropped, and a resize while waiting was only stored.
+     */
+    private var sizeGrants = -1
 
     init {
         require(connection.protocol in setOf(RelayProtocol.AgentTerminal, RelayProtocol.SshTerminal))
@@ -127,7 +131,7 @@ class TerminalController(
         sshHandshakeStarted = false
         sshAuthenticated = false
         sshOutputReceived = false
-        sizeDelivered = false
+        sizeGrants = -1
         shellTimeoutJob?.cancel(); shellTimeoutJob = null
         sshHandshakeTimeoutJob?.cancel(); sshHandshakeTimeoutJob = null
         frameJob = scope.launch(inputDispatcher) {
@@ -158,7 +162,7 @@ class TerminalController(
                     )
                     renderer?.setInputEnabled(ready)
                     if (closed) finish(status.phase, status.message, refused = !isSsh && status.refused && !worked)
-                    else if (ready && !isSsh && !sizeDelivered) sendSize()
+                    else if (ready && !isSsh && status.consentGrants != sizeGrants) sendSize(status.consentGrants)
                     else if (isSsh && status.phase == RelayPhase.Connected && !sshHandshakeStarted) {
                         sshHandshakeStarted = true
                         if (!sshAuthenticated && mutableState.value.auth == TerminalAuth.None) {
@@ -347,10 +351,11 @@ class TerminalController(
     private fun sizeMessage(action: String) = JSONObject().put("action", action).put("cols", columns)
         .put("rows", rows).put("width", pixelWidth).put("height", pixelHeight)
 
-    private fun sendSize() {
+    /** [grants]: the consent grant count of the Connected status this size answers, if any. */
+    private fun sendSize(grants: Int? = null) {
         val sent = sendControl(if (isSsh) sizeMessage("resize") else JSONObject().put("ctrlChannel", "102938")
             .put("type", "termsize").put("cols", columns).put("rows", rows))
-        if (sent) { sizeDelivered = true; return }
+        if (sent) { if (grants != null) sizeGrants = grants; return }
         // sendControl ended the session if the relay was over; otherwise it is still open.
         if (!isSsh && sessionActive) sizeAfterConsent()
     }
@@ -372,9 +377,8 @@ class TerminalController(
     private fun relayEnded(): Boolean = connection.state.value.ended
 
     /**
-     * Sends the terminal size once the relay is Connected again, exactly once with the state collector
-     * ([sizeDelivered]). The collector may never see consent being granted: the relay returns to a
-     * Connected status equal to the one it already handled. An end is left to the collector.
+     * Sends the terminal size once the relay is Connected again, once together with the state collector
+     * ([sizeGrants]). This does not depend on the collector seeing the grant. An end is left to it.
      */
     private fun sizeAfterConsent() {
         val target = connection
@@ -388,7 +392,7 @@ class TerminalController(
                 if (!isCurrent(session) || next.phase != RelayPhase.Connected) return@launch
                 mutableState.value = mutableState.value.copy(phase = next.phase, ready = true, message = next.message)
                 renderer?.setInputEnabled(true)
-                if (!sizeDelivered) sendSize()
+                if (next.consentGrants != sizeGrants) sendSize(next.consentGrants)
             }
         }
     }

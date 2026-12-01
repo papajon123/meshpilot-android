@@ -21,6 +21,13 @@ data class RelayStatus(
      * its owner closes it. Never set for SSH/SFTP, a local close or a transport failure.
      */
     val refused: Boolean = false,
+    /**
+     * How many times the agent granted consent on this connection. Each grant makes the Connected
+     * status that follows a new value, so a collector sees it even when it never saw the wait: the
+     * agent may have dropped what was sent before consent (no terminal or listing existed yet), and
+     * its owner sends the terminal size or the first listing again.
+     */
+    val consentGrants: Int = 0,
 )
 
 /**

@@ -78,6 +78,34 @@ class AndroidFilesControllerTest {
     @Test fun consentTimedOutBeforeTheRefusedListingIsCheckedIsARefusal() =
         consentEndedBeforeTheCheck(UiText.resource(R.string.consent_timeout))
 
+    // The first listing was accepted before the agent asked for consent; the agent may have dropped it.
+    // After the grant the listing is sent again, whether or not the controller saw the wait.
+    @Test fun aListingSentBeforeAnObservedConsentWaitIsSentAgainAfterTheGrant() = relistAfterGrant(observeWait = true)
+    @Test fun aListingSentBeforeAConsentWaitTheControllerNeverSawIsSentAgainAfterTheGrant() = relistAfterGrant(observeWait = false)
+
+    private fun relistAfterGrant(observeWait: Boolean) = runBlocking {
+        val relay = RefusingRelay()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val controller = FilesController(relay, scope, InstrumentationRegistry.getInstrumentation().targetContext)
+        try {
+            controller.connect()
+            val first = JSONObject(withTimeout(3000) { relay.sent.receive() }.toString(Charsets.UTF_8))
+            assertEquals("ls", first.getString("action"))
+            if (observeWait) {
+                relay.ask()
+                waitFor { controller.state.value.message == UiText.resource(R.string.consent_waiting) }
+            }
+            relay.grant()
+            val again = JSONObject(withTimeout(3000) { relay.sent.receive() }.toString(Charsets.UTF_8))
+            assertEquals("ls", again.getString("action"))
+            assertNotEquals(first.get("reqid"), again.get("reqid"))
+            relay.input.send(RelayFrame.Binary(again.put("dir", org.json.JSONArray()).toString().toByteArray()))
+            waitFor { controller.state.value.connected && !controller.state.value.busy }
+            assertTrue(relay.sent.tryReceive().isFailure) // No third listing.
+            assertEquals(0, relay.closeCount)
+        } finally { controller.close(); scope.cancel() }
+    }
+
     private fun consentEndedBeforeTheCheck(end: UiText) = runBlocking {
         val relay = RefusingRelay(consentThenOnFirstSend = { refuse(end) })
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
