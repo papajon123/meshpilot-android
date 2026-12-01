@@ -88,9 +88,17 @@ class AmtDesktopSession(
     val active: Boolean get() = device != null
 
     /** Opens a new session and returns its generation for [failures]. */
-    fun connect(baseUrl: HttpUrl, device: MeshDevice): Long {
+    fun connect(baseUrl: HttpUrl, device: MeshDevice): Long = requireNotNull(start(baseUrl, device, retryOf = null))
+
+    /**
+     * A new session, or with [retryOf] the Retry of the session of that generation: refused (null) when
+     * that session lost access or was replaced since Retry read it. A loss between publishing the open
+     * and creating the socket changes the generation, so no socket is created.
+     */
+    private fun start(baseUrl: HttpUrl, device: MeshDevice, retryOf: Long?): Long? {
         val created: Long
         val previous = synchronized(lock) {
+            if (retryOf != null && (lostAccess || generation != retryOf)) return null
             val old = detachLocked()
             generation++
             created = generation
@@ -109,7 +117,7 @@ class AmtDesktopSession(
             old
         }
         previous?.close()
-        synchronized(lock) { if (generation == created) open(tls1Only = false) }
+        synchronized(lock) { if (generation == created && !lostAccess) open(tls1Only = false) }
         return created
     }
 
@@ -118,9 +126,9 @@ class AmtDesktopSession(
      * session that lost access stays ended.
      */
     fun reconnect(): Long? {
-        val (server, target) = synchronized(lock) {
+        val (server, target, retryOf) = synchronized(lock) {
             if (lostAccess) return null
-            (baseUrl ?: return null) to (device ?: return null)
+            Triple(baseUrl ?: return null, device ?: return null, generation)
         }
         val now = currentDevice(target.nodeId)
         val availability = now?.let(IntelAmtPolicy::kvm)
@@ -128,12 +136,13 @@ class AmtDesktopSession(
             val previous = synchronized(lock) { detachLocked() }
             previous?.close()
             synchronized(lock) {
+                if (lostAccess) return null
                 generation++
                 terminalLocked(UiText.Resource(availability?.reason() ?: R.string.amt_reason_not_connected))
             }
             return null
         }
-        return connect(server, now)
+        return start(server, now, retryOf)
     }
 
     /**
@@ -153,6 +162,8 @@ class AmtDesktopSession(
             } else {
                 terminalLocked(loss.reason)
             }
+            // Invalidates an open in progress and its socket's callbacks.
+            generation++
             old
         }
         previous?.close()

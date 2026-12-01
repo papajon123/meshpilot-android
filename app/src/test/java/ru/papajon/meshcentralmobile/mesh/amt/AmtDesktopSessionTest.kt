@@ -40,12 +40,14 @@ class AmtDesktopSessionTest {
         val sent = mutableListOf<ByteArray>()
         var cancelled = false
         var closed = false
+        /** Runs when the session closes or cancels this socket, outside the session's lock. */
+        var onClose: () -> Unit = {}
         override fun request() = request
         override fun queueSize() = 0L
         override fun send(text: String) = !cancelled && !closed
         override fun send(bytes: ByteString): Boolean { if (cancelled || closed) return false; sent += bytes.toByteArray(); return true }
-        override fun close(code: Int, reason: String?): Boolean { closed = true; return true }
-        override fun cancel() { cancelled = true }
+        override fun close(code: Int, reason: String?): Boolean { closed = true; onClose(); return true }
+        override fun cancel() { cancelled = true; onClose() }
         fun open() = listener.onOpen(this, Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(101).message("Switching Protocols").build())
         fun receive(vararg parts: ByteArray) = listener.onMessage(this, parts.fold(ByteArray(0)) { a, b -> a + b }.toByteString())
         fun pointerEvents() = sent.count { it.size == 6 && it[0].toInt() == 5 }
@@ -71,12 +73,14 @@ class AmtDesktopSessionTest {
     private var features2: Long? = 0L
     private val surfaces = mutableListOf<StrictSurface>()
     private var beforeSocket: () -> Unit = {}
+    /** Runs at every device lookup, before it answers. */
+    private var onLookup: () -> Unit = {}
     private val certificateFailures = mutableListOf<ServerCertificateFailure>()
     private val session = AmtDesktopSession(
         socketFactory = { request, listener -> beforeSocket(); factory.newWebSocket(request, listener) },
         state = state,
         authCookie = { "synthetic-cookie" },
-        currentDevice = { id -> device.takeIf { it.nodeId == id } },
+        currentDevice = { id -> onLookup(); device.takeIf { it.nodeId == id } },
         features2 = { features2 },
         onCertificateFailure = { certificateFailures += it },
         surfaceFactory = { w, h -> StrictSurface(w, h).also { surfaces += it } },
@@ -354,5 +358,33 @@ class AmtDesktopSessionTest {
         assertEquals(listOf(UiText.Resource(R.string.device_missing)), reported.map { it.reason })
         assertNull(session.reconnect())
         assertEquals(1, sockets.size)
+    }
+
+    @Test fun aLossBetweenPublishingAnOpenAndCreatingItsSocketCreatesNoSocket() {
+        val first = streaming()
+        // The new open closes the previous relay outside the lock, after publishing itself: deliver the loss there.
+        first.onClose = { first.onClose = {}; session.onAccessLost(AmtAccessLoss.Removed(device.nodeId)) }
+        val generation = session.connect(base, device)
+        assertEquals(1, sockets.size)
+        assertEquals(ConnectionState.Failed, state.value.connectionState)
+        assertEquals(listOf(AmtSessionFailure(generation, device.nodeId, UiText.Resource(R.string.device_missing))), reported.toList())
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
+    }
+
+    @Test fun aLossBeforeOrDuringRetryCreatesNoSocket() {
+        val socket = streaming()
+        session.onNetworkLost()
+        // During: Retry has read the session and looks the device up when the loss arrives.
+        onLookup = { onLookup = {}; session.onAccessLost(AmtAccessLoss.Removed(device.nodeId)) }
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
+        assertEquals(listOf(UiText.Resource(R.string.device_missing)), reported.map { it.reason })
+        assertEquals(UiText.Resource(R.string.device_missing), state.value.message)
+        // Before: a later Retry stays refused.
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
+        assertEquals(1, reported.size)
+        assertTrue(socket.closed || socket.cancelled)
     }
 }

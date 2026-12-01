@@ -11,7 +11,7 @@
   device is still pending. Entering the user-consent code of Intel AMT in Client Control Mode is not supported (GitHub
   issue 51); Serial-over-LAN and IDE redirection are not included (GitHub issues 49 and 50).
 - An open Intel AMT desktop ends at once with the reason when the server reports the computer removed or refuses the
-  sign-in; other access changes during a session apply only after the device list is re-read (GitHub issue 58).
+  sign-in; other access changes during a session may apply with a delay (GitHub issue 58).
 
 # 0.13.1 — 2026-11-30
 
