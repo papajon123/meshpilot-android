@@ -103,6 +103,9 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.papajon.meshcentralmobile.R
@@ -180,6 +183,8 @@ fun RemoteDesktopScreen(
     var dragArmed by rememberSaveable { mutableStateOf(false) }
     var sheet by rememberSaveable { mutableStateOf(SessionSheet.None) }
     var mode by rememberSaveable { mutableStateOf(RemoteControlMode.DirectTouch) }
+    // The pointer sheet's Double click: the canvas, which knows the drawn pointer, sends it.
+    val doubleClickRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     var zoom by rememberSaveable { mutableStateOf(1f) }
     var panX by rememberSaveable { mutableStateOf(0f) }
     var panY by rememberSaveable { mutableStateOf(0f) }
@@ -392,6 +397,7 @@ fun RemoteDesktopScreen(
             twoFingerAction = twoFingerAction,
             pinchEnabled = pinchEnabled,
             insets = sessionInsets,
+            doubleClickRequests = doubleClickRequests,
         )
 
         if (!desktopState.hasFrame || desktopState.connectionState == ConnectionState.Reconnecting) {
@@ -521,10 +527,7 @@ fun RemoteDesktopScreen(
                 if (it == RemoteControlMode.Scroll) dockVisible = false
                 sheet = SessionSheet.None
             },
-            onDoubleClick = {
-                val center = currentRemoteCentre(desktopState)
-                meshClient.sendRemoteDoubleClick(center.first, center.second)
-            },
+            onDoubleClick = { doubleClickRequests.tryEmit(Unit) },
             onArmDrag = {
                 dragArmed = true
                 sheet = SessionSheet.None
@@ -598,11 +601,6 @@ fun RemoteDesktopScreen(
             onClose = { sheet = SessionSheet.None },
         )
     }
-}
-
-private fun currentRemoteCentre(state: RemoteDesktopState): Pair<Int, Int> {    val width = state.remoteWidth.coerceAtLeast(2)
-    val height = state.remoteHeight.coerceAtLeast(2)
-    return width / 2 to height / 2
 }
 
 /**
@@ -969,6 +967,8 @@ internal fun SessionCanvas(
     insets: ViewportInsets = ViewportInsets(),
     /** Wall clock for double-tap timing; tests pass their own. */
     clockMillis: () -> Long = System::currentTimeMillis,
+    /** Each value is one press of the pointer sheet's Double click. */
+    doubleClickRequests: Flow<Unit> = emptyFlow(),
 ) {
     if (desktopState.device?.isAndroidAgent == true) {
         PhoneSessionCanvas(desktopState, zoom, panX, panY, onViewportChanged, onCanvasSizeChanged, inputSink, modifier,
@@ -1026,6 +1026,22 @@ internal fun SessionCanvas(
     val currentOnDragConsumed by rememberUpdatedState(onDragConsumed)
     val currentInputEnabled by rememberUpdatedState(desktopState.inputEnabled)
     val currentHasFrame by rememberUpdatedState(desktopState.hasFrame)
+    // Double click from the pointer sheet: at the drawn pointer, or at the centre of the visible area
+    // before there is one. The pointer and the trackpad's origin then sit where the clicks went.
+    // Same keys as remoteCursor, so the effect always writes the current pointer state.
+    LaunchedEffect(doubleClickRequests, inputSink, desktopState.device?.nodeId, desktopState.attempt,
+        desktopState.remoteWidth, desktopState.remoteHeight) {
+        doubleClickRequests.collect {
+            if (!currentInputEnabled || !currentHasFrame) return@collect
+            val view = currentViewport
+            val target = if (remoteCursor != Offset.Unspecified) remoteCursor.x.toInt() to remoteCursor.y.toInt()
+                else view.toRemote(view.availableLeft + view.availableWidth / 2f, view.availableTop + view.availableHeight / 2f)
+            if (inputSink.sendMouseDoubleClick(target.first, target.second)) {
+                remoteCursor = Offset(target.first.toFloat(), target.second.toFloat())
+                forgetFirstTap()
+            }
+        }
+    }
     val stylus = remember(inputSink, desktopState.device?.nodeId, desktopState.attempt,
         desktopState.remoteWidth, desktopState.remoteHeight) {
         StylusInputController(inputSink, onCursor = { x, y ->

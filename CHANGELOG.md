@@ -4,7 +4,8 @@
   acted as a single click. The **Double click** button in the pointer sheet works there too (GitHub issue 61). The
   app sends both clicks with the double-click signal in the MeshCentral web client's order; macOS keeps working as
   before. Two quick taps less than 16 dp apart count as a double click, even over different small items; farther
-  apart, or with the view or pointer moved in between, they stay two clicks.
+  apart, or with the view or pointer moved in between, they stay two clicks. The **Double click** button clicks at the
+  drawn pointer, or at the centre of the visible area before there is one, instead of the centre of the whole screen.
 
 # 0.14.0 — 2026-11-30
 

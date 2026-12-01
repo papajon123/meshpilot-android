@@ -23,10 +23,12 @@ import ru.papajon.meshcentralmobile.input.NativeRemoteInputSink
 import ru.papajon.meshcentralmobile.mesh.KvmInputEncoder
 import ru.papajon.meshcentralmobile.mesh.MouseButton
 import ru.papajon.meshcentralmobile.mesh.RemoteDesktopState
+import ru.papajon.meshcentralmobile.mesh.RemoteViewport
 import ru.papajon.meshcentralmobile.mesh.SessionGesturePolicy
 import ru.papajon.meshcentralmobile.model.ConnectionState
 import ru.papajon.meshcentralmobile.model.RemoteControlMode
 import ru.papajon.meshcentralmobile.ui.theme.MeshCentralMobileTheme
+import kotlinx.coroutines.flow.MutableSharedFlow
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -38,6 +40,10 @@ class DoubleTapInputTest {
     private val mesh = MeshSink()
     private val zoom = mutableStateOf(1f)
     private val mode = mutableStateOf(RemoteControlMode.DirectTouch)
+    private val panX = mutableStateOf(0f)
+    private val panY = mutableStateOf(0f)
+    private val inputLocked = mutableStateOf(false)
+    private val sheetDoubleClick = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private var nowMillis = 1_000L
 
     @Test fun singleTapStaysOneClick() {
@@ -139,6 +145,71 @@ class DoubleTapInputTest {
         assertTrue("$expected -> $moved", moved.substring(0, 4).toInt(16) > expected.substring(0, 4).toInt(16))
     }
 
+    /** The pointer sheet's Double click goes to the drawn pointer, also with the picture zoomed and panned. */
+    @Test fun sheetDoubleClickGoesToThePointerWhenZoomedAndPanned() {
+        zoomedAndPanned()
+        canvas(mesh)
+        compose.onNodeWithTag(TAG).performTouchInput { click(center + Offset(30f, 20f)) }
+        compose.waitForIdle()
+        val pointer = mesh.buttons().first().point
+        mesh.packets.clear(); nowMillis += 1_000L
+        pressSheetDoubleClick { mesh.buttons().size >= 5 }
+        assertEquals(mesh.packets.toString(), listOf("02", "04", "02", "88", "04"), mesh.buttons().map { it.mask })
+        assertEquals(mesh.packets.toString(), setOf(pointer), mesh.buttons().map { it.point }.toSet())
+        assertTrackpadTapAt(pointer) { mesh.buttons().map { it.point } }
+    }
+
+    /** Before any pointer: the centre of the visible area, not of the whole frame; the pointer moves there. */
+    @Test fun sheetDoubleClickWithoutAPointerUsesTheVisibleCentre() {
+        zoomedAndPanned()
+        canvas(mesh)
+        pressSheetDoubleClick { mesh.buttons().size >= 5 }
+        // 400 px canvas, scale 0.5 x 2 = 1, left = (400 - 800) / 2 + 60 = -140, top = (400 - 600) / 2 - 40 = -140:
+        // the canvas centre (200, 200) is remote (340, 340); the frame's centre (400, 300) is not visible there.
+        val centre = "%04x%04x".format(340, 340)
+        assertEquals(RemoteViewport(400, 400, 800, 600, zoom = 2f, panX = 60f, panY = -40f).toRemote(200f, 200f), 340 to 340)
+        assertEquals(mesh.packets.toString(), listOf("02", "04", "02", "88", "04"), mesh.buttons().map { it.mask })
+        assertEquals(mesh.packets.toString(), setOf(centre), mesh.buttons().map { it.point }.toSet())
+        assertTrackpadTapAt(centre) { mesh.buttons().map { it.point } }
+    }
+
+    /** Intel AMT: the same point, with its own double click. */
+    @Test fun sheetDoubleClickOnIntelAmtUsesItsDoubleClickAtThePointer() {
+        val amt = AmtLikeSink()
+        zoomedAndPanned()
+        canvas(amt)
+        compose.onNodeWithTag(TAG).performTouchInput { click(center + Offset(30f, 20f)) }
+        compose.waitForIdle()
+        val pointer = amt.calls.single().substringAfter(' ')
+        pressSheetDoubleClick { amt.calls.size >= 2 }
+        assertEquals(listOf("click $pointer", "double $pointer"), amt.calls.toList())
+    }
+
+    @Test fun sheetDoubleClickSendsNothingWhileInputIsLocked() {
+        inputLocked.value = true
+        canvas(mesh)
+        pressSheetDoubleClick()
+        assertEquals(emptyList<String>(), mesh.packets.toList())
+    }
+
+    private fun zoomedAndPanned() { zoom.value = 2f; panX.value = 60f; panY.value = -40f }
+
+    private fun pressSheetDoubleClick(sent: () -> Boolean = { true }) {
+        compose.runOnIdle { assertTrue(sheetDoubleClick.tryEmit(Unit)) }
+        compose.waitForIdle()
+        compose.waitUntil(timeoutMillis = 3_000L) { sent() }
+    }
+
+    /** A trackpad tap clicks at the pointer: the pointer and the trackpad's origin are at [expected]. */
+    private fun assertTrackpadTapAt(expected: String, clicks: () -> List<String>) {
+        nowMillis += 1_000L
+        compose.runOnIdle { mode.value = RemoteControlMode.Trackpad }
+        val before = clicks().size
+        compose.onNodeWithTag(TAG).performTouchInput { click(center) }
+        compose.waitForIdle()
+        assertEquals(expected, clicks().drop(before).first())
+    }
+
     @Test fun intelAmtKeepsItsDoubleClickAtTheSecondTap() {
         val amt = AmtLikeSink()
         canvas(amt)
@@ -186,18 +257,20 @@ class DoubleTapInputTest {
                         remoteWidth = 800,
                         remoteHeight = 600,
                         handshakeComplete = true,
+                        inputLocked = inputLocked.value,
                     ),
                     mode = mode.value,
                     dragArmed = false,
                     onDragConsumed = {},
                     zoom = zoom.value,
-                    panX = 0f,
-                    panY = 0f,
+                    panX = panX.value,
+                    panY = panY.value,
                     onViewportChanged = { _, _, _ -> },
                     onCanvasSizeChanged = {},
                     inputSink = sink,
                     modifier = Modifier.requiredSize(size).testTag(TAG),
                     clockMillis = { nowMillis },
+                    doubleClickRequests = sheetDoubleClick,
                 )
             }
         }
