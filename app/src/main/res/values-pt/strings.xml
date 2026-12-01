@@ -93,6 +93,8 @@
     <string name="session_empty_action">Ir para a lista de computadores</string>
     <string name="session_action_show_controls">Mostrar painéis</string>
     <string name="session_action_hide_controls">Ocultar painéis</string>
+    <string name="session_remote_input_locked">Entrada do usuário do computador bloqueada</string>
+    <string name="session_remote_input_locked_description">O mouse e o teclado da pessoa no computador estão bloqueados. Sua entrada por este telefone continua funcionando.</string>
     <string name="session_action_end">Encerrar sessão</string>
     <string name="session_rotate_hint">Gire o telefone para ampliar a imagem</string>
     <string name="session_title_fallback">Sessão</string>

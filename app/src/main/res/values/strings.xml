@@ -94,6 +94,8 @@
     <string name="session_empty_action">Go to computers</string>
     <string name="session_action_show_controls">Show panels</string>
     <string name="session_action_hide_controls">Hide panels</string>
+    <string name="session_remote_input_locked">Computer user’s input locked</string>
+    <string name="session_remote_input_locked_description">The mouse and keyboard of the person at the computer are locked. Your input from this phone still works.</string>
     <string name="session_action_end">End session</string>
     <string name="session_rotate_hint">Rotate your phone to enlarge the image</string>
     <string name="session_title_fallback">Session</string>

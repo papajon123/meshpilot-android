@@ -107,6 +107,24 @@ class SessionToolbarTest {
         compose.onNodeWithText(longText).performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun computerUserLockIsShownAndKeepsTheDockEnabled() {
+        val state = mutableStateOf(ready())
+        compose.setContent { MeshCentralMobileTheme {
+            Column(Modifier.width(320.dp)) {
+                SessionTopBar(state.value, {}, {}, {}, {}, {})
+                SessionDock(state.value, RemoteControlMode.Trackpad, false, false, {}, {}, {}, {}, {}, {})
+            }
+        } }
+        compose.onNodeWithTag("session-input-locked").assertDoesNotExist()
+        compose.runOnIdle { state.value = ready().copy(inputLocked = true) }
+        compose.onNodeWithTag("session-input-locked").assertIsDisplayed()
+            .assertContentDescriptionEquals(compose.activity.getString(R.string.session_remote_input_locked_description))
+        compose.onNodeWithText(compose.activity.getString(R.string.session_dock_typing)).assertIsEnabled()
+        compose.onNodeWithText(compose.activity.getString(R.string.session_dock_keys)).assertIsEnabled()
+        compose.runOnIdle { state.value = ready().copy(inputLocked = true, viewOnly = true) }
+        compose.onNodeWithText(compose.activity.getString(R.string.session_dock_typing)).assertIsNotEnabled()
+    }
+
     @Test fun bottomHeightIsStableAcrossModesDragAndLargeFont() {
         val mode = mutableStateOf(RemoteControlMode.Trackpad)
         val drag = mutableStateOf(false)

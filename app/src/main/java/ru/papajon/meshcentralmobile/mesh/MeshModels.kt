@@ -323,6 +323,10 @@ data class RemoteDesktopState(
     val selectedDisplay: Int? = null,
     val displayGeometry: List<DisplayInfo> = emptyList(),
     val cursorIndex: Int = 0,
+    /**
+     * The agent reports that the mouse and keyboard of the person at the computer are locked
+     * (`MNG_KVM_INPUT_LOCK`). It does not restrict input from this viewer.
+     */
     val inputLocked: Boolean = false,
     val keyboardState: Int = 0,
     val viewOnly: Boolean = false,
@@ -346,8 +350,7 @@ data class RemoteDesktopState(
             handshakeComplete &&
             device?.supportsRemoteInput != false &&
             (device?.isAndroidAgent != true || device.phoneInputAllowed) &&
-            !viewOnly &&
-            !inputLocked
+            !viewOnly
 
     val qualityLabel: UiText
         get() {

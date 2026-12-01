@@ -93,6 +93,8 @@
     <string name="session_empty_action">Bilgisayar listesine git</string>
     <string name="session_action_show_controls">Panelleri göster</string>
     <string name="session_action_hide_controls">Panelleri gizle</string>
+    <string name="session_remote_input_locked">Bilgisayar kullanıcısının girişi kilitli</string>
+    <string name="session_remote_input_locked_description">Bilgisayar başındaki kişinin faresi ve klavyesi kilitli. Bu telefondan girişiniz çalışmaya devam ediyor.</string>
     <string name="session_action_end">Oturumu sonlandır</string>
     <string name="session_rotate_hint">Görüntüyü büyütmek için telefonu döndürün</string>
     <string name="session_title_fallback">Oturum</string>

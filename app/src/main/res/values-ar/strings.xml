@@ -101,6 +101,8 @@
     <string name="session_empty_action">إلى قائمة أجهزة الكمبيوتر</string>
     <string name="session_action_show_controls">إظهار الأشرطة</string>
     <string name="session_action_hide_controls">إخفاء الأشرطة</string>
+    <string name="session_remote_input_locked">إدخال مستخدم الكمبيوتر مقفل</string>
+    <string name="session_remote_input_locked_description">الماوس ولوحة المفاتيح لدى الشخص أمام الكمبيوتر مقفلة. ما زال إدخالك من هذا الهاتف يعمل.</string>
     <string name="session_action_end">إنهاء الجلسة</string>
     <string name="session_rotate_hint">أدر الهاتف لتكبير الصورة</string>
     <string name="session_title_fallback">الجلسة</string>

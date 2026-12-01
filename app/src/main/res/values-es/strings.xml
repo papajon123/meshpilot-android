@@ -93,6 +93,8 @@
     <string name="session_empty_action">Ir a la lista de equipos</string>
     <string name="session_action_show_controls">Mostrar paneles</string>
     <string name="session_action_hide_controls">Ocultar paneles</string>
+    <string name="session_remote_input_locked">Entrada del usuario del equipo bloqueada</string>
+    <string name="session_remote_input_locked_description">El ratón y el teclado de la persona que está en el equipo están bloqueados. Su entrada desde este teléfono sigue funcionando.</string>
     <string name="session_action_end">Finalizar sesión</string>
     <string name="session_rotate_hint">Gira el teléfono para ampliar la imagen</string>
     <string name="session_title_fallback">Sesión</string>

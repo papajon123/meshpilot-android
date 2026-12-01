@@ -93,6 +93,8 @@
     <string name="session_empty_action">Aller à la liste des ordinateurs</string>
     <string name="session_action_show_controls">Afficher les panneaux</string>
     <string name="session_action_hide_controls">Masquer les panneaux</string>
+    <string name="session_remote_input_locked">Saisie de l’utilisateur de l’ordinateur verrouillée</string>
+    <string name="session_remote_input_locked_description">La souris et le clavier de la personne devant l’ordinateur sont verrouillés. Votre saisie depuis ce téléphone fonctionne toujours.</string>
     <string name="session_action_end">Terminer la session</string>
     <string name="session_rotate_hint">Tournez le téléphone pour agrandir l’image</string>
     <string name="session_title_fallback">Session</string>

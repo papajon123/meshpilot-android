@@ -1,3 +1,10 @@
+# Unreleased
+
+- When the computer user's mouse and keyboard are locked (the lock button in the MeshCentral web panel), the desktop
+  no longer turns view-only: taps, the keyboard and the bottom bar keep working, as they do in the web panel, and the
+  top bar shows "Computer user’s input locked" with a lock icon (GitHub issue 62). Only the Windows agent supports the
+  lock.
+
 # 0.14.0 — 2026-11-30
 
 - Intel AMT remote desktop (GitHub issue 29): for a computer whose MeshCentral server reports Intel AMT, the device

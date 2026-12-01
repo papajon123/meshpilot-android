@@ -91,6 +91,8 @@
     <string name="session_empty_action">前往電腦清單</string>
     <string name="session_action_show_controls">顯示面板</string>
     <string name="session_action_hide_controls">隱藏面板</string>
+    <string name="session_remote_input_locked">電腦使用者的輸入已鎖定</string>
+    <string name="session_remote_input_locked_description">電腦前使用者的滑鼠和鍵盤已鎖定。您在此手機上的輸入仍然有效。</string>
     <string name="session_action_end">結束工作階段</string>
     <string name="session_rotate_hint">旋轉手機以放大畫面</string>
     <string name="session_title_fallback">工作階段</string>

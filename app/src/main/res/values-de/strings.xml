@@ -93,6 +93,8 @@
     <string name="session_empty_action">Zur Computerliste</string>
     <string name="session_action_show_controls">Leisten einblenden</string>
     <string name="session_action_hide_controls">Leisten ausblenden</string>
+    <string name="session_remote_input_locked">Eingabe am Computer gesperrt</string>
+    <string name="session_remote_input_locked_description">Maus und Tastatur der Person am Computer sind gesperrt. Ihre Eingaben von diesem Telefon funktionieren weiterhin.</string>
     <string name="session_action_end">Sitzung beenden</string>
     <string name="session_rotate_hint">Drehen Sie das Telefon, um das Bild zu vergrößern</string>
     <string name="session_title_fallback">Sitzung</string>

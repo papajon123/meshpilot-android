@@ -93,6 +93,8 @@
     <string name="session_empty_action">కంప్యూటర్ జాబితాకు వెళ్లు</string>
     <string name="session_action_show_controls">ప్యానెల్లను చూపించు</string>
     <string name="session_action_hide_controls">ప్యానెల్లను దాచు</string>
+    <string name="session_remote_input_locked">కంప్యూటర్ వినియోగదారు ఇన్‌పుట్ లాక్ అయింది</string>
+    <string name="session_remote_input_locked_description">కంప్యూటర్ ముందున్న వ్యక్తి మౌస్, కీబోర్డ్ లాక్ అయ్యాయి. ఈ ఫోన్ నుండి మీ ఇన్‌పుట్ ఇంకా పనిచేస్తుంది.</string>
     <string name="session_action_end">సెషన్ ముగించు</string>
     <string name="session_rotate_hint">చిత్రం పెద్దగా కనిపించడానికి ఫోన్ను తిప్పండి</string>
     <string name="session_title_fallback">సెషన్</string>

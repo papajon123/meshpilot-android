@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.ArrowDropUp
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +66,7 @@ internal fun SessionTopBar(
                     } else Text(sessionTrafficRate(state.bytesPerSecond),
                         style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("session-stream-rate"))
+                    if (state.inputLocked) RemoteInputLockedLabel()
                 }
                 SessionConnectionStatus(state, onRefresh = onRefresh, onReconnect = onReconnect, extraDetails = debugDetails)
                 IconButton(onClick = onHideChrome, modifier = Modifier.size(48.dp)) {
@@ -78,6 +82,19 @@ internal fun SessionTopBar(
                 SessionRefreshAction(state, onRefresh, onReconnect)
             }
         }
+    }
+}
+
+/** The agent reports the computer user's mouse and keyboard as locked; input from this phone still works. */
+@Composable
+private fun RemoteInputLockedLabel() {
+    val description = stringResource(R.string.session_remote_input_locked_description)
+    Row(Modifier.testTag("session-input-locked").clearAndSetSemantics { contentDescription = description },
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(stringResource(R.string.session_remote_input_locked), style = MaterialTheme.typography.labelSmall,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

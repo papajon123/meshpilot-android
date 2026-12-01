@@ -93,6 +93,8 @@
     <string name="session_empty_action">संगणकांच्या यादीवर जा</string>
     <string name="session_action_show_controls">पॅनेल दाखवा</string>
     <string name="session_action_hide_controls">पॅनेल लपवा</string>
+    <string name="session_remote_input_locked">संगणक वापरकर्त्याचे इनपुट लॉक आहे</string>
+    <string name="session_remote_input_locked_description">संगणकासमोरील व्यक्तीचा माउस आणि कीबोर्ड लॉक आहे. या फोनवरून तुमचे इनपुट अजूनही काम करते.</string>
     <string name="session_action_end">सत्र संपवा</string>
     <string name="session_rotate_hint">चित्र मोठे होण्यासाठी फोन फिरवा</string>
     <string name="session_title_fallback">सत्र</string>

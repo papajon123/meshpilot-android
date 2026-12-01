@@ -93,6 +93,8 @@
     <string name="session_empty_action">কম্পিউটারের তালিকায় যান</string>
     <string name="session_action_show_controls">প্যানেল দেখান</string>
     <string name="session_action_hide_controls">প্যানেল লুকান</string>
+    <string name="session_remote_input_locked">কম্পিউটার ব্যবহারকারীর ইনপুট লক করা</string>
+    <string name="session_remote_input_locked_description">কম্পিউটারের সামনে থাকা ব্যক্তির মাউস ও কীবোর্ড লক করা আছে। এই ফোন থেকে আপনার ইনপুট এখনও কাজ করে।</string>
     <string name="session_action_end">সেশন শেষ করুন</string>
     <string name="session_rotate_hint">ছবি বড় করতে ফোনটি ঘোরান</string>
     <string name="session_title_fallback">সেশন</string>

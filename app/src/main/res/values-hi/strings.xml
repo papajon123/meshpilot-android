@@ -93,6 +93,8 @@
     <string name="session_empty_action">कंप्यूटर सूची पर जाएँ</string>
     <string name="session_action_show_controls">पैनल दिखाएँ</string>
     <string name="session_action_hide_controls">पैनल छिपाएँ</string>
+    <string name="session_remote_input_locked">कंप्यूटर उपयोगकर्ता का इनपुट लॉक है</string>
+    <string name="session_remote_input_locked_description">कंप्यूटर पर बैठे व्यक्ति का माउस और कीबोर्ड लॉक है। इस फ़ोन से आपका इनपुट अब भी काम करता है।</string>
     <string name="session_action_end">सेशन समाप्त करें</string>
     <string name="session_rotate_hint">चित्र बड़ा करने के लिए फ़ोन घुमाएँ</string>
     <string name="session_title_fallback">सेशन</string>
