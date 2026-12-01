@@ -674,7 +674,6 @@ class MeshDesktopRelay(
             next
         }
 
-        if (inputLock?.locked == true) synchronized(this) { releaseMouseButtons() }
         var initialisedThisPacket = false
         if (screenSize != null) {
             val changed = previousSize.first != screenSize.width || previousSize.second != screenSize.height

@@ -62,7 +62,7 @@ class DesktopPlusInputTest {
             Box(Modifier.fillMaxSize().padding(40.dp)) {
                 if (shown.value) SessionCanvas(RemoteDesktopState(device = device,
                     connectionState = ConnectionState.Connected, framebuffer = frame, remoteWidth = 400,
-                    remoteHeight = 400, handshakeComplete = true, inputLocked = !allowed.value),
+                    remoteHeight = 400, handshakeComplete = true, viewOnly = !allowed.value),
                     mode.value, false, {}, zoom, panX, panY,
                     { z, x, y -> zoom = z; panX = x; panY = y; scale = z; pan = y }, {},
                     inputSink = sink, modifier = Modifier.requiredSize(size).testTag("desktop_canvas")

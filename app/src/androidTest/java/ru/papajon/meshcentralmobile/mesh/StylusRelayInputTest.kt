@@ -12,20 +12,34 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 class StylusRelayInputTest {
-    @Test fun inputLockReleasesEveryOwnedPenButtonOnTheSameSocket() = withRelay { relay, socket, packets ->
+    @Test fun inputSuppressionReleasesEveryOwnedPenButtonOnTheSameSocket() = withRelay { relay, _, packets ->
         for (button in MouseButton.entries) assertTrue(relay.sendMouseButton(10, 20, button, true))
         repeat(3) { assertNotNull(packets.poll(3, TimeUnit.SECONDS)) }
         assertTrue(relay.sendMouseMove(100, 200))
         assertEquals("0002000a0000006400c8", packets.poll(3, TimeUnit.SECONDS))
-        socket.send(byteArrayOf(0, 87, 0, 5, 1).toByteString())
-        val deadline = System.currentTimeMillis() + 3000
-        while (relay.desktopState.value.inputEnabled && System.currentTimeMillis() < deadline) Thread.sleep(10)
-        assertFalse(relay.desktopState.value.inputEnabled)
+        relay.setInputSuppressed(true)
         val releases = (1..3).map { packets.poll(3, TimeUnit.SECONDS) }.toSet()
         assertEquals(setOf("0002000a0004006400c8", "0002000a0010006400c8", "0002000a0040006400c8"), releases)
         assertFalse(relay.sendMouseButton(999, 999, MouseButton.Left, false))
         assertFalse(relay.sendMouseButton(999, 999, MouseButton.Left, true))
         assertNull(packets.poll(100, TimeUnit.MILLISECONDS))
+    }
+
+    /** The agent's input lock blocks the person at the computer; this viewer keeps its buttons and input (issue 62). */
+    @Test fun computerUserLockKeepsHeldButtonAndStillSendsClicks() = withRelay { relay, socket, packets ->
+        assertTrue(relay.sendMouseButton(10, 20, MouseButton.Left, true))
+        assertEquals("0002000a0002000a0014", packets.poll(3, TimeUnit.SECONDS))
+        socket.send(byteArrayOf(0, 87, 0, 5, 1).toByteString())
+        val deadline = System.currentTimeMillis() + 3000
+        while (!relay.desktopState.value.inputLocked && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertTrue(relay.desktopState.value.inputLocked)
+        assertTrue(relay.desktopState.value.inputEnabled)
+        assertNull(packets.poll(200, TimeUnit.MILLISECONDS))
+        assertTrue(relay.sendMouseButton(10, 20, MouseButton.Left, false))
+        assertEquals("0002000a0004000a0014", packets.poll(3, TimeUnit.SECONDS))
+        assertTrue(relay.sendMouseClick(30, 40, MouseButton.Left))
+        assertEquals("0002000a0002001e0028", packets.poll(3, TimeUnit.SECONDS))
+        assertEquals("0002000a0004001e0028", packets.poll(3, TimeUnit.SECONDS))
     }
 
     @Test fun backgroundPauseReleasesPenBeforePausingStream() = withRelay { relay, _, packets ->

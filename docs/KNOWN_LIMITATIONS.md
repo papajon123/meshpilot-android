@@ -117,7 +117,11 @@ Physical-phone acceptance, Windows/systemd service mutations, TalkBack, OEM back
 - RDP, VNC and WebRTC are not native clients. Registry/software management and server administration are also outside this release; use the web panel where appropriate. Device events, power/Wake-on-LAN, read-only software inventory and chat with the computer user are implemented.
 - The KVM cursor-shape index is parsed but the app draws its own pointer; the Agent does not paint the cursor into tiles.
 - Touch uses mouse packets, not the KVM touch command. Pinch zoom is bounded at 16×; a tap outside the picture is ignored.
-- View-only desktop sessions do not send input. Input can also be blocked by the remote input lock or keyboard state.
+- View-only desktop sessions do not send input. The agent's remote input lock (the lock button in the web panel)
+  blocks only the mouse and keyboard of the person at the computer: the app shows it in the desktop's top bar and keeps
+  sending its own input. Only the Windows agent implements the lock; Linux and macOS agents never report it. The app
+  cannot switch the lock yet (GitHub issue 44). Viewer input while locked follows the agent and web panel source and
+  has not yet been confirmed on a live Windows agent.
 
 ## Intel AMT
 
