@@ -54,6 +54,42 @@ class AndroidFilesControllerTest {
         } finally { controller.close(); scope.cancel() }
     }
 
+    // The relay refused the first listing while it waited for consent, and the consent result arrived
+    // before the controller looked at the refusal. Only that result decides the session.
+
+    @Test fun consentGrantedBeforeTheRefusedListingIsCheckedKeepsTheSessionAndLists() = runBlocking {
+        val relay = RefusingRelay(consentThenOnFirstSend = { grant() })
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val controller = FilesController(relay, scope, InstrumentationRegistry.getInstrumentation().targetContext)
+        try {
+            controller.connect()
+            // The collector may never see consent: Connected again equals the status it handled.
+            val request = JSONObject(withTimeout(3000) { relay.sent.receive() }.toString(Charsets.UTF_8))
+            assertEquals("ls", request.getString("action"))
+            relay.input.send(RelayFrame.Binary(request.put("dir", org.json.JSONArray()).toString().toByteArray()))
+            waitFor { controller.state.value.connected && !controller.state.value.busy }
+            assertFalse(controller.state.value.refused)
+            assertEquals(0, relay.closeCount)
+        } finally { controller.close(); scope.cancel() }
+    }
+
+    @Test fun consentDeniedBeforeTheRefusedListingIsCheckedIsARefusal() =
+        consentEndedBeforeTheCheck(UiText.resource(R.string.consent_denied))
+    @Test fun consentTimedOutBeforeTheRefusedListingIsCheckedIsARefusal() =
+        consentEndedBeforeTheCheck(UiText.resource(R.string.consent_timeout))
+
+    private fun consentEndedBeforeTheCheck(end: UiText) = runBlocking {
+        val relay = RefusingRelay(consentThenOnFirstSend = { refuse(end) })
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val controller = FilesController(relay, scope, InstrumentationRegistry.getInstrumentation().targetContext)
+        try {
+            controller.connect()
+            waitFor { controller.state.value.refused }
+            assertEquals(end, controller.state.value.message)
+            assertFalse(controller.state.value.busy)
+        } finally { controller.close(); scope.cancel() }
+    }
+
     private fun consentAfterConnected(end: UiText) = runBlocking {
         val relay = RefusingRelay(consentOnFirstSend = true)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

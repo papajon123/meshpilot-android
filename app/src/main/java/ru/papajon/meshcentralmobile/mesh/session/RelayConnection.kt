@@ -23,6 +23,13 @@ data class RelayStatus(
     val refused: Boolean = false,
 )
 
+/**
+ * The connection is over (Closed or Failed). An end is final and is published before a refused send
+ * returns, so a send refused while this is false was refused only because the relay was not Connected
+ * at that moment (it waited for consent), and reading it later can never contradict that refusal.
+ */
+val RelayStatus.ended: Boolean get() = phase == RelayPhase.Closed || phase == RelayPhase.Failed
+
 sealed interface RelayFrame {
     data class Text(val value: String) : RelayFrame
     data class Binary(val value: ByteArray) : RelayFrame

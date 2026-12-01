@@ -32,6 +32,11 @@ class TerminalRefusalTest {
         var endOnSend: RelayStatus? = null
         /** The agent asks for consent just before the first send: the relay waits and refuses the send. */
         var consentOnSend = false
+        /**
+         * The agent asks for consent just before the first send, the relay refuses it, and [after] happens
+         * before the terminal looks at the result: consent granted, refused or timed out.
+         */
+        var consentThen: (Relay.() -> Unit)? = null
         var sends = 0
         val sent = mutableListOf<String>()
         private var ended = false
@@ -42,6 +47,12 @@ class TerminalRefusalTest {
             if (consentOnSend) {
                 consentOnSend = false
                 state.value = RelayStatus(RelayPhase.Waiting, UiText.resource(R.string.consent_waiting))
+            }
+            consentThen?.let { after ->
+                consentThen = null
+                state.value = RelayStatus(RelayPhase.Waiting, UiText.resource(R.string.consent_waiting))
+                after() // The relay has refused this send; the terminal has not seen that yet.
+                return false
             }
             if (ended || state.value.phase != RelayPhase.Connected) return false
             sent += value
@@ -140,8 +151,47 @@ class TerminalRefusalTest {
         assertFalse(controller.sendInput("early input")) // Dropped while waiting; the session goes on.
         assertEquals(RelayPhase.Waiting, relay.state.value.phase)
         relay.state.value = RelayStatus(RelayPhase.Connected) // Consent granted.
-        assertTrue(relay.sent.any { it.contains("termsize") })
+        assertEquals(1, relay.sent.count { it.contains("termsize") })
         assertTrue(controller.state.value.ready)
+        assertTrue(controller.sendInput("ls\r"))
+    }
+
+    // The relay refused the first send while it waited for consent, and the consent result arrived
+    // before the terminal looked at the refusal. Only that result decides the session.
+
+    @Test fun consentGrantedBeforeTheRefusedSendIsCheckedKeepsTheSessionAndSendsTheSizeOnce() = withTerminal { relay, controller ->
+        // Waiting and Connected again before the state collector reads: it sees Connected, equal to the
+        // status it already handled, so it never hears about consent. The size still goes out, once.
+        relay.consentThen = { state.value = RelayStatus(RelayPhase.Connected) }
+        controller.connect()
+        assertEquals(RelayPhase.Connected, controller.state.value.phase)
+        assertFalse(controller.state.value.refused)
+        assertEquals(1, relay.sent.count { it.contains("termsize") })
+        assertTrue(controller.state.value.ready)
+        assertTrue(controller.sendInput("ls\r"))
+    }
+
+    @Test fun consentDeniedBeforeTheRefusedSendIsCheckedIsARefusal() = withTerminal { relay, controller ->
+        relay.consentThen = { end(RelayStatus(RelayPhase.Failed, UiText.resource(R.string.consent_denied), refused = true)) }
+        controller.connect()
+        assertEquals(RelayPhase.Failed, controller.state.value.phase)
+        assertTrue(controller.state.value.refused)
+        assertEquals(UiText.resource(R.string.consent_denied), controller.state.value.message)
+        assertTrue(relay.sent.none { it.contains("termsize") })
+    }
+
+    @Test fun consentTimedOutBeforeTheRefusedSendIsCheckedIsARefusal() = withTerminal { relay, controller ->
+        relay.consentThen = { end(RelayStatus(RelayPhase.Failed, UiText.resource(R.string.consent_timeout), refused = true)) }
+        controller.connect()
+        assertTrue(controller.state.value.refused)
+        assertEquals(UiText.resource(R.string.consent_timeout), controller.state.value.message)
+    }
+
+    @Test fun inputRefusedWhileConsentIsGrantedIsDroppedNotAnEnd() = withTerminal { relay, controller ->
+        controller.connect()
+        relay.consentThen = { state.value = RelayStatus(RelayPhase.Connected) }
+        assertFalse(controller.sendInput("typed during the prompt"))
+        assertEquals(RelayPhase.Connected, controller.state.value.phase)
         assertTrue(controller.sendInput("ls\r"))
     }
 

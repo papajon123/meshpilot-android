@@ -21,6 +21,11 @@ internal class RefusingRelay(
     private val refuseOnFirstSend: Boolean = false,
     /** The agent asks for consent just before the first send: the relay waits and refuses that send. */
     @Volatile private var consentOnFirstSend: Boolean = false,
+    /**
+     * The agent asks for consent just before the first send, the relay refuses it, and this happens
+     * before the controller looks at the result: consent granted, refused or timed out.
+     */
+    @Volatile private var consentThenOnFirstSend: (RefusingRelay.() -> Unit)? = null,
 ) : RelayConnection {
     override val protocol = RelayProtocol.AgentFiles
     override val state = MutableStateFlow(RelayStatus())
@@ -39,6 +44,12 @@ internal class RefusingRelay(
         if (consentOnFirstSend) {
             consentOnFirstSend = false
             state.value = RelayStatus(RelayPhase.Waiting, UiText.resource(R.string.consent_waiting))
+        }
+        consentThenOnFirstSend?.let { after ->
+            consentThenOnFirstSend = null
+            state.value = RelayStatus(RelayPhase.Waiting, UiText.resource(R.string.consent_waiting))
+            after() // The relay has refused this send; the controller has not seen that yet.
+            return false
         }
         // ManagedRelayConnection refuses sends while it waits for consent.
         if (state.value.phase == RelayPhase.Waiting) return false

@@ -39,6 +39,7 @@ import ru.papajon.meshcentralmobile.mesh.session.RelayFrame
 import ru.papajon.meshcentralmobile.mesh.session.RelayPhase
 import ru.papajon.meshcentralmobile.mesh.session.RelayProtocol
 import ru.papajon.meshcentralmobile.mesh.session.RelayStatus
+import ru.papajon.meshcentralmobile.mesh.session.ended
 import ru.papajon.meshcentralmobile.transfer.TransferOutcome
 
 enum class FileChange { CreateDirectory, Rename, Delete, Upload }
@@ -242,25 +243,31 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         guarded {
             try { list("") }
             catch (rejected: SendRejected) {
-                // The agent asked for consent after the relay reported Connected: the relay refused the
-                // send without ending the session, and its end (a refusal or the timeout) is still to come.
-                if (source.state.value.phase != RelayPhase.Waiting) throw rejected
+                // An open relay refuses a send only while it is not Connected: the agent asked for consent
+                // after the relay reported Connected. The consent result decides the session, not this
+                // refusal. An end is final and published before the refusal ([ended]), so this one read
+                // cannot contradict the relay's answer, whether or not consent has been granted since.
+                val now = source.state.value
+                if (now.ended) throw rejected
                 timeout?.cancel()
                 listingId = null
-                mutable.value = mutable.value.copy(connected = false, busy = true, message = text(R.string.consent_waiting))
+                mutable.value = mutable.value.copy(connected = false, busy = true,
+                    message = if (now.phase == RelayPhase.Waiting) text(R.string.consent_waiting) else null)
                 listAfterConsent(source)
             }
         }
     }
 
     /**
-     * Lists once consent is granted. The state collector may never see that change: the relay returns
-     * to a Connected status equal to the one it already handled. An end is left to the collector.
+     * Lists once the relay is Connected again, also when consent was granted before this started. The
+     * state collector may never see that change: the relay returns to a Connected status equal to the one
+     * it already handled. Whichever lists first wins (`connected`, under the mutex). An end is left to
+     * the collector.
      */
     private fun listAfterConsent(source: RelayConnection) {
         consentJob?.cancel()
         consentJob = worker.launch {
-            val next = source.state.first { it.phase != RelayPhase.Waiting }
+            val next = source.state.first { it.phase == RelayPhase.Connected || it.ended }
             withCurrent(source) {
                 if (next.phase == RelayPhase.Connected && !closed.get() && !mutable.value.connected) startListing(source)
             }
