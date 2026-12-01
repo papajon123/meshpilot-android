@@ -40,8 +40,8 @@ internal class RefusingRelay(
             consentOnFirstSend = false
             state.value = RelayStatus(RelayPhase.Waiting, UiText.resource(R.string.consent_waiting))
         }
-        // ManagedRelayConnection sends only while Connected.
-        if (state.value.phase != RelayPhase.Connected) return false
+        // ManagedRelayConnection refuses sends while it waits for consent.
+        if (state.value.phase == RelayPhase.Waiting) return false
         return sent.trySend(value).isSuccess
     }
     override fun close() {

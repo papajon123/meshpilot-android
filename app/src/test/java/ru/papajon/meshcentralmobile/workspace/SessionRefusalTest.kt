@@ -14,7 +14,7 @@ class SessionRefusalTest {
 
     @Test fun aRefusedTerminalIsClosedWithTheComputersReason() {
         assertEquals(agentText, SessionRefusal.of(TerminalState(phase = RelayPhase.Failed, message = agentText, refused = true)))
-        assertEquals(UiText.resource(R.string.relay_agent_refused), SessionRefusal.of(TerminalState(phase = RelayPhase.Failed, refused = true)))
+        assertEquals(UiText.resource(R.string.relay_session_not_started), SessionRefusal.of(TerminalState(phase = RelayPhase.Failed, refused = true)))
     }
 
     @Test fun aTerminalThatEndedAfterItWorkedIsNotARefusalWhateverItsReason() {

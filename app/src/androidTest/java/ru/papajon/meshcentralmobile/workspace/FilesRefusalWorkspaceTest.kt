@@ -85,7 +85,8 @@ class FilesRefusalWorkspaceTest {
 
         // The queue reconnects; the computer refuses the new connection before its first answer.
         assertFalse(runBlocking { files.reconnectForBatch() })
-        assertEquals(UiText.resource(R.string.relay_agent_refused), files.state.value.message)
+        // The generic send failure comes first; the computer's reason replaces it right after.
+        await { files.state.value.message == UiText.resource(R.string.relay_agent_refused) }
         assertFalse(files.state.value.refused)
         // The refusal watcher runs on the main thread: let it observe the final state first.
         instrumentation.waitForIdleSync()
