@@ -39,9 +39,13 @@ class StylusRelayInputTest {
     @Test fun doubleClickSendsFullClicksBeforeTheMarker() = withRelay { relay, _, packets ->
         val down = "0002000a0002006400c8"; val up = "0002000a0004006400c8"; val marker = "0002000a0088006400c8"
         assertTrue(relay.sendDoubleClick(100, 200))
-        assertEquals(listOf(down, up, down, up, marker), (1..5).map { packets.poll(3, TimeUnit.SECONDS) })
-        assertTrue(relay.sendMouseSecondClick(100, 200))
-        assertEquals(listOf(down, up, marker), (1..3).map { packets.poll(3, TimeUnit.SECONDS) })
+        assertEquals(listOf(down, up, down, marker, up), (1..5).map { packets.poll(3, TimeUnit.SECONDS) })
+        // A paired second tap goes to the first tap's point, wherever the finger landed.
+        assertTrue(relay.sendMouseSecondClick(103, 202, first = 100 to 200))
+        assertEquals(listOf(down, marker, up), (1..3).map { packets.poll(3, TimeUnit.SECONDS) })
+        // An unpaired one is an ordinary click where it landed.
+        assertTrue(relay.sendMouseSecondClick(10, 20, first = null))
+        assertEquals(listOf("0002000a0002000a0014", "0002000a0004000a0014"), (1..2).map { packets.poll(3, TimeUnit.SECONDS) })
         assertNull(packets.poll(100, TimeUnit.MILLISECONDS))
     }
 

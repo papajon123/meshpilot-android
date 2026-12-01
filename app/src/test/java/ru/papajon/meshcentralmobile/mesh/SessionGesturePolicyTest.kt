@@ -198,6 +198,28 @@ class SessionGesturePolicyTest {
         assertFalse(SessionGesturePolicy.isDoubleTap(previousTapUpMillis = 1_000L, nowMillis = 1_600L))
         assertFalse(SessionGesturePolicy.isDoubleTap(previousTapUpMillis = 0L, nowMillis = 1_100L))
         assertFalse(SessionGesturePolicy.isDoubleTap(previousTapUpMillis = 1_200L, nowMillis = 1_000L))
+        assertTrue(SessionGesturePolicy.isDoubleTap(previousTapUpMillis = 1_000L, nowMillis = 1_300L))
+        assertFalse(SessionGesturePolicy.isDoubleTap(previousTapUpMillis = 1_000L, nowMillis = 1_301L))
+    }
+
+    private fun pairs(
+        sent: Boolean = true, mode: Boolean = true, view: Boolean = true,
+        trackpad: Boolean = false, pointer: Boolean = true, distanceDp: Float = 0f,
+    ) = SessionGesturePolicy.pairsWithFirstTap(sent, mode, view, trackpad, pointer, distanceDp)
+
+    @Test
+    fun secondTapPairsWithTheFirstOnlyInTheStableCase() {
+        assertTrue(pairs())
+        assertTrue(pairs(distanceDp = SessionGesturePolicy.DOUBLE_TAP_PAIR_DP))
+        assertFalse(pairs(distanceDp = SessionGesturePolicy.DOUBLE_TAP_PAIR_DP + 0.1f))
+        assertFalse(pairs(distanceDp = Float.NaN))
+        assertFalse(pairs(sent = false))
+        assertFalse(pairs(mode = false))
+        assertFalse(pairs(view = false))
+        // On a trackpad the click point is the pointer: it must not have moved, wherever the finger lands.
+        assertTrue(pairs(trackpad = true, distanceDp = 40f))
+        assertFalse(pairs(trackpad = true, pointer = false))
+        assertFalse(pairs(trackpad = true, view = false))
     }
 
     @Test

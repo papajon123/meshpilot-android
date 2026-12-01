@@ -940,6 +940,14 @@ internal fun ConnectionOverlay(
     }
 }
 
+/** The first tap of a possible double tap, to decide whether the second one pairs with it. */
+private data class FirstTap(
+    val remote: Pair<Int, Int>,
+    val sent: Boolean,
+    val mode: RemoteControlMode,
+    val viewport: RemoteViewport,
+)
+
 @Composable
 internal fun SessionCanvas(
     desktopState: RemoteDesktopState,
@@ -959,6 +967,8 @@ internal fun SessionCanvas(
     twoFingerAction: TwoFingerAction = TwoFingerAction.Default,
     pinchEnabled: Boolean = true,
     insets: ViewportInsets = ViewportInsets(),
+    /** Wall clock for double-tap timing; tests pass their own. */
+    clockMillis: () -> Long = System::currentTimeMillis,
 ) {
     if (desktopState.device?.isAndroidAgent == true) {
         PhoneSessionCanvas(desktopState, zoom, panX, panY, onViewportChanged, onCanvasSizeChanged, inputSink, modifier,
@@ -973,7 +983,7 @@ internal fun SessionCanvas(
     // Double-tap detection state, kept across gestures.
     var lastTapUpMillis by remember { mutableStateOf(0L) }
     var lastTapPosition by remember { mutableStateOf(Offset.Zero) }
-    var lastTapRemote by remember { mutableStateOf(0 to 0) }
+    var firstTap by remember { mutableStateOf<FirstTap?>(null) }
     val density = androidx.compose.ui.platform.LocalDensity.current
 
     val viewport = RemoteViewport(
@@ -1363,28 +1373,42 @@ internal fun SessionCanvas(
                                         return@awaitEachGesture
                                     }
                                     val remote = viewportAtUp.toRemote(point.x, point.y)
+                                    val cursorBefore = remoteCursor
                                     remoteCursor = Offset(remote.first.toFloat(), remote.second.toFloat())
                                     val button = when (upAction) {
                                         SessionGestureAction.RightClick -> MouseButton.Right
                                         else -> MouseButton.Left
                                     }
-                                    val now = System.currentTimeMillis()
+                                    val now = clockMillis()
                                     val doubleClick = upAction == SessionGestureAction.LeftClick &&
                                         !multiTouch &&
                                         SessionGesturePolicy.isDoubleTap(lastTapUpMillis, now) &&
                                         (downPosition - lastTapPosition).getDistance() <= slopPx * 2
                                     if (doubleClick) {
-                                        // Windows and Linux pair clicks only a few pixels apart: repeat the first point.
-                                        val first = lastTapRemote
-                                        remoteCursor = Offset(first.first.toFloat(), first.second.toFloat())
-                                        inputSink.sendMouseSecondClick(first.first, first.second)
+                                        // Windows and Linux pair clicks only a few pixels apart: in the stable
+                                        // case the second click repeats the first point.
+                                        val first = firstTap?.takeIf { tap ->
+                                            SessionGesturePolicy.pairsWithFirstTap(
+                                                firstClickSent = tap.sent,
+                                                modeUnchanged = tap.mode == mode,
+                                                viewUnchanged = tap.viewport == viewportAtUp,
+                                                trackpad = mode == RemoteControlMode.Trackpad,
+                                                pointerUnchanged = cursorBefore ==
+                                                    Offset(tap.remote.first.toFloat(), tap.remote.second.toFloat()),
+                                                tapDistanceDp = with(density) {
+                                                    (downPosition - lastTapPosition).getDistance().toDp().value
+                                                },
+                                            )
+                                        }?.remote
+                                        inputSink.sendMouseSecondClick(remote.first, remote.second, first)
                                         lastTapUpMillis = 0L
+                                        firstTap = null
                                     } else {
-                                        inputSink.sendMouseClick(remote.first, remote.second, button)
+                                        val sent = inputSink.sendMouseClick(remote.first, remote.second, button)
                                         if (upAction == SessionGestureAction.LeftClick && !multiTouch) {
                                             lastTapUpMillis = now
                                             lastTapPosition = downPosition
-                                            lastTapRemote = remote
+                                            firstTap = FirstTap(remote, sent, mode, viewportAtUp)
                                         }
                                     }
                                 }

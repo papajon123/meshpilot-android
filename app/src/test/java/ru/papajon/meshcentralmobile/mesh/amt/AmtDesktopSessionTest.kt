@@ -126,6 +126,19 @@ class AmtDesktopSessionTest {
         assertFalse(session.sendRemoteKey(0x42, true, false))
     }
 
+    /** Issue 61 changes the Mesh Agent double tap only: Intel AMT still double-clicks at the second tap. */
+    @Test fun aDoubleTapKeepsItsIntelAmtPointerEventsAndPoint() {
+        val socket = streaming()
+        val before = socket.sent.size
+        assertTrue(session.sendMouseSecondClick(30, 20, first = 10 to 10))
+        val tap = socket.sent.drop(before).map { it.toList() }
+        val reference = socket.sent.size
+        assertTrue(session.sendMouseDoubleClick(30, 20))
+        assertEquals(socket.sent.drop(reference).map { it.toList() }, tap)
+        assertEquals(4, tap.size)
+        assertTrue(tap.all { it[0].toInt() == 5 && it.subList(2, 6) == listOf<Byte>(0, 30, 0, 20) })
+    }
+
     @Test fun retryUsesTheCurrentDeviceAndHonoursRevokedCredentials() {
         streaming()
         val socketsBefore = sockets.size

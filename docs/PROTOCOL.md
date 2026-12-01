@@ -322,9 +322,15 @@ and the real Android capture session.
 Mouse buttons: left `0x02`/`0x04`, right `0x08`/`0x10`, middle `0x20`/`0x40`, double click `0x88`.
 `0x88` alone is not a double click: Mesh Agent ignores it on Windows (`meshcore/KVM/Windows/input.c` `MouseAction`)
 and Linux (`meshcore/KVM/Linux/linux_events.c`, `linux_events_evdev.c`), and only macOS
-(`meshcore/KVM/MacOS/mac_events.c`) posts it as a click with click count 2. Like the browser, which sends the
-`mousedown`/`mouseup` pairs of both clicks before `dblclick`, the app sends a double click as left down, up, down,
-up, then `0x88`, all at the first click's point (issue 61).
+(`meshcore/KVM/MacOS/mac_events.c`) posts it as a press and release with click count 2. The app therefore sends a
+double click in the web client's order (`views/default.handlebars`: `dmousedown` sends the press, then
+`dblClickDetect` sends `0x88`, then `dmouseup` the release; a touch double tap sends `mousedown`, `mousedblclick`,
+`mouseup`): left down, up, down, `0x88`, up. Windows and Linux see two clicks; macOS sees two presses with click
+count 1, the press and release with click count 2, and the last release. A double tap sends the first two packets on
+the first tap and the other three on the second. The second click goes to the first tap's point only when the taps
+pair: the first click went out, the pointer mode and the view did not change, the trackpad pointer did not move,
+and in direct touch the second tap lands within 16 dp of the first. Otherwise the second tap is an ordinary click
+where it landed. Intel AMT keeps its own double tap (issue 61).
 Mouse coordinates are **absolute framebuffer pixels** (`obj.SendMouseMsg` uses canvas coordinates directly).
 Negative wheel deltas use MeshCentral's complement form (`255 - (abs >> 8)`, `255 - (abs & 0xFF)`), not
 two's complement.

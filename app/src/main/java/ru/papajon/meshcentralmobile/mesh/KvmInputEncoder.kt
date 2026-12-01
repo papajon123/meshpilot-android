@@ -94,15 +94,18 @@ object KvmInputEncoder {
     }
 
     /**
-     * A double click as the MeshCentral web client sends it: press and release twice, then
-     * `00 02 00 0A 00 88 x:u16 y:u16`. Windows and Linux agents ignore 0x88 and pair the two
+     * A double click in the MeshCentral web client's order: down, up, down,
+     * `00 02 00 0A 00 88 x:u16 y:u16`, up. Windows and Linux agents ignore 0x88 and pair the two
      * clicks themselves; the macOS agent posts 0x88 as a click with click count 2.
      */
     fun mouseDoubleClick(x: Int, y: Int): List<ByteArray> = mouseClick(x, y) + mouseSecondClick(x, y)
 
-    /** The rest of a double click whose first click was already sent: one more click, then 0x88. */
-    fun mouseSecondClick(x: Int, y: Int): List<ByteArray> =
-        mouseClick(x, y) + mousePacket(x, y, buttons = DOUBLE_CLICK_MASK)
+    /** The rest of a double click whose first click was already sent: down, 0x88, up. */
+    fun mouseSecondClick(x: Int, y: Int): List<ByteArray> = listOf(
+        mouseButton(x, y, MouseButton.Left, down = true),
+        mousePacket(x, y, buttons = DOUBLE_CLICK_MASK),
+        mouseButton(x, y, MouseButton.Left, down = false),
+    )
 
     /** `00 02 00 0C 00 00 x:u16 y:u16 delta:i16` (`obj.SendMouseMsg` scroll branch). */
     fun mouseScroll(x: Int, y: Int, delta: Float): ByteArray {

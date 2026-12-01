@@ -2,8 +2,8 @@
 
 - A double tap on a Windows or Linux computer now double-clicks, so folders, files and shortcuts open; before, it
   acted as a single click. The **Double click** button in the pointer sheet works there too (GitHub issue 61). The
-  app sends two full clicks followed by the double-click signal, as the MeshCentral web client does; macOS keeps
-  working as before.
+  app sends both clicks with the double-click signal in the MeshCentral web client's order; macOS keeps working as
+  before. Two quick taps on different items, or with the view or pointer moved in between, stay two clicks.
 
 # 0.14.0 — 2026-11-30
 
