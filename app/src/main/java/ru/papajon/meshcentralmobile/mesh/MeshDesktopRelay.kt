@@ -381,11 +381,12 @@ class MeshDesktopRelay(
         return KvmInputEncoder.mouseDoubleClick(x, y).all(::sendBinary)
     }
 
-    override fun sendMouseSecondClick(x: Int, y: Int, first: Pair<Int, Int>?): Boolean {
-        if (!inputAllowed()) return false
+    override fun sendMouseSecondClick(x: Int, y: Int, first: Pair<Int, Int>?): Pair<Int, Int>? {
+        if (!inputAllowed()) return null
+        val target = first ?: (x to y)
         val packets = if (first == null) KvmInputEncoder.mouseClick(x, y)
             else KvmInputEncoder.mouseSecondClick(first.first, first.second)
-        return packets.all(::sendBinary)
+        return target.takeIf { packets.all(::sendBinary) }
     }
 
     override fun sendMouseScroll(x: Int, y: Int, delta: Float): Boolean {

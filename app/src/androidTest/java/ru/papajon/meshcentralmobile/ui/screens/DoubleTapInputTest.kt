@@ -2,10 +2,11 @@ package ru.papajon.meshcentralmobile.ui.screens
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -36,7 +37,15 @@ class DoubleTapInputTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val mesh = MeshSink()
     private val zoom = mutableStateOf(1f)
+    private val mode = mutableStateOf(RemoteControlMode.DirectTouch)
     private var nowMillis = 1_000L
+
+    @Test fun singleTapStaysOneClick() {
+        canvas(mesh)
+        compose.onNodeWithTag(TAG).performTouchInput { click(center) }
+        compose.waitForIdle()
+        assertEquals(mesh.packets.toString(), listOf("02", "04"), mesh.buttons().map { it.mask })
+    }
 
     @Test fun doubleTapSendsTheWebClientSequenceAtTheFirstPoint() {
         canvas(mesh)
@@ -87,6 +96,49 @@ class DoubleTapInputTest {
         assertTwoSeparateClicks(mesh.buttons())
     }
 
+    /** The drawn pointer and the trackpad's origin are where the Mesh Agent click went: the first tap. */
+    @Test fun meshPointerAndTrackpadOriginFollowThePairedClick() {
+        canvas(mesh)
+        tapTwice(offsetDp = 5f, vertical = true)
+        val first = mesh.buttons().first().point
+        assertEquals(mesh.packets.toString(), setOf(first), mesh.buttons().map { it.point }.toSet())
+        assertPointerAndTrackpadOrigin(first) { mesh.buttons().map { it.point } }
+    }
+
+    /** Intel AMT clicks at the second tap, so its pointer and trackpad origin stay there. */
+    @Test fun intelAmtPointerAndTrackpadOriginStayAtTheSecondTap() {
+        val amt = AmtLikeSink()
+        canvas(amt)
+        tapTwice(offsetDp = 5f, vertical = true)
+        val second = amt.calls.last().substringAfter(' ')
+        assertTrue(amt.calls.toString(), amt.calls.last().startsWith("double "))
+        assertNotEquals(amt.calls.first().substringAfter(' '), second)
+        assertPointerAndTrackpadOrigin(amt.point(second)) {
+            amt.calls.filter { it.startsWith("click ") }.map { amt.point(it.substringAfter(' ')) }
+        }
+    }
+
+    /**
+     * A trackpad tap clicks at the pointer, so it shows where the pointer is; a horizontal trackpad
+     * move then keeps the pointer's row and moves it right: the move starts from there.
+     */
+    private fun assertPointerAndTrackpadOrigin(expected: String, clicks: () -> List<String>) {
+        nowMillis += 1_000L
+        compose.runOnIdle { mode.value = RemoteControlMode.Trackpad }
+        val before = clicks().size
+        compose.onNodeWithTag(TAG).performTouchInput { click(center) }
+        compose.waitForIdle()
+        assertEquals(expected, clicks().drop(before).first())
+        nowMillis += 1_000L
+        compose.onNodeWithTag(TAG).performTouchInput { swipe(center, center + Offset(100f, 0f), 300L) }
+        val afterSwipe = clicks().size
+        compose.onNodeWithTag(TAG).performTouchInput { click(center) }
+        compose.waitForIdle()
+        val moved = clicks().drop(afterSwipe).first()
+        assertEquals(moved, expected.substring(4), moved.substring(4))
+        assertTrue("$expected -> $moved", moved.substring(0, 4).toInt(16) > expected.substring(0, 4).toInt(16))
+    }
+
     @Test fun intelAmtKeepsItsDoubleClickAtTheSecondTap() {
         val amt = AmtLikeSink()
         canvas(amt)
@@ -106,6 +158,7 @@ class DoubleTapInputTest {
 
     private fun tapTwice(
         offsetDp: Float,
+        vertical: Boolean = false,
         gapMillis: Long = 100L,
         between: () -> Unit = {},
         afterFirst: () -> Unit = {},
@@ -114,13 +167,17 @@ class DoubleTapInputTest {
         compose.onNodeWithTag(TAG).performTouchInput { click(center) }
         afterFirst()
         compose.runOnIdle { nowMillis += gapMillis; between() }
-        compose.onNodeWithTag(TAG).performTouchInput { click(center + Offset(offsetPx, 0f)) }
+        val offset = if (vertical) Offset(0f, offsetPx) else Offset(offsetPx, 0f)
+        compose.onNodeWithTag(TAG).performTouchInput { click(center + offset) }
         compose.waitForIdle()
     }
 
-    private fun canvas(sink: NativeRemoteInputSink, mode: RemoteControlMode = RemoteControlMode.DirectTouch) {
+    private fun canvas(sink: NativeRemoteInputSink, initialMode: RemoteControlMode = RemoteControlMode.DirectTouch) {
+        mode.value = initialMode
         val frame = Bitmap.createBitmap(800, 600, Bitmap.Config.ARGB_8888)
         compose.setContent {
+            // 400 px for 800 remote pixels: scale 0.5, so pointer positions map back exactly.
+            val size = with(LocalDensity.current) { 400.toDp() }
             MeshCentralMobileTheme {
                 SessionCanvas(
                     desktopState = RemoteDesktopState(
@@ -130,7 +187,7 @@ class DoubleTapInputTest {
                         remoteHeight = 600,
                         handshakeComplete = true,
                     ),
-                    mode = mode,
+                    mode = mode.value,
                     dragArmed = false,
                     onDragConsumed = {},
                     zoom = zoom.value,
@@ -139,7 +196,7 @@ class DoubleTapInputTest {
                     onViewportChanged = { _, _, _ -> },
                     onCanvasSizeChanged = {},
                     inputSink = sink,
-                    modifier = Modifier.fillMaxSize().testTag(TAG),
+                    modifier = Modifier.requiredSize(size).testTag(TAG),
                     clockMillis = { nowMillis },
                 )
             }
@@ -163,8 +220,10 @@ class DoubleTapInputTest {
         override fun sendMouseClick(x: Int, y: Int, button: MouseButton) = record(KvmInputEncoder.mouseClick(x, y, button))
         override fun sendMouseDoubleClick(x: Int, y: Int) = record(KvmInputEncoder.mouseDoubleClick(x, y))
         // Same choice as MeshDesktopRelay.sendMouseSecondClick.
-        override fun sendMouseSecondClick(x: Int, y: Int, first: Pair<Int, Int>?) =
+        override fun sendMouseSecondClick(x: Int, y: Int, first: Pair<Int, Int>?): Pair<Int, Int> {
             record(if (first == null) KvmInputEncoder.mouseClick(x, y) else KvmInputEncoder.mouseSecondClick(first.first, first.second))
+            return first ?: (x to y)
+        }
         override fun sendMouseScroll(x: Int, y: Int, delta: Float) = record(listOf(KvmInputEncoder.mouseScroll(x, y, delta)))
         override fun sendRemoteKey(remoteKeyCode: Int, down: Boolean, extended: Boolean) = false
         override fun sendUnicodeText(text: String) = 0
@@ -174,6 +233,8 @@ class DoubleTapInputTest {
     /** Keeps the interface default for the second tap, as AmtDesktopSession does. */
     private class AmtLikeSink : NativeRemoteInputSink {
         val calls = CopyOnWriteArrayList<String>()
+        /** "x,y" as the Mesh packet hex "xxxxyyyy", to compare both sinks the same way. */
+        fun point(xy: String) = xy.split(',').joinToString("") { "%04x".format(it.toInt()) }
         override fun sendMouseMove(x: Int, y: Int) = true
         override fun sendMouseButton(x: Int, y: Int, button: MouseButton, down: Boolean) = true
         override fun sendMouseClick(x: Int, y: Int, button: MouseButton): Boolean { calls += "click $x,$y"; return true }

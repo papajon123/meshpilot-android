@@ -87,7 +87,7 @@ class StylusCanvasTest {
         }
     }
 
-    private fun canvas(phone: Boolean = false, initialZoom: Float = 1f) {
+    private fun canvas(phone: Boolean = false, initialZoom: Float = 1f, clock: (() -> Long)? = null) {
         val frame = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
         val device = MeshDevice("node//stylus", "mesh//fixture", "Stylus fixture", conn = 1,
             agentId = if (phone) 14 else 3, rights = 8, remoteInput = PhoneRemoteInput.Enabled)
@@ -107,7 +107,8 @@ class StylusCanvasTest {
                     inputSink = input,
                     modifier = Modifier.requiredSize(size).testTag("stylus_canvas")
                         .onGloballyPositioned { canvasCoordinates = it; origin = it.localToScreen(Offset.Zero) },
-                    stylusPrecisionEnabled = enabled.value, onStylusUsed = { used++ })
+                    stylusPrecisionEnabled = enabled.value, onStylusUsed = { used++ },
+                    clockMillis = clock ?: System::currentTimeMillis)
             }
         } }
         compose.waitForIdle()
@@ -300,6 +301,24 @@ class StylusCanvasTest {
         event(MotionEvent.ACTION_DOWN, 300f, 300f, MotionEvent.TOOL_TYPE_FINGER)
         event(MotionEvent.ACTION_UP, 300f, 300f, MotionEvent.TOOL_TYPE_FINGER)
         assertEquals(listOf("0002000a0002006400c8", "0002000a0004006400c8"), input.packets.toList())
+    }
+
+    /**
+     * Issue 61: the trackpad pointer moved by the pen, not by a swipe, between two finger taps. The
+     * double-tap clock stands still, so only the moved pointer can keep the taps two clicks.
+     */
+    @Test fun trackpadPenHoverBetweenTwoTapsKeepsTwoClicksWhereThePointerIs() {
+        canvas(clock = { 1_000L })
+        event(MotionEvent.ACTION_DOWN, 300f, 300f, MotionEvent.TOOL_TYPE_FINGER)
+        event(MotionEvent.ACTION_UP, 300f, 300f, MotionEvent.TOOL_TYPE_FINGER)
+        event(MotionEvent.ACTION_HOVER_ENTER, 100f, 200f)
+        event(MotionEvent.ACTION_HOVER_EXIT, 100f, 200f)
+        SystemClock.sleep(300)
+        event(MotionEvent.ACTION_DOWN, 300f, 300f, MotionEvent.TOOL_TYPE_FINGER)
+        event(MotionEvent.ACTION_UP, 300f, 300f, MotionEvent.TOOL_TYPE_FINGER)
+        // First click at the initial pointer (the canvas centre), the second where the pen left it; no 0x88.
+        assertEquals(listOf("0002000a000200c800c8", "0002000a000400c800c8", "0002000a0002006400c8", "0002000a0004006400c8"),
+            input.packets.filter { it.substring(10, 12) != "00" })
     }
 
     @Test fun trackpadTapAfterZoomedPenHoverUsesCanvasCoordinates() {

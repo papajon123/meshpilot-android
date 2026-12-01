@@ -130,7 +130,8 @@ class AmtDesktopSessionTest {
     @Test fun aDoubleTapKeepsItsIntelAmtPointerEventsAndPoint() {
         val socket = streaming()
         val before = socket.sent.size
-        assertTrue(session.sendMouseSecondClick(30, 20, first = 10 to 10))
+        // The pointer stays where Intel AMT clicked: the second tap's point.
+        assertEquals(30 to 20, session.sendMouseSecondClick(30, 20, first = 10 to 10))
         val tap = socket.sent.drop(before).map { it.toList() }
         val reference = socket.sent.size
         assertTrue(session.sendMouseDoubleClick(30, 20))

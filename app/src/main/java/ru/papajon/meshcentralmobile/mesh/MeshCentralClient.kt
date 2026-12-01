@@ -1516,7 +1516,7 @@ class MeshCentralClient(
         if (amtOwnsDesktop) amtDesktop.sendMouseDoubleClick(x, y) else relay.sendDoubleClick(x, y)
 
     /** Intel AMT keeps the double tap it had before issue 61 (the interface default). */
-    override fun sendMouseSecondClick(x: Int, y: Int, first: Pair<Int, Int>?): Boolean =
+    override fun sendMouseSecondClick(x: Int, y: Int, first: Pair<Int, Int>?): Pair<Int, Int>? =
         if (amtOwnsDesktop) amtDesktop.sendMouseSecondClick(x, y, first) else relay.sendMouseSecondClick(x, y, first)
 
     override fun sendMouseScroll(x: Int, y: Int, delta: Float): Boolean {

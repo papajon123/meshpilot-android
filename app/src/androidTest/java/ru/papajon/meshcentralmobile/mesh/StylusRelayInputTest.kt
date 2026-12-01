@@ -41,10 +41,10 @@ class StylusRelayInputTest {
         assertTrue(relay.sendDoubleClick(100, 200))
         assertEquals(listOf(down, up, down, marker, up), (1..5).map { packets.poll(3, TimeUnit.SECONDS) })
         // A paired second tap goes to the first tap's point, wherever the finger landed.
-        assertTrue(relay.sendMouseSecondClick(103, 202, first = 100 to 200))
+        assertEquals(100 to 200, relay.sendMouseSecondClick(103, 202, first = 100 to 200))
         assertEquals(listOf(down, marker, up), (1..3).map { packets.poll(3, TimeUnit.SECONDS) })
         // An unpaired one is an ordinary click where it landed.
-        assertTrue(relay.sendMouseSecondClick(10, 20, first = null))
+        assertEquals(10 to 20, relay.sendMouseSecondClick(10, 20, first = null))
         assertEquals(listOf("0002000a0002000a0014", "0002000a0004000a0014"), (1..2).map { packets.poll(3, TimeUnit.SECONDS) })
         assertNull(packets.poll(100, TimeUnit.MILLISECONDS))
     }

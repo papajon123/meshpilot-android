@@ -980,10 +980,14 @@ internal fun SessionCanvas(
     // Last remote pointer position we sent, drawn as a cursor because the agent does not paint one.
     var remoteCursor by remember(desktopState.device?.nodeId, desktopState.attempt,
         desktopState.remoteWidth, desktopState.remoteHeight) { mutableStateOf(Offset.Unspecified) }
-    // Double-tap detection state, kept across gestures.
+    // Double-tap detection state, kept across gestures but not across sessions or displays.
     var lastTapUpMillis by remember { mutableStateOf(0L) }
     var lastTapPosition by remember { mutableStateOf(Offset.Zero) }
     var firstTap by remember { mutableStateOf<FirstTap?>(null) }
+    /** Another pointer (pen, hardware mouse or a remote drag) acted: the next tap starts afresh. */
+    fun forgetFirstTap() { lastTapUpMillis = 0L; firstTap = null }
+    LaunchedEffect(desktopState.device?.nodeId, desktopState.attempt, desktopState.selectedDisplay,
+        desktopState.remoteWidth, desktopState.remoteHeight) { forgetFirstTap() }
     val density = androidx.compose.ui.platform.LocalDensity.current
 
     val viewport = RemoteViewport(
@@ -1026,6 +1030,7 @@ internal fun SessionCanvas(
         desktopState.remoteWidth, desktopState.remoteHeight) {
         StylusInputController(inputSink, onCursor = { x, y ->
             remoteCursor = Offset(x.toFloat(), y.toFloat())
+            forgetFirstTap()
         }, nowMillis = android.os.SystemClock::uptimeMillis)
     }
     val fingerDragCancellation = remember { FingerDragCancellation() }
@@ -1041,6 +1046,7 @@ internal fun SessionCanvas(
             }
         }) { x, y ->
         remoteCursor = Offset(x.toFloat(), y.toFloat())
+        forgetFirstTap()
     }
 
 
@@ -1100,6 +1106,7 @@ internal fun SessionCanvas(
                             if (inputSink.sendMouseButton(remote.first, remote.second, MouseButton.Left, down = true)) {
                                 remoteDragging = true
                                 remoteCursor = Offset(remote.first.toFloat(), remote.second.toFloat())
+                                forgetFirstTap()
                                 currentOnDragConsumed()
                                 onGestureAction(SessionGestureAction.DragRemote)
                             }
@@ -1400,9 +1407,11 @@ internal fun SessionCanvas(
                                                 },
                                             )
                                         }?.remote
-                                        inputSink.sendMouseSecondClick(remote.first, remote.second, first)
-                                        lastTapUpMillis = 0L
-                                        firstTap = null
+                                        val clicked = inputSink.sendMouseSecondClick(remote.first, remote.second, first)
+                                        // The pointer and the trackpad's origin follow the click: the first tap's
+                                        // point for a paired Mesh Agent click, the second tap's for Intel AMT.
+                                        if (clicked != null) remoteCursor = Offset(clicked.first.toFloat(), clicked.second.toFloat())
+                                        forgetFirstTap()
                                     } else {
                                         val sent = inputSink.sendMouseClick(remote.first, remote.second, button)
                                         if (upAction == SessionGestureAction.LeftClick && !multiTouch) {

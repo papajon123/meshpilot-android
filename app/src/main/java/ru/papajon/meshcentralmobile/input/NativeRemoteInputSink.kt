@@ -14,10 +14,12 @@ interface NativeRemoteInputSink {
     /**
      * Second tap of a double tap at ([x], [y]); the first tap has already sent its click. [first] is
      * the first click's point when the taps pair into a double click, or null when they stay two
-     * clicks. The default sends the sink's own double click at the second tap's point, as every
-     * double tap did before issue 61; Intel AMT keeps it.
+     * clicks. Returns the remote point the click went to, where the pointer is now, or null when
+     * nothing was sent. The default sends the sink's own double click at the second tap's point, as
+     * every double tap did before issue 61; Intel AMT keeps it.
      */
-    fun sendMouseSecondClick(x: Int, y: Int, first: Pair<Int, Int>?): Boolean = sendMouseDoubleClick(x, y)
+    fun sendMouseSecondClick(x: Int, y: Int, first: Pair<Int, Int>?): Pair<Int, Int>? =
+        if (sendMouseDoubleClick(x, y)) x to y else null
 
     fun sendMouseScroll(x: Int, y: Int, delta: Float): Boolean
 }
