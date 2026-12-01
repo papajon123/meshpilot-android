@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">เซสชันเกินขีดจำกัดบัฟเฟอร์ข้อมูลและถูกปิด</string>
     <string name="relay_routing_failed">เซิร์ฟเวอร์เชื่อมต่อกับอุปกรณ์ไม่ได้</string>
     <string name="relay_remote_closed">เซสชันระยะไกลสิ้นสุดลง เริ่มเซสชันใหม่เพื่อเชื่อมต่ออีกครั้ง</string>
+    <string name="relay_session_not_started">เซสชันไม่ได้เริ่ม: คอมพิวเตอร์ปิดการเชื่อมต่อ</string>
     <string name="relay_protocol_error">เซิร์ฟเวอร์ส่งข้อมูลเซสชันที่ไม่คาดคิด</string>
     <string name="terminal_title">เทอร์มินัล</string>
     <string name="terminal_ssh_title">เทอร์มินัล SSH</string>

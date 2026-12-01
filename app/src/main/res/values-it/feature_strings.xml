@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">La sessione ha superato il limite del buffer dati ed è stata chiusa</string>
     <string name="relay_routing_failed">Il server non è riuscito a raggiungere il dispositivo</string>
     <string name="relay_remote_closed">La sessione remota è terminata. Avvia una nuova sessione per riconnetterti.</string>
+    <string name="relay_session_not_started">La sessione non è stata avviata: il computer ha chiuso la connessione.</string>
     <string name="relay_protocol_error">Il server ha inviato dati di sessione inattesi</string>
     <string name="terminal_title">Terminale</string>
     <string name="terminal_ssh_title">Terminale SSH</string>

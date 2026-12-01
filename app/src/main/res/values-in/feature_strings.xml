@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">Sesi melebihi batas buffer data dan ditutup</string>
     <string name="relay_routing_failed">Server tidak dapat menjangkau perangkat</string>
     <string name="relay_remote_closed">Sesi jarak jauh berakhir. Mulai sesi baru untuk menyambung lagi.</string>
+    <string name="relay_session_not_started">Sesi tidak dimulai: komputer menutup koneksi.</string>
     <string name="relay_protocol_error">Server mengirim data sesi yang tidak terduga</string>
     <string name="terminal_title">Terminal</string>
     <string name="terminal_ssh_title">Terminal SSH</string>

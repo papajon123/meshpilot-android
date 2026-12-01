@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">La session a dépassé sa limite de tampon de données et a été fermée</string>
     <string name="relay_routing_failed">Le serveur n’a pas pu joindre l’appareil</string>
     <string name="relay_remote_closed">La session distante a pris fin. Démarrez une nouvelle session pour vous reconnecter.</string>
+    <string name="relay_session_not_started">La session n\'a pas démarré : l\'ordinateur a fermé la connexion.</string>
     <string name="relay_protocol_error">Le serveur a envoyé des données de session inattendues</string>
     <string name="terminal_title">Terminal</string>
     <string name="terminal_ssh_title">Terminal SSH</string>

@@ -11,6 +11,13 @@
   no longer turns view-only: taps, the keyboard and the bottom bar keep working, as they do in the web panel, and the
   top bar shows "Computer user’s input locked" with a lock icon (GitHub issue 62). Only the Windows agent supports the
   lock.
+- A terminal or file session that the computer ends before it ever started is now closed and frees its session slot,
+  with the computer's own explanation when it gives one. This covers MeshCentral 1.3.2 agents that report "Failed to
+  start…" without the refusal code, "PowerShell is not supported", and agents that end the session without a word.
+  An agent that ends the session silently (for example for missing rights) and an agent whose connection drops before
+  the session starts look the same to the app, so both show "The session did not start: the computer closed the
+  connection". A session that worked, even on an earlier connection, still stays for an explicit reconnect, and a
+  consent prompt that appears just after the connection opens no longer ends the session early (GitHub issue 18).
 
 # 0.14.0 — 2026-11-30
 

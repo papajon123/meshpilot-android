@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">A sessão excedeu o limite do buffer de dados e foi encerrada</string>
     <string name="relay_routing_failed">O servidor não conseguiu alcançar o dispositivo</string>
     <string name="relay_remote_closed">A sessão remota foi encerrada. Inicie uma nova sessão para se reconectar.</string>
+    <string name="relay_session_not_started">A sessão não foi iniciada: o computador encerrou a conexão.</string>
     <string name="relay_protocol_error">O servidor enviou dados de sessão inesperados</string>
     <string name="terminal_title">Terminal</string>
     <string name="terminal_ssh_title">Terminal SSH</string>

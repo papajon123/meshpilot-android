@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">سیشن ڈیٹا بفر کی حد سے بڑھ گیا اور بند کر دیا گیا</string>
     <string name="relay_routing_failed">سرور ڈیوائس تک نہیں پہنچ سکا</string>
     <string name="relay_remote_closed">ریموٹ سیشن ختم ہو گیا۔ دوبارہ رابطے کے لیے نیا سیشن شروع کریں۔</string>
+    <string name="relay_session_not_started">سیشن شروع نہیں ہوا: کمپیوٹر نے کنکشن بند کر دیا۔</string>
     <string name="relay_protocol_error">سرور نے غیر متوقع سیشن ڈیٹا بھیجا</string>
     <string name="terminal_title">ٹرمینل</string>
     <string name="terminal_ssh_title">SSH ٹرمینل</string>

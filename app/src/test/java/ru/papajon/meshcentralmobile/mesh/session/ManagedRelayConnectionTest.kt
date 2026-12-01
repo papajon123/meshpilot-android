@@ -35,6 +35,8 @@ class ManagedRelayConnectionTest {
         f.text("""{"ctrlChannel":"102938","type":"console","msg":null}""")
         assertEquals(RelayPhase.Connected, f.connection.state.value.phase)
         assertNull(f.connection.state.value.message)
+        // The grant makes Connected a new value, so a collector that missed the wait still sees it.
+        assertEquals(1, f.connection.state.value.consentGrants)
         assertTrue(f.connection.sendText("allowed-input"))
         assertEquals(1, f.factory.socket.sentText.count { it == "5" })
     }
@@ -62,7 +64,114 @@ class ManagedRelayConnectionTest {
         f.connection.connect(); f.open(); f.text("c")
         f.text("""{"ctrlChannel":"102938","type":"console","msgid":2,"msg":"Error: no console user"}""")
         assertEquals(RelayPhase.Failed, f.connection.state.value.phase)
-        assertEquals(UiText.Resource(R.string.relay_agent_refused), f.connection.state.value.message)
+        assertEquals(UiText.Literal("Error: no console user"), f.connection.state.value.message)
+        assertTrue(f.connection.state.value.refused)
+    }
+
+    // Issue 18: an agent session that the computer ends before its first payload frame is refused.
+    // The three orders below are what meshcore.js 1.3.2 sends when it does not start a session.
+
+    @Test fun agentTextWithoutACodeThenCloseIsARefusalWithThatText() = forAgentSessions { f ->
+        f.connection.connect(); f.open(); f.text("c")
+        // terminal_promise_connection_rejected: "Failed to start…" has no msgid, then ws.end().
+        f.text("""{"ctrlChannel":"102938","type":"console","msg":"Failed to start remote terminal session, no shell found"}""")
+        assertEquals(RelayPhase.Connected, f.connection.state.value.phase)
+        f.closing()
+        assertRefused(f, UiText.Literal("Failed to start remote terminal session, no shell found"))
+    }
+
+    @Test fun closeRightAfterAServiceFrameEndsTheSessionWithANeutralReason() = forAgentSessions { f ->
+        // No rights, or the agent's own connection dropped: meshrelay.js closes both the same way.
+        f.connection.connect(); f.open(); f.text("c")
+        f.text("""{"ctrlChannel":"102938","type":"rtt","time":1}""")
+        f.factory.listener.onClosed(f.factory.socket, 1000, "")
+        assertRefused(f, UiText.Resource(R.string.relay_session_not_started))
+    }
+
+    @Test fun theAndroidKeepaliveDoesNotMakeAFilesSessionUsable() = fixture(RelayProtocol.AgentFiles) { f ->
+        f.connection.connect(); f.open(); f.text("c")
+        // MeshTunnel.kt sends a standalone 00 at once and every 120 s on p5.
+        f.factory.listener.onMessage(f.factory.socket, byteArrayOf(0).toByteString())
+        f.closing()
+        assertRefused(f, UiText.Resource(R.string.relay_session_not_started))
+    }
+
+    @Test fun consentCodeThenCloseIsARefusalWithTheAgentsText() = forAgentSessions { f ->
+        f.connection.connect(); f.open(); f.text("c")
+        f.text("""{"ctrlChannel":"102938","type":"console","msg":"PowerShell is not supported on this version of windows","msgid":1}""")
+        assertEquals(RelayPhase.Waiting, f.connection.state.value.phase)
+        f.closing()
+        assertRefused(f, UiText.Literal("PowerShell is not supported on this version of windows"))
+    }
+
+    @Test fun theConsentPromptIsNotTheReasonForAnEnd() = forAgentSessions { f ->
+        f.connection.connect(); f.open(); f.text("c")
+        f.text("""{"ctrlChannel":"102938","type":"console","msg":"Waiting for user to grant access...","msgid":1}""")
+        f.text("""{"ctrlChannel":"102938","type":"close"}""")
+        assertRefused(f, UiText.Resource(R.string.relay_session_not_started))
+    }
+
+    @Test fun agentConsoleTextDoesNotGrantConsent() = forAgentSessions { f ->
+        f.connection.connect(); f.open(); f.text("c")
+        f.text("""{"ctrlChannel":"102938","type":"console","msgid":1}""")
+        f.text("""{"ctrlChannel":"102938","type":"console","msg":"Failed to start user terminal session, no user is logged in."}""")
+        assertEquals(RelayPhase.Waiting, f.connection.state.value.phase)
+        assertFalse(f.connection.sendText("blocked-input"))
+    }
+
+    @Test fun aSessionThatWorkedAndThenEndedIsNotRefused() = forAgentSessions { f ->
+        f.connection.connect(); f.open(); f.text("c")
+        f.factory.listener.onMessage(f.factory.socket, "{\"dir\":[]}".toByteArray().toByteString())
+        f.closing()
+        assertEquals(RelayPhase.Failed, f.connection.state.value.phase)
+        assertFalse(f.connection.state.value.refused)
+        assertEquals(UiText.Resource(R.string.relay_remote_closed), f.connection.state.value.message)
+    }
+
+    @Test fun agentTextBeforeItsLastPayloadIsNotTheReasonForALaterEnd() = fixture(RelayProtocol.AgentTerminal) { f ->
+        f.connection.connect(); f.open(); f.text("c")
+        f.text("""{"ctrlChannel":"102938","type":"console","msg":"Session recording is on"}""")
+        f.text("prompt$ ")
+        f.closing()
+        assertFalse(f.connection.state.value.refused)
+        assertEquals(UiText.Resource(R.string.relay_remote_closed), f.connection.state.value.message)
+    }
+
+    @Test fun transportFailureBeforeTheFirstFrameIsNotARefusal() = forAgentSessions { f ->
+        f.connection.connect(); f.open(); f.text("c")
+        f.factory.listener.onFailure(f.factory.socket, java.io.IOException("network lost"), null)
+        assertEquals(RelayPhase.Failed, f.connection.state.value.phase)
+        assertFalse(f.connection.state.value.refused)
+        assertEquals(UiText.Resource(R.string.relay_connection_failed), f.connection.state.value.message)
+    }
+
+    @Test fun aTunnelClosedBeforeTheAgentPairedIsNotARefusal() = forAgentSessions { f ->
+        f.connection.connect(); f.open()
+        f.closing() // The server ends a tunnel the agent never joined, for example an offline agent.
+        assertEquals(RelayPhase.Failed, f.connection.state.value.phase)
+        assertFalse(f.connection.state.value.refused)
+        assertEquals(UiText.Resource(R.string.relay_remote_closed), f.connection.state.value.message)
+    }
+
+    @Test fun sshAndDownloadEndsAreNeverRefusals() {
+        for (protocol in listOf(RelayProtocol.SshTerminal, RelayProtocol.SshFiles, RelayProtocol.AgentFileDownload)) fixture(protocol) { f ->
+            f.connection.connect(); f.open(); f.text("c")
+            f.factory.listener.onClosing(f.factory.socket, 1011, "")
+            assertEquals(RelayPhase.Failed, f.connection.state.value.phase)
+            assertFalse(f.connection.state.value.refused)
+            assertEquals(UiText.Resource(R.string.relay_remote_closed), f.connection.state.value.message)
+        }
+    }
+
+    private fun forAgentSessions(test: (Fixture) -> Unit) {
+        fixture(RelayProtocol.AgentTerminal, test = test)
+        fixture(RelayProtocol.AgentFiles, test = test)
+    }
+
+    private fun assertRefused(f: Fixture, reason: UiText) {
+        assertEquals(RelayPhase.Failed, f.connection.state.value.phase)
+        assertTrue(f.connection.state.value.refused)
+        assertEquals(reason, f.connection.state.value.message)
     }
 
     @Test fun terminalShellUsageTravelsInUrlTunnelAndFirstFrame() = fixture(RelayProtocol.AgentTerminal, usage = 6) { f ->
@@ -79,6 +188,9 @@ class ManagedRelayConnectionTest {
         assertEquals(RelayPhase.Waiting, f.connection.state.value.phase)
         runBlocking { withTimeout(2_000) { f.connection.state.first { it.phase == RelayPhase.Failed } } }
         assertFalse(f.connection.sendText("must-not-run"))
+        // An unanswered prompt is a refusal: the session never worked.
+        assertTrue(f.connection.state.value.refused)
+        assertEquals(UiText.Resource(R.string.consent_timeout), f.connection.state.value.message)
     }
 
     @Test fun androidDownloadUsesP10HandshakeAndDrainsBeforeEof() = fixture(RelayProtocol.AgentFileDownload) { f ->
@@ -282,6 +394,7 @@ class ManagedRelayConnectionTest {
             authTimeoutMillis = authTimeout, handshakeTimeoutMillis = handshakeTimeout, usage = usage)
         fun open() = factory.listener.onOpen(factory.socket, Response.Builder().request(factory.socket.request()).protocol(Protocol.HTTP_1_1).code(101).message("Switching Protocols").build())
         fun text(value: String) = factory.listener.onMessage(factory.socket, value)
+        fun closing() = factory.listener.onClosing(factory.socket, 1000, "")
     }
 
     private class FakeFactory : WebSocket.Factory {

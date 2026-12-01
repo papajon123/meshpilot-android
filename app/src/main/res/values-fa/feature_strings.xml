@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">نشست از حد بافر داده فراتر رفت و بسته شد</string>
     <string name="relay_routing_failed">سرور نتوانست به دستگاه دسترسی پیدا کند</string>
     <string name="relay_remote_closed">نشست راه دور پایان یافت. برای اتصال دوباره نشست جدیدی شروع کنید.</string>
+    <string name="relay_session_not_started">جلسه آغاز نشد: رایانه اتصال را بست.</string>
     <string name="relay_protocol_error">سرور داده‌های نشست غیرمنتظره‌ای فرستاد</string>
     <string name="terminal_title">ترمینال</string>
     <string name="terminal_ssh_title">ترمینال SSH</string>

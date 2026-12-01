@@ -9,6 +9,7 @@
     <string name="relay_buffer_limit">அமர்வு அதன் தரவு இடையக வரம்பை மீறியதால் மூடப்பட்டது</string>
     <string name="relay_routing_failed">சேவையகத்தால் சாதனத்தை அடைய முடியவில்லை</string>
     <string name="relay_remote_closed">தொலை அமர்வு முடிந்தது. மீண்டும் இணைய புதிய அமர்வைத் தொடங்கவும்.</string>
+    <string name="relay_session_not_started">அமர்வு தொடங்கவில்லை: கணினி இணைப்பை மூடியது.</string>
     <string name="relay_protocol_error">சேவையகம் எதிர்பாராத அமர்வுத் தரவை அனுப்பியது</string>
     <string name="terminal_title">முனையம்</string>
     <string name="terminal_ssh_title">SSH முனையம்</string>
