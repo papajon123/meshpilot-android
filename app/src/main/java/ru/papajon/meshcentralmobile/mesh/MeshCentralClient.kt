@@ -480,22 +480,47 @@ class MeshCentralClient(
     /** Ids of the groups in the latest `meshes` answer on this socket, or null before one. */
     private var connectionGroupIds: Set<String>? = null
     private var connectionGroupsSerial = 0L
-    /** The group each device record had when the server sent it on this socket, and the `meshes` serial then. */
-    private val connectionDeviceGroups = HashMap<String, Pair<String, Long>>()
-    private var requestedGroupsFor: Pair<String, Long>? = null
+    /** What the server sent of each device record on this socket: its group, the `meshes` serial then, its direct grantees. */
+    private data class SeenRecord(val meshId: String, val groupsSerial: Long, val grantees: Set<String>)
+    private val connectionDeviceGroups = HashMap<String, SeenRecord>()
+    /** The `meshes` serial a refresh was requested at, so each answer asks at most once. */
+    private var requestedGroupsAt: Long? = null
 
     private fun resetConnectionConfirmation() = updateConfirmation {
-        connectionAuthorized = false; connectionGroupIds = null; connectionDeviceGroups.clear(); requestedGroupsFor = null
+        connectionAuthorized = false; connectionGroupIds = null; connectionDeviceGroups.clear(); requestedGroupsAt = null
     }
     private fun confirmAuthorized() = updateConfirmation { connectionAuthorized = true }
     private fun confirmGroups(groups: List<MeshGroup>) = updateConfirmation {
         connectionGroupIds = groups.map { it.id }.toSet(); connectionGroupsSerial++
     }
-    /** Server-sent records only; a record without its group proves nothing. */
+    /**
+     * Server-sent records only; a record without its group proves nothing. A grant made on the device
+     * itself to this user or one of its user groups is confirmed by the record, whatever `meshes` says.
+     */
     private fun confirmDevices(devices: Collection<MeshDevice>) = updateConfirmation {
         devices.forEach { device ->
             if (device.meshId.isBlank()) connectionDeviceGroups -= device.nodeId
-            else connectionDeviceGroups[device.nodeId] = device.meshId to connectionGroupsSerial
+            else connectionDeviceGroups[device.nodeId] = SeenRecord(device.meshId, connectionGroupsSerial, device.rightsByUser.keys)
+        }
+    }
+    /** This user and its user groups, as the socket knows them now. */
+    private fun grantees(): Set<String> = setOfNotNull(_clientState.value.userId) + userGroupIds
+
+    /**
+     * A server event that may change access to a group's devices ([meshId]; null for every group, after
+     * an account change): the rights of an open Intel AMT session there become unknown at once — view-only,
+     * nothing ends — until the device is read again and a later `meshes` covers its group.
+     */
+    private fun withdrawGroupRights(meshId: String?) {
+        val id = amtDesktop.checkedNodeId ?: return
+        val listedGroup = _clientState.value.devices.firstOrNull { it.nodeId == id }?.meshId
+        updateConfirmation {
+            val seen = connectionDeviceGroups[id]
+            if (meshId == null || meshId == listedGroup || meshId == seen?.meshId) {
+                connectionGroupIds = connectionGroupIds?.let { groups -> if (meshId == null) emptySet() else groups - meshId }
+                connectionDeviceGroups -= id
+                requestedGroupsAt = null
+            }
         }
     }
     private fun forgetConfirmedDevice(nodeId: String) = updateConfirmation { connectionDeviceGroups -= nodeId }
@@ -509,8 +534,10 @@ class MeshCentralClient(
     private fun updateConfirmation(change: () -> Unit) {
         val confirmed = synchronized(confirmationLock) {
             change()
+            val grantees = grantees()
             if (!connectionAuthorized) emptyMap()
-            else connectionDeviceGroups.filter { (_, seen) -> groupRightsKnown(seen.first, seen.second) }.mapValues { it.value.first }
+            else connectionDeviceGroups.filter { (_, seen) -> seen.grantees.any { it in grantees } || groupRightsKnown(seen.meshId, seen.groupsSerial) }
+                .mapValues { it.value.meshId }
         }
         _clientState.update { if (it.confirmedDeviceGroups == confirmed) it else it.copy(confirmedDeviceGroups = confirmed) }
         reviewAmtConfirmation()
@@ -518,26 +545,24 @@ class MeshCentralClient(
 
     /**
      * A running Intel AMT session whose device this socket has not confirmed in its current group is
-     * read by ID; a record whose group the latest `meshes` does not cover asks for `meshes` once.
+     * read by ID. Any record whose group the latest `meshes` does not cover, and that carries no direct
+     * grant, asks for `meshes` once per answer — also before a session opens, which needs it.
      */
     private fun reviewAmtConfirmation() {
-        val id = amtDesktop.checkedNodeId ?: return
-        val listedGroup = _clientState.value.devices.firstOrNull { it.nodeId == id }?.meshId
-        val action = synchronized(confirmationLock) {
+        val id = amtDesktop.checkedNodeId
+        val listedGroup = id?.let { nodeId -> _clientState.value.devices.firstOrNull { it.nodeId == nodeId }?.meshId }
+        val (readById, askGroups) = synchronized(confirmationLock) {
             if (!connectionAuthorized || connectionGroupIds == null) return
-            val seen = connectionDeviceGroups[id]
-            when {
-                seen == null || seen.first != listedGroup -> 1
-                !groupRightsKnown(seen.first, seen.second) && requestedGroupsFor != (seen.first to connectionGroupsSerial) -> {
-                    requestedGroupsFor = seen.first to connectionGroupsSerial; 2
-                }
-                else -> 0
-            }
+            val seen = id?.let { connectionDeviceGroups[it] }
+            val read = id != null && (seen == null || seen.meshId != listedGroup)
+            val grantees = grantees()
+            val uncovered = connectionDeviceGroups.values.any { seen -> seen.grantees.none { it in grantees } && !groupRightsKnown(seen.meshId, seen.groupsSerial) }
+            val ask = uncovered && requestedGroupsAt != connectionGroupsSerial
+            if (ask) requestedGroupsAt = connectionGroupsSerial
+            read to ask
         }
-        when (action) {
-            1 -> checkAmtDevice(id)
-            2 -> sendControlJson(MeshControlMessages.meshes())
-        }
+        if (readById) id?.let(::checkAmtDevice)
+        if (askGroups) sendControlJson(MeshControlMessages.meshes())
     }
 
     /**
@@ -1899,6 +1924,27 @@ class MeshCentralClient(
                             meshName = _clientState.value.groups.firstOrNull { it.id == event.meshId }?.name ?: event.meshId), addressed = false)
                         forgetConfirmedDevice(moved.nodeId)
                     }
+                }
+                if (event.nodeId == null && event.meshId != null) {
+                    // The group's rights as the event states them: none once deleted, its links when sent.
+                    val groups = _clientState.value.groups
+                    when {
+                        event.groupDeleted -> applyGroups(groups.filterNot { it.id == event.meshId })
+                        event.groupLinks != null -> applyGroups(groups.map { if (it.id == event.meshId) it.copy(rightsByUser = event.groupLinks) else it })
+                    }
+                    withdrawGroupRights(event.meshId)
+                }
+                val userId = _clientState.value.userId
+                if (userId != null && event.accountId == userId) {
+                    // This account's memberships changed: its links, when sent, are its groups' and user groups'
+                    // rights now; every group's rights still wait for the next `meshes`.
+                    event.accountLinks?.let { links ->
+                        userGroupIds = links.keys.filter { it.startsWith("ugrp/") }.toSet()
+                        applyGroups(_clientState.value.groups.map { group ->
+                            group.copy(rightsByUser = links[group.id]?.let { group.rightsByUser + (userId to it) } ?: (group.rightsByUser - userId))
+                        })
+                    }
+                    withdrawGroupRights(null)
                 }
                 if (event.meshId != null) eventRefresh.request()
             }

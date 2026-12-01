@@ -410,7 +410,14 @@ sealed interface MeshNodeEvent {
     data class NodeChanged(val device: MeshDevice) : MeshNodeEvent
     data class NodeAdded(val device: MeshDevice) : MeshNodeEvent
     data class NodeRemoved(val nodeId: String) : MeshNodeEvent
-    data class MeshChanged(val meshId: String?, val nodeId: String? = null) : MeshNodeEvent
+    /**
+     * A group-level change: a node moved ([nodeId] and its new [meshId]), a group created, changed (with
+     * its current [groupLinks] when sent) or deleted ([groupDeleted]), or an account changed ([accountId],
+     * with its [accountLinks] to groups and user groups when sent).
+     */
+    data class MeshChanged(val meshId: String?, val nodeId: String? = null,
+        val groupLinks: Map<String, Int>? = null, val groupDeleted: Boolean = false,
+        val accountId: String? = null, val accountLinks: Map<String, Int>? = null) : MeshNodeEvent
 }
 
 /** KVM commands received from the Mesh Agent through the relay. */

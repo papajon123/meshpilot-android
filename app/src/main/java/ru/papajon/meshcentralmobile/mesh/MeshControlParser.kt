@@ -159,8 +159,16 @@ object MeshControlParser {
             "nodemeshchange" -> MeshNodeEvent.MeshChanged(event.optText("newMeshId").takeIf { it.isNotBlank() },
                 event.optText("nodeid").ifBlank { event.optJSONObject("node")?.optText("_id").orEmpty() }.takeIf { it.isNotBlank() })
 
-            "meshchange", "createmesh", "deletemesh" -> {
-                MeshNodeEvent.MeshChanged(event.optText("meshid").takeIf { it.isNotBlank() })
+            // `meshchange` carries the group's current links; `deletemesh` comes before its devices are removed.
+            "meshchange", "createmesh", "deletemesh" -> event.optText("action").let { action ->
+                MeshNodeEvent.MeshChanged(event.optText("meshid").takeIf { it.isNotBlank() },
+                    groupLinks = event.optJSONObject("links")?.takeIf { action == "meshchange" }?.let(::parseLinks),
+                    groupDeleted = action == "deletemesh")
+            }
+            // An account changed; its links name its groups and user groups with their rights.
+            "accountchange" -> event.optJSONObject("account").let { account ->
+                MeshNodeEvent.MeshChanged(null, accountId = account?.optText("_id")?.takeIf { it.isNotBlank() },
+                    accountLinks = account?.optJSONObject("links")?.let(::parseLinks))
             }
 
             // Any other mesh level event only means the cached lists may be stale.

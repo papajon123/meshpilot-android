@@ -26,6 +26,20 @@ class DeviceListPolicyTest {
         assertEquals("node//selected",move.nodeId)
         assertEquals("mesh//new",move.meshId)
     }
+    @Test fun groupAndAccountEventsCarryTheRightsTheyState() {
+        fun event(body: String) = (MeshControlParser.parse("""{"action":"event","event":$body}""") as MeshControlEvent.NodeUpdated).event as MeshNodeEvent.MeshChanged
+        val changed = event("""{"action":"meshchange","meshid":"mesh//lab","links":{"user//alex":{"rights":2056}}}""")
+        assertEquals("mesh//lab", changed.meshId)
+        assertEquals(mapOf("user//alex" to 2056), changed.groupLinks)
+        assertFalse(changed.groupDeleted)
+        val deleted = event("""{"action":"deletemesh","meshid":"mesh//lab"}""")
+        assertTrue(deleted.groupDeleted)
+        assertNull(deleted.groupLinks)
+        val account = event("""{"action":"accountchange","account":{"_id":"user//alex","links":{"ugrp//ops":{"rights":1},"mesh//lab":{"rights":8}}}}""")
+        assertEquals("user//alex", account.accountId)
+        assertEquals(mapOf("ugrp//ops" to 1, "mesh//lab" to 8), account.accountLinks)
+        assertNull(event("""{"action":"accountchange","account":{"_id":"user//alex"}}""").accountLinks)
+    }
     private val fifth = DevicePage(limit = 25, skip = 100, totalCount = 2000, returnedCount = 25, filter = "desk")
     private fun node(id: String, name: String = id) = MeshDevice(id, "mesh//lab", name)
 
