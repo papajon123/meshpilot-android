@@ -407,6 +407,8 @@ sealed interface MeshNodeEvent {
     data class NodeAdded(val device: MeshDevice) : MeshNodeEvent
     data class NodeRemoved(val nodeId: String) : MeshNodeEvent
     data class MeshChanged(val meshId: String?, val nodeId: String? = null) : MeshNodeEvent
+    /** The server's `deletemesh`: the device group is being deleted with its devices. */
+    data class MeshDeleted(val meshId: String) : MeshNodeEvent
 }
 
 /** KVM commands received from the Mesh Agent through the relay. */

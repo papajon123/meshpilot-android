@@ -71,6 +71,8 @@ class AmtDesktopSessionTest {
     private var device = MeshDevice("node//amt", "mesh//group", "Workstation", conn = 4, rights = MeshRights.FULL, agentId = 3, mtype = 2,
         intelAmt = IntelAmtInfo(state = 2, version = "16.1.25", sku = 16392, tls = 0, user = "admin"))
     private var features2: Long? = 0L
+    /** False while the device list is loading or does not show the device. */
+    private var listed = true
     private val surfaces = mutableListOf<StrictSurface>()
     private var beforeSocket: () -> Unit = {}
     /** Runs at every device lookup, before it answers. */
@@ -80,7 +82,7 @@ class AmtDesktopSessionTest {
         socketFactory = { request, listener -> beforeSocket(); factory.newWebSocket(request, listener) },
         state = state,
         authCookie = { "synthetic-cookie" },
-        currentDevice = { id -> onLookup(); device.takeIf { it.nodeId == id } },
+        currentDevice = { id -> onLookup(); device.takeIf { it.nodeId == id && listed } },
         features2 = { features2 },
         onCertificateFailure = { certificateFailures += it },
         surfaceFactory = { w, h -> StrictSurface(w, h).also { surfaces += it } },
@@ -400,5 +402,70 @@ class AmtDesktopSessionTest {
         assertEquals(1, sockets.size)
         assertEquals(1, reported.size)
         assertTrue(socket.closed || socket.cancelled)
+    }
+
+    @Test fun deletingTheDevicesGroupEndsAnOpenStreamAtOnceAndForGood() {
+        val socket = streaming(width = 640, height = 480)
+        session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
+        assertEnded(socket, 1L, R.string.device_missing)
+        // The list still showing the device, a duplicate event and Retry change nothing.
+        session.refreshPolicy()
+        session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
+        assertEquals(1, reported.size)
+    }
+
+    @Test fun deletingTheGroupWhileTheRelayOpensAndTheListLoadsEndsIt() {
+        session.connect(base, device)
+        val socket = sockets.single()
+        socket.open()
+        listed = false
+        session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
+        assertTrue(socket.closed || socket.cancelled)
+        assertEquals(listOf(UiText.Resource(R.string.device_missing)), reported.map { it.reason })
+        socket.receive(AmtTestWire.startReply)
+        assertEquals(ConnectionState.Failed, state.value.connectionState)
+        assertNull(session.reconnect())
+        assertEquals(1, sockets.size)
+    }
+
+    @Test fun deletingAnotherGroupOrAGroupWithoutIdLeavesTheSessionAlone() {
+        val socket = streaming()
+        session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//other"))
+        session.onAccessLost(AmtAccessLoss.GroupDeleted(""))
+        assertFalse(socket.closed || socket.cancelled)
+        assertTrue(reported.isEmpty())
+        assertTrue(session.sendMouseMove(3, 3))
+    }
+
+    @Test fun theFormerGroupOfAMovedDeviceIsNotItsGroup() {
+        val socket = streaming()
+        // Moved while the list does not show it: only the move event knows the new group.
+        listed = false
+        session.onDeviceMoved("node//other", "mesh//elsewhere")
+        session.onDeviceMoved(device.nodeId, "mesh//new")
+        session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
+        assertFalse(socket.closed || socket.cancelled)
+        assertTrue(reported.isEmpty())
+        session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//new"))
+        assertEnded(socket, 1L, R.string.device_missing)
+    }
+
+    @Test fun anAmbiguousGroupLeavesTheSessionToTheList() {
+        val socket = streaming()
+        // The current list places the device in another group than the session knows: neither deletion closes.
+        device = device.copy(meshId = "mesh//listed")
+        session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
+        session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//listed"))
+        // A move to a group the server did not name leaves no group to match.
+        device = device.copy(meshId = "mesh//group")
+        session.onDeviceMoved(device.nodeId, null)
+        session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
+        assertFalse(socket.closed || socket.cancelled)
+        assertTrue(reported.isEmpty())
+        // The explicit signals of #82 still apply.
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
+        assertEnded(socket, 1L, R.string.device_missing)
     }
 }

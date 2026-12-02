@@ -1795,6 +1795,7 @@ class MeshCentralClient(
                 }
                 if (event.meshId != null) eventRefresh.request()
             }
+            is MeshNodeEvent.MeshDeleted -> eventRefresh.request()
         }
         val named = when (event) {
             is MeshNodeEvent.NodeAdded -> event.device
@@ -1988,9 +1989,15 @@ class MeshCentralClient(
 
                 is NodeUpdated -> {
                     handleNodeEvent(event.event)
-                    // The server's own `removenode`: ends an Intel AMT desktop on this device whatever the list state.
-                    (event.event as? MeshNodeEvent.NodeRemoved)?.let {
-                        amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.Removed(it.nodeId))
+                    // The server's own `removenode` and `deletemesh` end an Intel AMT desktop on that device or
+                    // its group whatever the list state; a move tells the desktop the device's new group.
+                    when (val node = event.event) {
+                        is MeshNodeEvent.NodeRemoved ->
+                            amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.Removed(node.nodeId))
+                        is MeshNodeEvent.MeshDeleted ->
+                            amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.GroupDeleted(node.meshId))
+                        is MeshNodeEvent.MeshChanged -> node.nodeId?.let { amtDesktop.onDeviceMoved(it, node.meshId) }
+                        else -> Unit
                     }
                 }
 

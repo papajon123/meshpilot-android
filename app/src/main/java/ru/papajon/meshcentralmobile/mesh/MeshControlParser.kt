@@ -159,7 +159,11 @@ object MeshControlParser {
             "nodemeshchange" -> MeshNodeEvent.MeshChanged(event.optText("newMeshId").takeIf { it.isNotBlank() },
                 event.optText("nodeid").ifBlank { event.optJSONObject("node")?.optText("_id").orEmpty() }.takeIf { it.isNotBlank() })
 
-            "meshchange", "createmesh", "deletemesh" -> {
+            // Sent before the group and its devices are deleted; without a group it only means the lists may be stale.
+            "deletemesh" -> event.optText("meshid").takeIf { it.isNotBlank() }
+                ?.let { MeshNodeEvent.MeshDeleted(it) } ?: MeshNodeEvent.MeshChanged(null)
+
+            "meshchange", "createmesh" -> {
                 MeshNodeEvent.MeshChanged(event.optText("meshid").takeIf { it.isNotBlank() })
             }
 

@@ -62,6 +62,8 @@ class AmtDesktopSession(
     private val lock = Any()
     private var baseUrl: HttpUrl? = null
     @Volatile private var device: MeshDevice? = null
+    /** The group of [device]: its group at open, then each move the server reported; null when unknown. */
+    private var group: String? = null
     @Volatile private var connection: AmtKvmConnection? = null
     @Volatile private var frame = AmtFrame()
     private var surface: AmtSurface? = null
@@ -104,6 +106,7 @@ class AmtDesktopSession(
             created = generation
             this.baseUrl = baseUrl
             this.device = device
+            group = device.meshId.ifBlank { null }
             retriedWithTls1 = false
             ended = false
             lostAccess = false
@@ -153,7 +156,7 @@ class AmtDesktopSession(
     fun onAccessLost(loss: AmtAccessLoss) {
         val previous = synchronized(lock) {
             val target = device ?: return
-            if (lostAccess || !loss.covers(target.nodeId)) return
+            if (lostAccess || !loss.covers(target.nodeId, establishedGroupLocked(target.nodeId))) return
             lostAccess = true
             val old = detachLocked()
             if (ended) {
@@ -167,6 +170,20 @@ class AmtDesktopSession(
             old
         }
         previous?.close()
+    }
+
+    /** The server moved [nodeId] to [meshId], or to a group it did not name (null). */
+    fun onDeviceMoved(nodeId: String, meshId: String?) {
+        synchronized(lock) { if (device?.nodeId == nodeId) group = meshId }
+    }
+
+    /**
+     * The session device's group, kept while the list is loading or no longer shows the device; null
+     * (ambiguous) when the current list places it in another group.
+     */
+    private fun establishedGroupLocked(nodeId: String): String? {
+        val listed = currentDevice(nodeId)?.meshId?.ifBlank { null }
+        return group?.takeIf { listed == null || listed == it }
     }
 
     fun disconnect() {
