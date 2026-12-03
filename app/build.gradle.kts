@@ -123,5 +123,5 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-intents:3.7.0")
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
     androidTestImplementation("com.squareup.okhttp3:okhttp-tls:5.5.1")
-    androidTestImplementation("org.conscrypt:conscrypt-android:2.9.0")
+    androidTestImplementation("org.conscrypt:conscrypt-android:2.10.0")
 }
