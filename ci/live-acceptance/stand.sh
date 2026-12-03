@@ -125,7 +125,9 @@ PY
 agent_download=$(mktemp -d)
 curl -fsSL --retry 3 -o "$agent_download/meshagent" "https://github.com/Ylianst/MeshAgent/releases/download/$agent_tag/meshagent_x86-64"
 echo "$agent_sha384  $agent_download/meshagent" | sha384sum -c --quiet
-sudo useradd --create-home --shell /usr/sbin/nologin mpagent
+# The agent's own terminal requires a normal login shell; the account remains
+# password-locked and sshd below only permits the separate synthetic SSH account.
+sudo useradd --create-home --shell /bin/bash mpagent
 sudo install -d -o mpagent -g mpagent -m 700 /opt/meshpilot-live-agent
 sudo install -o mpagent -g mpagent -m 700 "$agent_download/meshagent" /opt/meshpilot-live-agent/meshagent
 sudo install -o mpagent -g mpagent -m 600 "$state/agent/meshagent.msh" /opt/meshpilot-live-agent/meshagent.msh

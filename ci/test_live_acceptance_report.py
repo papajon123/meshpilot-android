@@ -2,7 +2,7 @@ import tempfile
 from pathlib import Path
 import unittest
 
-from live_acceptance_report import EXPECTED, collect, parse
+from live_acceptance_report import EXPECTED, collect, failure_details, parse
 
 
 class ReportTest(unittest.TestCase):
@@ -42,6 +42,15 @@ class ReportTest(unittest.TestCase):
     def test_unexpected_case(self):
         _, ended = parse(self.event('unexpected', 1) + 'INSTRUMENTATION_CODE: -1\n', self.cls, self.methods)
         self.assertFalse(ended)
+
+    def test_failure_detail_is_allowlisted(self):
+        name = self.methods[0]
+        prefix = f'INSTRUMENTATION_STATUS: test={name}\nINSTRUMENTATION_STATUS: stack='
+        end = '\nINSTRUMENTATION_STATUS_CODE: -2\n'
+        known = prefix + 'java.lang.AssertionError: Live fixture step failed: Agent terminal marker (TimeoutCancellationException; no-file-status)' + end
+        self.assertEqual(failure_details(known, self.cls, self.methods)[name], 'Agent terminal marker (TimeoutCancellationException)')
+        unknown = prefix + 'java.lang.AssertionError: secret not in source' + end
+        self.assertNotIn('secret', failure_details(unknown, self.cls, self.methods)[name])
 
     def test_missing_output_is_failure(self):
         with tempfile.TemporaryDirectory() as path:
