@@ -1,5 +1,23 @@
 # Validation
 
+## On-demand MeshCentral live acceptance (#34)
+
+In GitHub Actions, select **Live MeshCentral acceptance**, choose **Run workflow** and enter
+an exact MeshCentral version (default `1.3.2`). This optional workflow is not a PR or release
+requirement. It creates a fresh GitHub-hosted Linux stand for each run, using only synthetic
+accounts, a local agent and SSH/SFTP, and an API 35 debug emulator. No production endpoints,
+repository secrets or signing configuration are used.
+
+The job summary and `live-acceptance-report` JSON artifact give the actual server, agent and
+emulator/WebView versions, and the outcome of each of the seven ordinary acceptance cases in
+`LiveSessionAcceptanceTest` and `LiveWorkspaceAcceptanceTest`. All seven must finish and pass;
+missing, skipped, duplicate, incomplete or failed cases fail the job. Preparation failures also
+fail the job, and tests not reached are explicitly marked not run. Raw logs and temporary
+credentials are not uploaded. The ordinary SFTP byte-transfer case is included; the separate
+`SftpLiveAcceptanceTest` filesystem denial/hazard scenarios, limited server rights and 2FA
+are outside this workflow's scope. Physical devices and live Windows hosts remain unverified.
+
+
 ## Intel AMT remote desktop — 2026-11-30
 
 Scope: GitHub issue #29, the development branch before any release.
