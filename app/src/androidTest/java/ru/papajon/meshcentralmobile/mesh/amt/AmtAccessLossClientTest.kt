@@ -38,7 +38,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Explicit loss of access to an Intel AMT computer, end to end through [MeshCentralClient]: a synthetic
  * MeshCentral control channel with a device list, and a hardware relay that streams a real Android
- * bitmap. The server's `removenode` and an explicit sign-in refusal end the session whatever the list state.
+ * bitmap. The server's `removenode`, `deletemesh` of the device's group and an explicit sign-in refusal end
+ * the session whatever the list state.
  */
 class AmtAccessLossClientTest {
     @Test fun removalEndsAnOpenStreamAndReleasesTheSlotOnce() = fixture { f ->
@@ -92,9 +93,68 @@ class AmtAccessLossClientTest {
         assertEquals(ConnectionState.Failed, f.client.desktopState.value.connectionState)
     }
 
+    @Test fun deletingTheGroupEndsTheStreamWithEveryAnswerHeld() = fixture { f ->
+        val relay = f.stream()
+        f.holdNodes = true
+        f.event("deletemesh")
+        f.event("deletemesh")
+        f.assertEnded(relay, R.string.device_missing)
+        // The held answers arrive late, still listing the device: neither they nor Retry reopen anything.
+        // Wait for a real held request and a new value from the subsequent list, not a flag that was
+        // already true before the group deletion.
+        await { f.held.isNotEmpty() }
+        f.devices[NODE] = f.node(NODE, "Workstation updated")
+        f.release()
+        await { f.client.clientState.value.devicesCurrent &&
+            f.client.clientState.value.devices.any { it.nodeId == NODE && it.name == "Workstation updated" } &&
+            f.client.eventSnapshotRefreshIdle }
+        f.client.reconnectDesktop()
+        Thread.sleep(300)
+        assertEquals(1, f.relays.size)
+        assertEquals(1, f.failures.size)
+    }
+
+    @Test fun deletingTheGroupEndsAStreamOpenedThroughDirectDeviceRights() = fixture(direct = true) { f ->
+        val relay = f.stream()
+        f.holdNodes = true
+        f.event("deletemesh")
+        f.assertEnded(relay, R.string.device_missing)
+    }
+
+    @Test fun deletingTheGroupWhileTheRelayOpensAndTheListIsUnavailableEndsIt() = fixture { f ->
+        f.streamOnOpen = false
+        assertNotNull(f.client.connectAmtDesktop(f.listed()))
+        await { f.relays.size == 1 }
+        val relay = f.relays.single()
+        f.holdNodes = true
+        f.dropControl()
+        await { f.controlOpens.get() == 2 && f.held.isNotEmpty() && !f.client.clientState.value.devicesCurrent }
+        f.event("deletemesh")
+        await { relay.closed }
+        await { f.failures.size == 1 }
+        assertEquals(UiText.Resource(R.string.device_missing), f.failures.single().reason)
+        assertEquals(ConnectionState.Failed, f.client.desktopState.value.connectionState)
+    }
+
+    @Test fun deletingAnotherOrTheFormerGroupLeavesTheStream() = fixture { f ->
+        val relay = f.stream()
+        f.event("deletemesh", "mesh//unrelated")
+        // The server moves the device to the other group, then deletes its former group.
+        f.devices[NODE] = f.node(NODE, "Workstation").put("meshid", OTHER)
+        f.event("nodemeshchange")
+        await { f.listed().meshId == OTHER }
+        f.event("deletemesh", MESH)
+        Thread.sleep(500)
+        assertFalse(relay.closed)
+        assertTrue(f.failures.isEmpty())
+        assertFalse(f.client.desktopState.value.viewOnly)
+        f.event("deletemesh", OTHER)
+        f.assertEnded(relay, R.string.device_missing)
+    }
+
     private class Relay(val socket: WebSocket) { @Volatile var closed = false }
 
-    private class Fixture(val client: MeshCentralClient, val scope: CoroutineScope) {
+    private class Fixture(val client: MeshCentralClient, val scope: CoroutineScope, val direct: Boolean) {
         val server = MockWebServer()
         @Volatile var control: WebSocket? = null
         val controlOpens = java.util.concurrent.atomic.AtomicInteger()
@@ -106,19 +166,36 @@ class AmtAccessLossClientTest {
         /** The server's devices, in its order. */
         val devices = java.util.Collections.synchronizedMap(LinkedHashMap<String, JSONObject>())
 
+        private fun links() = JSONObject().put(USER, JSONObject().put("rights", 0xFFFFFFFFL))
+        /** With [direct], the account's rights are on the device itself and its groups grant nothing. */
         fun node(id: String, name: String) = JSONObject().put("_id", id).put("name", name).put("meshid", MESH).put("conn", 5)
             .put("mtype", 2).put("agent", JSONObject().put("id", 3).put("caps", 15))
             .put("intelamt", JSONObject().put("state", 2).put("ver", "16.1.25").put("sku", 16392).put("tls", 0).put("user", "admin"))
-        private fun meshes() = JSONObject().put("action", "meshes").put("meshes", JSONArray().put(JSONObject().put("_id", MESH)
-            .put("name", "lab").put("mtype", 2).put("links", JSONObject().put(USER, JSONObject().put("rights", 0xFFFFFFFFL))))).toString()
+            .apply { if (direct) put("links", links()) }
+        private fun meshes(request: JSONObject? = null) = JSONObject().put("action", "meshes").put("meshes", JSONArray().apply {
+            listOf(MESH, OTHER).forEach { put(JSONObject().put("_id", it).put("name", it).put("mtype", 2).put("links", if (direct) JSONObject() else links())) }
+        }).apply {
+            // The control broker correlates requested mesh snapshots; only the startup message is unsolicited.
+            request?.optString("responseid")?.takeIf { it.isNotBlank() }?.let { put("responseid", it) }
+        }.toString()
 
         fun listed(): MeshDevice = client.clientState.value.devices.first { it.nodeId == NODE }
-        fun event(action: String) = control!!.send(JSONObject().put("action", "event").put("event", when (action) {
+        fun event(action: String, mesh: String = MESH) = control!!.send(JSONObject().put("action", "event").put("event", when (action) {
             "removenode" -> JSONObject().put("action", "removenode").put("nodeid", NODE)
+            "deletemesh" -> JSONObject().put("action", "deletemesh").put("meshid", mesh).put("name", mesh).put("mtype", 2)
+            "nodemeshchange" -> JSONObject().put("action", "nodemeshchange").put("nodeid", NODE).put("oldMeshId", MESH)
+                .put("newMeshId", OTHER).put("node", devices.getValue(NODE))
             else -> JSONObject().put("action", action).put("node", node(NODE, "Workstation"))
         }).toString())
 
         fun dropControl() { control!!.close(1000, null) }
+
+        /** Answers the held requests late, in order. */
+        fun release() {
+            holdNodes = false
+            held.forEach { control!!.send(if (it.optString("action") == "meshes") meshes(it) else answer(it)) }
+            held.clear()
+        }
 
         private fun answer(request: JSONObject): String {
             val id = request.optString("id").takeIf { it.isNotEmpty() }
@@ -161,7 +238,7 @@ class AmtAccessLossClientTest {
                             when (message.optString("action")) {
                                 "nodes" -> if (holdNodes && !message.optString("id").startsWith("android-events-")) held += message
                                     else webSocket.send(answer(message))
-                                "meshes" -> webSocket.send(meshes())
+                                "meshes" -> if (holdNodes) held += message else webSocket.send(meshes(message))
                             }
                         }
                         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
@@ -199,7 +276,7 @@ class AmtAccessLossClientTest {
         }
     }
 
-    private fun fixture(block: (Fixture) -> Unit) {
+    private fun fixture(direct: Boolean = false, block: (Fixture) -> Unit) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val isolated = object : ContextWrapper(context) {
             override fun getApplicationContext(): Context = this
@@ -208,7 +285,7 @@ class AmtAccessLossClientTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val vault = SecureVault(isolated)
         val client = MeshCentralClient(vault, scope)
-        val f = Fixture(client, scope)
+        val f = Fixture(client, scope, direct)
         f.devices[NODE] = f.node(NODE, "Workstation")
         scope.launch(Dispatchers.Unconfined) { client.amtFailures.collect { f.failures += it } }
         f.server.start()
@@ -223,6 +300,7 @@ class AmtAccessLossClientTest {
     companion object {
         private const val NODE = "node//amt"
         private const val MESH = "mesh//lab"
+        private const val OTHER = "mesh//other"
         private const val USER = "user//lab"
         private const val LIMIT = 50
 

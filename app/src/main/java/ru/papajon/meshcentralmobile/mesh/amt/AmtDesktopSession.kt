@@ -62,6 +62,8 @@ class AmtDesktopSession(
     private val lock = Any()
     private var baseUrl: HttpUrl? = null
     @Volatile private var device: MeshDevice? = null
+    /** The group of [device] at open or the last reported move; null when unknown or contradicted. */
+    private var group: String? = null
     @Volatile private var connection: AmtKvmConnection? = null
     @Volatile private var frame = AmtFrame()
     private var surface: AmtSurface? = null
@@ -104,6 +106,7 @@ class AmtDesktopSession(
             created = generation
             this.baseUrl = baseUrl
             this.device = device
+            group = device.meshId.ifBlank { null }
             retriedWithTls1 = false
             ended = false
             lostAccess = false
@@ -153,7 +156,7 @@ class AmtDesktopSession(
     fun onAccessLost(loss: AmtAccessLoss) {
         val previous = synchronized(lock) {
             val target = device ?: return
-            if (lostAccess || !loss.covers(target.nodeId)) return
+            if (lostAccess || !loss.covers(target.nodeId, establishedGroupLocked(target.nodeId))) return
             lostAccess = true
             val old = detachLocked()
             if (ended) {
@@ -167,6 +170,34 @@ class AmtDesktopSession(
             old
         }
         previous?.close()
+    }
+
+    /** The server moved [nodeId] to [meshId], or to a group it did not name (null). */
+    fun onDeviceMoved(nodeId: String, meshId: String?) {
+        synchronized(lock) { if (device?.nodeId == nodeId) group = meshId }
+    }
+
+    /** Record contradictory list evidence even if the state-flow observer misses that snapshot. */
+    fun onDeviceListUpdated(devices: List<MeshDevice>) {
+        synchronized(lock) {
+            val target = device ?: return
+            reconcileGroupLocked(devices.firstOrNull { it.nodeId == target.nodeId })
+        }
+    }
+
+    /** A contradicted group stays ambiguous until an explicit move or a new session establishes it. */
+    private fun reconcileGroupLocked(listed: MeshDevice?) {
+        val listedGroup = listed?.meshId?.ifBlank { null }
+        if (listedGroup != null && listedGroup != group) group = null
+    }
+
+    /**
+     * Keep established membership while the list is loading or no longer shows the device, but
+     * never restore a group that a current list has already contradicted.
+     */
+    private fun establishedGroupLocked(nodeId: String): String? {
+        reconcileGroupLocked(currentDevice(nodeId))
+        return group
     }
 
     fun disconnect() {
@@ -205,6 +236,7 @@ class AmtDesktopSession(
         val revoked = synchronized(lock) {
             val target = device ?: return
             val now = currentDevice(target.nodeId)
+            reconcileGroupLocked(now)
             if (now != null && connection != null && IntelAmtPolicy.accessDenied(now)) {
                 val old = detachLocked()
                 terminalLocked(UiText.Resource(R.string.amt_reason_denied))

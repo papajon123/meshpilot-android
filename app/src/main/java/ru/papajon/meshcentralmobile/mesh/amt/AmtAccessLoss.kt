@@ -13,17 +13,28 @@ import ru.papajon.meshcentralmobile.localization.UiText
  */
 sealed interface AmtAccessLoss {
     val reason: UiText
-    fun covers(nodeId: String): Boolean
+
+    /** [group] is the device group the session's device is established in, or null when that is ambiguous. */
+    fun covers(nodeId: String, group: String?): Boolean
 
     /** The server's `removenode` event for the device. */
     data class Removed(val nodeId: String) : AmtAccessLoss {
         override val reason: UiText get() = UiText.Resource(R.string.device_missing)
-        override fun covers(nodeId: String) = nodeId == this.nodeId
+        override fun covers(nodeId: String, group: String?) = nodeId == this.nodeId
+    }
+
+    /**
+     * The server's `deletemesh` event for a device group. It covers the device only in its established
+     * group: an ambiguous membership is left to the list, as before.
+     */
+    data class GroupDeleted(val meshId: String) : AmtAccessLoss {
+        override val reason: UiText get() = UiText.Resource(R.string.device_missing)
+        override fun covers(nodeId: String, group: String?) = group == meshId
     }
 
     /** The control channel explicitly refused authorization and the client requires a new sign-in. */
     data object SignInRefused : AmtAccessLoss {
         override val reason: UiText get() = UiText.Resource(R.string.relay_sign_in_required)
-        override fun covers(nodeId: String) = true
+        override fun covers(nodeId: String, group: String?) = true
     }
 }

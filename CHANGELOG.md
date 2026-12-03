@@ -18,6 +18,12 @@
   the session starts look the same to the app, so both show "The session did not start: the computer closed the
   connection". A session that worked, even on an earlier connection, still stays for an explicit reconnect, and a
   consent prompt that appears just after the connection opens no longer ends the session early (GitHub issue 18).
+- An Intel AMT remote desktop now ends at once when the server deletes the device group of its computer, as it
+  already did when the computer itself is removed: the stream closes, the last picture is cleared and Retry does not
+  reopen it (GitHub issue 58). The group is the one the app last knew for the computer, including a move to another
+  group it has received; deleting the former group of a moved computer, or a group the app cannot tell apart from the
+  computer's own, leaves the desktop as before. Other rights changes during an open Intel AMT session can still
+  apply with a delay.
 
 # 0.14.0 — 2026-11-30
 

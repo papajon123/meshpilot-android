@@ -227,7 +227,9 @@ of this Android client. Local **Forget this device** cannot revoke a stolen copy
   `{"nodes":{"mesh/<domain>/<hash>":[{_id, name, conn, pwr, osdesc, ip, mtype, agent:{id,ver,caps}}]}}`.
   `conn` is a bitmask (1 = agent, 2 = CIRA, 4 = AMT local, 8 = relay); `0` means offline.
 - `event`: `{action:'event', event:{action:'nodeconnect'|'changenode'|'addnode'|'removenode', …}}` keeps the
-  list live without re-requesting it.
+  list live without re-requesting it. `{action:'deletemesh', meshid, name, mtype, …}` is dispatched before the
+  group and its devices are removed (MeshCentral 1.3.2 `meshuser.js:2383`); it ends an Intel AMT desktop whose
+  computer is in that group as the app last knew it, including a received `nodemeshchange` (`newMeshId`).
 - `authcookie`: `{action:'authcookie', cookie, rcookie}`. `cookie` is used as `?auth=` on the relay socket,
   `rcookie` as `&rauth=` in the tunnel request (`meshuser.js:6462`).
 - Routing answers carry `{action:'msg', result:'OK'|'Unable to route', tag, responseid}` when the request

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -1795,6 +1796,7 @@ class MeshCentralClient(
                 }
                 if (event.meshId != null) eventRefresh.request()
             }
+            is MeshNodeEvent.MeshDeleted -> eventRefresh.request()
         }
         val named = when (event) {
             is MeshNodeEvent.NodeAdded -> event.device
@@ -1827,10 +1829,10 @@ class MeshCentralClient(
     }
 
     private fun upsertDevice(device: MeshDevice, addressed: Boolean = false) {
-        _clientState.update { state ->
+        val current = _clientState.updateAndGet { state ->
             val existing = state.devices.firstOrNull { it.nodeId == device.nodeId }
             if (!addressed && existing == null && state.devicePage.serverLimited &&
-                (!state.devicePage.completeSnapshot || !DeviceListPolicy.admits(state.devicePage, device))) return@update state
+                (!state.devicePage.completeSnapshot || !DeviceListPolicy.admits(state.devicePage, device))) return@updateAndGet state
             val merged = if (existing != null) mergeDevice(existing, device) else device
             val withRights = MeshControlParser.resolveRights(
                 devices = listOf(merged),
@@ -1846,6 +1848,7 @@ class MeshCentralClient(
             state.copy(devices = DeviceListUpdates.upsert(state.devices, withRights),
                 devicePage = if (addressed) state.devicePage else DeviceListPolicy.snapshotMembership(state.devicePage, withRights))
         }
+        if (current.devicesCurrent) amtDesktop.onDeviceListUpdated(current.devices)
     }
 
     private fun sortDevices(devices: List<MeshDevice>): List<MeshDevice> {
@@ -1954,6 +1957,8 @@ class MeshCentralClient(
                             ),
                         )
                     }
+                    // A later unavailable list must not revive group membership contradicted by this reply.
+                    amtDesktop.onDeviceListUpdated(incoming)
                     syncPhoneDesktop()
                     desktopState.value.device?.takeIf { it.isAndroidAgent && it.remoteInput == PhoneRemoteInput.Unknown }
                         ?.let { refreshPhoneInput(it.nodeId) }
@@ -1988,9 +1993,15 @@ class MeshCentralClient(
 
                 is NodeUpdated -> {
                     handleNodeEvent(event.event)
-                    // The server's own `removenode`: ends an Intel AMT desktop on this device whatever the list state.
-                    (event.event as? MeshNodeEvent.NodeRemoved)?.let {
-                        amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.Removed(it.nodeId))
+                    // The server's own `removenode` and `deletemesh` end an Intel AMT desktop on that device or
+                    // its group whatever the list state; a move tells the desktop the device's new group.
+                    when (val node = event.event) {
+                        is MeshNodeEvent.NodeRemoved ->
+                            amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.Removed(node.nodeId))
+                        is MeshNodeEvent.MeshDeleted ->
+                            amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.GroupDeleted(node.meshId))
+                        is MeshNodeEvent.MeshChanged -> node.nodeId?.let { amtDesktop.onDeviceMoved(it, node.meshId) }
+                        else -> Unit
                     }
                 }
 

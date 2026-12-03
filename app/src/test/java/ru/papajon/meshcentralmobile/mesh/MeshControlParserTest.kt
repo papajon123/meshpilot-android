@@ -149,6 +149,16 @@ class MeshControlParserTest {
     }
 
     @Test
+    fun parsesDeleteMeshEventAndIgnoresOneWithoutAGroup() {
+        val deleted = MeshControlParser.parse(
+            """{"action":"event","event":{"action":"deletemesh","meshid":"mesh//team","name":"Team","mtype":2}}""",
+        ) as MeshControlEvent.NodeUpdated
+        assertEquals(MeshNodeEvent.MeshDeleted("mesh//team"), deleted.event)
+        val blank = MeshControlParser.parse("""{"action":"event","event":{"action":"deletemesh","meshid":""}}""") as MeshControlEvent.NodeUpdated
+        assertEquals(MeshNodeEvent.MeshChanged(null), blank.event)
+    }
+
+    @Test
     fun parsesAuthCookie() {
         val event = MeshControlParser.parse(
             """{"action":"authcookie","cookie":"COOKIE","rcookie":"RELAY"}""",
