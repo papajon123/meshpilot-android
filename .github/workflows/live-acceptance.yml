@@ -1,8 +1,5 @@
 name: Live MeshCentral acceptance
 on:
-  # Temporary branch-only trigger for pre-merge verification; remove before review.
-  push:
-    branches: [mr/34-live-acceptance]
   workflow_dispatch:
     inputs:
       meshcentral_version:
