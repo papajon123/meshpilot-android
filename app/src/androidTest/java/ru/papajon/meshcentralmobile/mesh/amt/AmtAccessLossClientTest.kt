@@ -172,9 +172,12 @@ class AmtAccessLossClientTest {
             .put("mtype", 2).put("agent", JSONObject().put("id", 3).put("caps", 15))
             .put("intelamt", JSONObject().put("state", 2).put("ver", "16.1.25").put("sku", 16392).put("tls", 0).put("user", "admin"))
             .apply { if (direct) put("links", links()) }
-        private fun meshes() = JSONObject().put("action", "meshes").put("meshes", JSONArray().apply {
+        private fun meshes(request: JSONObject? = null) = JSONObject().put("action", "meshes").put("meshes", JSONArray().apply {
             listOf(MESH, OTHER).forEach { put(JSONObject().put("_id", it).put("name", it).put("mtype", 2).put("links", if (direct) JSONObject() else links())) }
-        }).toString()
+        }).apply {
+            // The control broker correlates requested mesh snapshots; only the startup message is unsolicited.
+            request?.optString("responseid")?.takeIf { it.isNotBlank() }?.let { put("responseid", it) }
+        }.toString()
 
         fun listed(): MeshDevice = client.clientState.value.devices.first { it.nodeId == NODE }
         fun event(action: String, mesh: String = MESH) = control!!.send(JSONObject().put("action", "event").put("event", when (action) {
@@ -190,7 +193,7 @@ class AmtAccessLossClientTest {
         /** Answers the held requests late, in order. */
         fun release() {
             holdNodes = false
-            held.forEach { control!!.send(if (it.optString("action") == "meshes") meshes() else answer(it)) }
+            held.forEach { control!!.send(if (it.optString("action") == "meshes") meshes(it) else answer(it)) }
             held.clear()
         }
 
@@ -235,7 +238,7 @@ class AmtAccessLossClientTest {
                             when (message.optString("action")) {
                                 "nodes" -> if (holdNodes && !message.optString("id").startsWith("android-events-")) held += message
                                     else webSocket.send(answer(message))
-                                "meshes" -> if (holdNodes) held += message else webSocket.send(meshes())
+                                "meshes" -> if (holdNodes) held += message else webSocket.send(meshes(message))
                             }
                         }
                         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
