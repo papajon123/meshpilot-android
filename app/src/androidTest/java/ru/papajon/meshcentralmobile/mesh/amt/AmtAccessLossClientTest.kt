@@ -100,8 +100,14 @@ class AmtAccessLossClientTest {
         f.event("deletemesh")
         f.assertEnded(relay, R.string.device_missing)
         // The held answers arrive late, still listing the device: neither they nor Retry reopen anything.
+        // Wait for a real held request and a new value from the subsequent list, not a flag that was
+        // already true before the group deletion.
+        await { f.held.isNotEmpty() }
+        f.devices[NODE] = f.node(NODE, "Workstation updated")
         f.release()
-        await { f.client.clientState.value.devicesCurrent }
+        await { f.client.clientState.value.devicesCurrent &&
+            f.client.clientState.value.devices.any { it.nodeId == NODE && it.name == "Workstation updated" } &&
+            f.client.eventSnapshotRefreshIdle }
         f.client.reconnectDesktop()
         Thread.sleep(300)
         assertEquals(1, f.relays.size)

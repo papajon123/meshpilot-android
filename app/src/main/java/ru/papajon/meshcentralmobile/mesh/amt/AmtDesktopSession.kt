@@ -62,7 +62,7 @@ class AmtDesktopSession(
     private val lock = Any()
     private var baseUrl: HttpUrl? = null
     @Volatile private var device: MeshDevice? = null
-    /** The group of [device]: its group at open, then each move the server reported; null when unknown. */
+    /** The group of [device] at open or the last reported move; null when unknown or contradicted. */
     private var group: String? = null
     @Volatile private var connection: AmtKvmConnection? = null
     @Volatile private var frame = AmtFrame()
@@ -177,13 +177,27 @@ class AmtDesktopSession(
         synchronized(lock) { if (device?.nodeId == nodeId) group = meshId }
     }
 
+    /** Record contradictory list evidence even if the state-flow observer misses that snapshot. */
+    fun onDeviceListUpdated(devices: List<MeshDevice>) {
+        synchronized(lock) {
+            val target = device ?: return
+            reconcileGroupLocked(devices.firstOrNull { it.nodeId == target.nodeId })
+        }
+    }
+
+    /** A contradicted group stays ambiguous until an explicit move or a new session establishes it. */
+    private fun reconcileGroupLocked(listed: MeshDevice?) {
+        val listedGroup = listed?.meshId?.ifBlank { null }
+        if (listedGroup != null && listedGroup != group) group = null
+    }
+
     /**
-     * The session device's group, kept while the list is loading or no longer shows the device; null
-     * (ambiguous) when the current list places it in another group.
+     * Keep established membership while the list is loading or no longer shows the device, but
+     * never restore a group that a current list has already contradicted.
      */
     private fun establishedGroupLocked(nodeId: String): String? {
-        val listed = currentDevice(nodeId)?.meshId?.ifBlank { null }
-        return group?.takeIf { listed == null || listed == it }
+        reconcileGroupLocked(currentDevice(nodeId))
+        return group
     }
 
     fun disconnect() {
@@ -222,6 +236,7 @@ class AmtDesktopSession(
         val revoked = synchronized(lock) {
             val target = device ?: return
             val now = currentDevice(target.nodeId)
+            reconcileGroupLocked(now)
             if (now != null && connection != null && IntelAmtPolicy.accessDenied(now)) {
                 val old = detachLocked()
                 terminalLocked(UiText.Resource(R.string.amt_reason_denied))

@@ -452,6 +452,38 @@ class AmtDesktopSessionTest {
         assertEnded(socket, 1L, R.string.device_missing)
     }
 
+    @Test fun aListConfirmingAnotherGroupDoesNotRestoreTheFormerGroupWhenUnavailable() {
+        val socket = streaming()
+        device = device.copy(meshId = "mesh//listed")
+        session.refreshPolicy()
+        assertEquals(ConnectionState.Connected, state.value.connectionState)
+        listed = false
+        session.refreshPolicy()
+        session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
+        assertFalse(socket.closed || socket.cancelled)
+        assertTrue(reported.isEmpty())
+        assertEquals(ConnectionState.Connected, state.value.connectionState)
+
+        // The ordinary session controls still work when the current list returns.
+        listed = true
+        session.refreshPolicy()
+        assertTrue(session.sendMouseMove(3, 3))
+        session.disconnect()
+        assertTrue(socket.closed || socket.cancelled)
+        assertTrue(reported.isEmpty())
+    }
+
+    @Test fun listConfirmationSurvivesAMissedPolicyRefresh() {
+        val socket = streaming()
+        device = device.copy(meshId = "mesh//listed")
+        session.onDeviceListUpdated(listOf(device))
+        listed = false // the policy observer has not seen the intermediate current list
+        session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
+        assertFalse(socket.closed || socket.cancelled)
+        assertTrue(reported.isEmpty())
+        assertEquals(ConnectionState.Connected, state.value.connectionState)
+    }
+
     @Test fun anAmbiguousGroupLeavesTheSessionToTheList() {
         val socket = streaming()
         // The current list places the device in another group than the session knows: neither deletion closes.

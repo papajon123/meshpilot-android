@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -1828,10 +1829,10 @@ class MeshCentralClient(
     }
 
     private fun upsertDevice(device: MeshDevice, addressed: Boolean = false) {
-        _clientState.update { state ->
+        val current = _clientState.updateAndGet { state ->
             val existing = state.devices.firstOrNull { it.nodeId == device.nodeId }
             if (!addressed && existing == null && state.devicePage.serverLimited &&
-                (!state.devicePage.completeSnapshot || !DeviceListPolicy.admits(state.devicePage, device))) return@update state
+                (!state.devicePage.completeSnapshot || !DeviceListPolicy.admits(state.devicePage, device))) return@updateAndGet state
             val merged = if (existing != null) mergeDevice(existing, device) else device
             val withRights = MeshControlParser.resolveRights(
                 devices = listOf(merged),
@@ -1847,6 +1848,7 @@ class MeshCentralClient(
             state.copy(devices = DeviceListUpdates.upsert(state.devices, withRights),
                 devicePage = if (addressed) state.devicePage else DeviceListPolicy.snapshotMembership(state.devicePage, withRights))
         }
+        if (current.devicesCurrent) amtDesktop.onDeviceListUpdated(current.devices)
     }
 
     private fun sortDevices(devices: List<MeshDevice>): List<MeshDevice> {
@@ -1955,6 +1957,8 @@ class MeshCentralClient(
                             ),
                         )
                     }
+                    // A later unavailable list must not revive group membership contradicted by this reply.
+                    amtDesktop.onDeviceListUpdated(incoming)
                     syncPhoneDesktop()
                     desktopState.value.device?.takeIf { it.isAndroidAgent && it.remoteInput == PhoneRemoteInput.Unknown }
                         ?.let { refreshPhoneInput(it.nodeId) }
