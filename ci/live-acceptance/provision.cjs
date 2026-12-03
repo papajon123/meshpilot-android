@@ -67,7 +67,11 @@ async function meshesByName(s) {
 
 async function nodes(s) {
   const reply = await s.query('nodes');
-  return Object.values(reply.nodes).flat();
+  // The ordinary nodes response groups arrays by mesh ID and may omit it inside each node.
+  // Preserve the grouping, exactly as the Android control parser does.
+  if (Array.isArray(reply.nodes)) return reply.nodes;
+  return Object.entries(reply.nodes).flatMap(([meshId, values]) =>
+    (Array.isArray(values) ? values : [values]).map(node => ({ ...node, meshid: node.meshid || meshId })));
 }
 
 async function groups() {

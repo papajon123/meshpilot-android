@@ -36,11 +36,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Start local disposable test stand
+        run: bash ci/live-acceptance/stand.sh "$MESH_VERSION" "$LIVE_STATE" "$LIVE_LOGS"
       - uses: ./.github/actions/android-setup
       - name: Build debug client and instrumentation
         run: ./gradlew --no-daemon --max-workers=2 assembleDirectDebug assembleDirectDebugAndroidTest
-      - name: Start local disposable test stand
-        run: bash ci/live-acceptance/stand.sh "$MESH_VERSION" "$LIVE_STATE" "$LIVE_LOGS"
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
