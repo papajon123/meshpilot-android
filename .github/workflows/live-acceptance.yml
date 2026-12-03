@@ -18,9 +18,6 @@ jobs:
     timeout-minutes: 100
     env:
       MESH_VERSION: ${{ inputs.meshcentral_version || '1.3.2' }}
-      LIVE_STATE: ${{ runner.temp }}/meshpilot-acceptance-private
-      LIVE_LOGS: ${{ runner.temp }}/meshpilot-acceptance-logs
-      LIVE_RESULTS: ${{ runner.temp }}/meshpilot-acceptance-results
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,6 +26,9 @@ jobs:
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$RUNNER_OS" = Linux
+          echo "LIVE_STATE=$RUNNER_TEMP/meshpilot-acceptance-private" >> "$GITHUB_ENV"
+          echo "LIVE_LOGS=$RUNNER_TEMP/meshpilot-acceptance-logs" >> "$GITHUB_ENV"
+          echo "LIVE_RESULTS=$RUNNER_TEMP/meshpilot-acceptance-results" >> "$GITHUB_ENV"
           [[ "$MESH_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           for toolchain in /usr/share/dotnet /usr/local/.ghcup; do
             if [ -d "$toolchain" ]; then sudo rm -rf -- "$toolchain"; fi
@@ -66,4 +66,4 @@ jobs:
       - name: Remove temporary fixture state and raw results
         if: always()
         run: |
-          rm -rf -- "$LIVE_STATE" "$LIVE_LOGS" "$LIVE_RESULTS" "$RUNNER_TEMP/meshcentral"
+          rm -rf -- "$RUNNER_TEMP/meshpilot-acceptance-private" "$RUNNER_TEMP/meshpilot-acceptance-logs" "$RUNNER_TEMP/meshpilot-acceptance-results" "$RUNNER_TEMP/meshcentral"
