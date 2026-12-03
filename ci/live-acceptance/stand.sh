@@ -50,6 +50,12 @@ else
   integrity_note="not pinned in ci/live-acceptance/meshcentral-integrity.json; npm registry integrity only"
 fi
 echo "MeshCentral $installed, $integrity ($integrity_note)"
+# Record the actual installed version even if later stand setup fails.
+MC_VERSION=$installed python3 - "$logs/stand-versions.json" <<'PYTHON'
+import json, os, sys
+with open(sys.argv[1], "w", encoding="utf-8") as handle:
+    json.dump({"meshcentral": os.environ["MC_VERSION"]}, handle)
+PYTHON
 echo "::endgroup::"
 
 echo "::group::Configure MeshCentral"
@@ -66,7 +72,7 @@ cat > meshcentral-data/config.json <<'JSON'
     "redirPort": 0,
     "mpsPort": 0,
     "exactPorts": true,
-    "webPortBind": "127.0.0.1",
+    "portBind": "127.0.0.1",
     "selfUpdate": false,
     "plugins": { "enabled": true, "list": ["mobilecompanion"] }
   },

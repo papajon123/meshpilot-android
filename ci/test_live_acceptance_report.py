@@ -32,6 +32,13 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(statuses[name], 'incomplete/duplicate')
         self.assertEqual(statuses[self.methods[1]], 'failed')
 
+    def test_runner_failure_after_successful_method_is_not_success(self):
+        name = self.methods[0]
+        raw = self.event(name, 1) + self.event(name, 0)
+        raw += 'INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: -1\n'
+        _, ended = parse(raw, self.cls, self.methods)
+        self.assertFalse(ended)
+
     def test_unexpected_case(self):
         _, ended = parse(self.event('unexpected', 1) + 'INSTRUMENTATION_CODE: -1\n', self.cls, self.methods)
         self.assertFalse(ended)

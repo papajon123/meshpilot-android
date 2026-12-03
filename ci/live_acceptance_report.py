@@ -55,6 +55,8 @@ def parse(output, class_name, methods):
             else:
                 invalid = True
             fields.clear()
+        elif line.startswith(('INSTRUMENTATION_FAILED:', 'INSTRUMENTATION_RESULT: shortMsg=')):
+            invalid = True
         elif line.startswith('INSTRUMENTATION_CODE: '):
             final_codes.append(line.split(': ', 1)[1])
     statuses = {}
