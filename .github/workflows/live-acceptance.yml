@@ -1,0 +1,69 @@
+name: Live MeshCentral acceptance
+on:
+  # Temporary branch-only trigger for pre-merge verification; remove before review.
+  push:
+    branches: [mr/34-live-acceptance]
+  workflow_dispatch:
+    inputs:
+      meshcentral_version:
+        description: Exact MeshCentral version
+        type: string
+        required: true
+        default: '1.3.2'
+permissions:
+  contents: read
+jobs:
+  live-acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      MESH_VERSION: ${{ inputs.meshcentral_version || '1.3.2' }}
+      LIVE_STATE: ${{ runner.temp }}/meshpilot-acceptance-private
+      LIVE_LOGS: ${{ runner.temp }}/meshpilot-acceptance-logs
+      LIVE_RESULTS: ${{ runner.temp }}/meshpilot-acceptance-results
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare runner storage and KVM
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          [[ "$MESH_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          for toolchain in /usr/share/dotnet /usr/local/.ghcup; do
+            if [ -d "$toolchain" ]; then sudo rm -rf -- "$toolchain"; fi
+          done
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: ./.github/actions/android-setup
+      - name: Build debug client and instrumentation
+        run: ./gradlew --no-daemon --max-workers=2 assembleDirectDebug assembleDirectDebugAndroidTest
+      - name: Start local disposable test stand
+        run: bash ci/live-acceptance/stand.sh "$MESH_VERSION" "$LIVE_STATE" "$LIVE_LOGS"
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disk-size: 2048M
+          emulator-boot-timeout: 300
+          enable-hw-keyboard: true
+          disable-animations: true
+          script: bash ci/live-acceptance/run-tests.sh "$LIVE_RESULTS"
+      - name: Validate all selected tests and write summary
+        if: always()
+        run: |
+          python3 ci/live_acceptance_report.py --results "$LIVE_RESULTS" \
+            --versions "$LIVE_LOGS/stand-versions.json" --summary "$GITHUB_STEP_SUMMARY" \
+            --report "$RUNNER_TEMP/meshpilot-public-report/results.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: live-acceptance-report
+          path: ${{ runner.temp }}/meshpilot-public-report/results.json
+          retention-days: 14
+      - name: Remove temporary fixture state and raw results
+        if: always()
+        run: |
+          rm -rf -- "$LIVE_STATE" "$LIVE_LOGS" "$LIVE_RESULTS" "$RUNNER_TEMP/meshcentral"
