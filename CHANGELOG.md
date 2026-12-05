@@ -1,7 +1,7 @@
-# Unreleased
+# 0.14.1 — 2026-12-04
 
 - A double tap on a Windows or Linux computer now double-clicks, so folders, files and shortcuts open; before, it
-  acted as a single click. The **Double click** button in the pointer sheet works there too (GitHub issue 61). The
+  acted as a single click. The **Double click** button in the pointer sheet works there too (GitHub issue 61, PR #76). The
   app sends both clicks with the double-click signal in the MeshCentral web client's order; macOS keeps working as
   before. Two quick taps less than 16 dp apart count as a double click, even over different small items; farther
   apart, or with the view or pointer moved in between, they stay two clicks. The **Double click** button clicks at the
@@ -9,21 +9,26 @@
   whole screen.
 - When the computer user's mouse and keyboard are locked (the lock button in the MeshCentral web panel), the desktop
   no longer turns view-only: taps, the keyboard and the bottom bar keep working, as they do in the web panel, and the
-  top bar shows "Computer user’s input locked" with a lock icon (GitHub issue 62). Only the Windows agent supports the
-  lock.
+  top bar shows "Computer user’s input locked" with a lock icon (GitHub issue 62, PR #79). Only the Windows agent
+  supports the lock.
 - A terminal or file session that the computer ends before it ever started is now closed and frees its session slot,
   with the computer's own explanation when it gives one. This covers MeshCentral 1.3.2 agents that report "Failed to
   start…" without the refusal code, "PowerShell is not supported", and agents that end the session without a word.
   An agent that ends the session silently (for example for missing rights) and an agent whose connection drops before
   the session starts look the same to the app, so both show "The session did not start: the computer closed the
   connection". A session that worked, even on an earlier connection, still stays for an explicit reconnect, and a
-  consent prompt that appears just after the connection opens no longer ends the session early (GitHub issue 18).
+  consent prompt that appears just after the connection opens no longer ends the session early (GitHub issue 18, PR #75).
 - An Intel AMT remote desktop now ends at once when the server deletes the device group of its computer, as it
   already did when the computer itself is removed: the stream closes, the last picture is cleared and Retry does not
-  reopen it (GitHub issue 58). The group is the one the app last knew for the computer, including a move to another
-  group it has received; deleting the former group of a moved computer, or a group the app cannot tell apart from the
+  reopen it (GitHub issue 58, part A, PR #88). The group is the one the app last knew for the computer, including a
+  move to another group it has received; deleting the former group of a moved computer, or a group the app cannot tell apart from the
   computer's own, leaves the desktop as before. Other rights changes during an open Intel AMT session can still
-  apply with a delay.
+  apply with a delay; the remaining part of issue 58 is deferred.
+- Update build dependencies and GitHub Actions (#87, #84). Add optional live MeshCentral acceptance (#108).
+- Validation on the reviewed source before the version bump: all five required Android checks passed. The optional
+  live acceptance on MeshCentral 1.3.2 passed five of seven ordinary cases; two stopped during test-profile login
+  persistence preparation. This is partial evidence, not full compatibility. Real Intel AMT hardware, physical phones
+  and live Windows hosts remain unverified; the release remains a prerelease.
 
 # 0.14.0 — 2026-11-30
 

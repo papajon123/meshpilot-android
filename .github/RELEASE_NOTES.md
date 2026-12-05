@@ -1,17 +1,15 @@
-## MeshPilot 0.14.0
+## MeshPilot 0.14.1
 
 MeshPilot is an independent Android client for MeshCentral servers.
 
-- **Intel AMT remote desktop:** for a computer whose MeshCentral server reports Intel AMT, the device now has an **Intel AMT** tab next to Desktop. It opens the computer's screen with mouse and keyboard through the server, as the web panel's hardware KVM does, including BIOS and boot screens and computers with no running agent. The server connects over CIRA or the local network and signs in to Intel AMT with the account it stores: no extra ports, Android permissions or Intel AMT passwords on the phone. When Intel AMT cannot be used, the tab says why: no rights, not activated, no KVM, no credentials on the server or not connected.
-- **Intel AMT power actions:** power on, power off, reset and reset to BIOS through Intel AMT appear in the device's power menu when the server's Intel AMT manager runs. The server does not report the result, so the app shows the request as sent and unconfirmed.
-- **Lost access ends the Intel AMT session:** when the server reports the computer removed or refuses the sign-in, an open Intel AMT desktop closes at once with the reason. Other access changes during a session may apply with a delay; see the known limitations ([#58](https://github.com/papajon123/meshpilot-android/issues/58)).
+- **Keep controlling the desktop when the computer user's input is locked:** the phone's pointer, keyboard and session controls remain usable when the Windows agent locks the computer user's mouse and keyboard. The top bar shows the lock status ([#79](https://github.com/papajon123/meshpilot-android/pull/79)).
+- **Double-click on Windows and Linux:** double taps and the Double click button now open folders, files and shortcuts as expected. macOS behaviour is unchanged ([#76](https://github.com/papajon123/meshpilot-android/pull/76)).
+- **Recover terminal and file session slots:** sessions that the agent ends before becoming usable close automatically, with its explanation when available. Sessions that worked before stay available for an explicit reconnect ([#75](https://github.com/papajon123/meshpilot-android/pull/75)).
+- **End Intel AMT sessions when their device group is deleted:** the stream closes, the last picture is cleared and Retry cannot reopen it. Other access changes during a session can still apply with a delay; the remaining part of [#58](https://github.com/papajon123/meshpilot-android/issues/58) is deferred ([#88](https://github.com/papajon123/meshpilot-android/pull/88)).
+- Build dependencies and GitHub Actions have also been updated.
 
-**What was verified:** Intel AMT support was checked against the upstream MeshCentral 1.3.2 source and a fake Intel AMT relay. It has **not** been tested on a real Intel AMT device yet; CIRA and local-network routes, TLS, firmware versions, BIOS screens, keyboard layouts and power actions still need acceptance on hardware.
+**Verification and limitations:** all five required Android checks passed on the reviewed source before the version bump. The optional live acceptance workflow on MeshCentral 1.3.2 passed five of seven ordinary cases; two stopped during test-profile login persistence preparation. This is partial evidence, not a claim of full MeshCentral 1.3.2 compatibility. Intel AMT support has been tested with a fake relay, not on real Intel AMT hardware. Physical-phone and live Windows acceptance remain separate.
 
-**Not supported yet:** Intel AMT in Client Control Mode that asks for a user-consent code shown on the remote screen; the session ends with an explanation ([#51](https://github.com/papajon123/meshpilot-android/issues/51)). Serial-over-LAN ([#49](https://github.com/papajon123/meshpilot-android/issues/49)) and IDE redirection ([#50](https://github.com/papajon123/meshpilot-android/issues/50)) are not included and remain web-panel features.
+Application identity and signing certificate are unchanged. This remains a prerelease.
 
-**If you have a computer with Intel AMT,** please tell us how it works, whether it connects or fails: [open an issue](https://github.com/papajon123/meshpilot-android/issues/new/choose) with the MeshCentral version, the Intel AMT mode (Admin or Client Control Mode), the connection route (CIRA or local network) and what you saw. Do not include server addresses, account names or remote screen content.
-
-Application identity and signing certificate are unchanged. This remains a prerelease; physical-phone and Windows acceptance are tracked separately. MeshPilot is not in RuStore yet.
-
-See the [changelog](https://github.com/papajon123/meshpilot-android/blob/main/CHANGELOG.md) and [known limitations](https://github.com/papajon123/meshpilot-android/blob/main/docs/KNOWN_LIMITATIONS.md#intel-amt).
+See the [changelog](https://github.com/papajon123/meshpilot-android/blob/main/CHANGELOG.md) and [known limitations](https://github.com/papajon123/meshpilot-android/blob/main/docs/KNOWN_LIMITATIONS.md).
