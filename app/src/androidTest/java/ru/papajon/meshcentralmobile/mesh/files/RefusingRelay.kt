@@ -26,6 +26,7 @@ internal class RefusingRelay(
      * before the controller looks at the result: consent granted, refused or timed out.
      */
     @Volatile private var consentThenOnFirstSend: (RefusingRelay.() -> Unit)? = null,
+    private val waitOnConnect: Boolean = false,
 ) : RelayConnection {
     override val protocol = RelayProtocol.AgentFiles
     override val state = MutableStateFlow(RelayStatus())
@@ -36,7 +37,9 @@ internal class RefusingRelay(
     @Volatile var closeCount = 0
         private set
 
-    override fun connect() { state.value = RelayStatus(RelayPhase.Connected) }
+    override fun connect() {
+        if (waitOnConnect) ask() else state.value = RelayStatus(RelayPhase.Connected)
+    }
     override fun sendText(value: String): Boolean = sendBinary(value.toByteArray(Charsets.UTF_8))
     override fun sendBinary(value: ByteArray): Boolean {
         if (ended) return false

@@ -103,6 +103,8 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
     private var consentJob: Job? = null
     /** The agent answered a listing in this session, on any of its connections: a later refusal does not close it. */
     private var worked = false
+    /** A matching listing reply on the current connection only, reset before reconnecting. */
+    private var listingAnsweredOnConnection = false
     /**
      * The relay's consent grant count ([RelayStatus.consentGrants]) when the first listing was sent, -1
      * before. Until a listing is answered, a later grant lists again: the agent may have dropped one
@@ -245,7 +247,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
 
     /** The first listing is due: not sent on this connection yet, or sent before a consent grant and unanswered. */
     private fun needsListing(status: RelayStatus): Boolean =
-        !mutable.value.connected || (!worked && status.consentGrants != listedGrants)
+        !mutable.value.connected || (!listingAnsweredOnConnection && status.consentGrants != listedGrants)
 
     /** The first listing of a Connected agent relay, for its consent grant count [grants]. Runs under the mutex. */
     private suspend fun startListing(source: RelayConnection, grants: Int) {
@@ -485,7 +487,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             check(fresh.protocol == connection.protocol && fresh.androidFiles == androidPhone)
             frameJob?.cancel(); stateJob?.cancel(); consentJob?.cancel(); connection.close()
             connection = fresh
-            closed.set(false); started.set(false); listedGrants = -1
+            closed.set(false); started.set(false); listedGrants = -1; listingAnsweredOnConnection = false
             mutable.value = mutable.value.copy(connected = false, busy = false, authRequired = false, message = null, refused = false)
             connect()
         }
@@ -1052,6 +1054,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         if (message.has("dir")) {
             if (listingId == null || message.optInt("reqid", -1) != listingId) return
             worked = true
+            listingAnsweredOnConnection = true
             val entries = try {
                 if (sftp) SftpFilesAdapter.entries(message) else AgentFilesProtocol.entries(message,
                     phoneMedia = androidPhone && AgentFilesProtocol.isMediaCategory(listingPath), requestedPath = listingPath)

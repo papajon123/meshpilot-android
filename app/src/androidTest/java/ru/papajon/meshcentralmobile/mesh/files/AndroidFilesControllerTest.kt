@@ -106,6 +106,88 @@ class AndroidFilesControllerTest {
         } finally { controller.close(); scope.cancel() }
     }
 
+    @Test fun unansweredFirstListingOnReconnectIsRepeatedAfterConsent() = runBlocking {
+        val fresh = RefusingRelay()
+        withPreviouslyWorkingSession(fresh) { controller, reconnected ->
+            val first = nextListing(fresh)
+            // Only the grant is observed by the controller, as with a conflated relay StateFlow.
+            // The previous connection's answer cannot count as an answer on this connection.
+            fresh.grant()
+            val repeated = nextListing(fresh, "No listing after consent on the new connection")
+            assertNotEquals(first.getInt("reqid"), repeated.getInt("reqid"))
+            assertFalse(reconnected.isCompleted)
+            answerListing(fresh, repeated, "new.txt")
+            assertTrue(withTimeout(3000) { reconnected.await() })
+            assertEquals("new.txt", controller.state.value.entries.single().name)
+            assertTrue(controller.state.value.connected)
+            assertFalse(controller.state.value.busy)
+            // The batch can now use the normal directory listing operation.
+            val queued = async { controller.listQueued("") }
+            answerListing(fresh, nextListing(fresh), "new.txt")
+            assertEquals("new.txt", withTimeout(3000) { queued.await() }.single().name)
+        }
+    }
+
+    @Test fun reconnectWithoutConsentStaysWaitingUntilConsentTimesOut() =
+        reconnectWithoutGrant { refuse(UiText.resource(R.string.consent_timeout)) }
+
+    @Test fun reconnectWithConsentDeniedStaysDisconnected() =
+        reconnectWithoutGrant { refuse(UiText.resource(R.string.consent_denied)) }
+
+    @Test fun reconnectWithConnectionLostWhileWaitingStaysDisconnected() =
+        reconnectWithoutGrant { close() }
+
+    private fun reconnectWithoutGrant(end: RefusingRelay.() -> Unit) = runBlocking {
+        val fresh = RefusingRelay(waitOnConnect = true)
+        withPreviouslyWorkingSession(fresh) { controller, reconnected ->
+            waitFor { controller.state.value.message == UiText.resource(R.string.consent_waiting) }
+            assertFalse(controller.state.value.connected)
+            assertTrue(controller.state.value.busy)
+            assertTrue(runCatching { controller.listQueued("") }.isFailure)
+            assertNull(withTimeoutOrNull(150) { fresh.sent.receive() })
+            assertFalse(reconnected.isCompleted)
+            fresh.end()
+            assertFalse(withTimeout(3000) { reconnected.await() })
+            assertFalse(controller.state.value.connected)
+            assertFalse(controller.state.value.busy)
+            // A previously working session remains in the list for explicit retry, but is not usable.
+            assertFalse(controller.state.value.refused)
+            assertTrue(runCatching { controller.listQueued("") }.isFailure)
+            assertTrue(fresh.sent.tryReceive().isFailure)
+        }
+    }
+
+    private suspend fun withPreviouslyWorkingSession(
+        fresh: RefusingRelay,
+        block: suspend CoroutineScope.(FilesController, Deferred<Boolean>) -> Unit,
+    ) = coroutineScope {
+        val old = RefusingRelay()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val controller = FilesController(old, scope, InstrumentationRegistry.getInstrumentation().targetContext,
+            connectionFactory = { fresh })
+        try {
+            controller.connect()
+            answerListing(old, nextListing(old), "old.txt")
+            waitFor { controller.state.value.connected && !controller.state.value.busy }
+            assertEquals("old.txt", controller.state.value.entries.single().name)
+            old.close()
+            waitFor { !controller.state.value.connected && !controller.state.value.busy }
+            val reconnected = async { controller.reconnectForBatch() }
+            try { block(controller, reconnected) } finally { reconnected.cancelAndJoin() }
+        } finally { controller.close(); scope.cancel() }
+    }
+
+    private suspend fun nextListing(relay: RefusingRelay, missing: String = "No listing request"): JSONObject =
+        JSONObject(checkNotNull(withTimeoutOrNull(3000) { relay.sent.receive() }) { missing }.toString(Charsets.UTF_8)).also {
+            assertEquals("ls", it.getString("action"))
+            assertEquals("", it.getString("path"))
+        }
+
+    private suspend fun answerListing(relay: RefusingRelay, request: JSONObject, name: String) {
+        val directory = org.json.JSONArray().put(JSONObject().put("n", name).put("t", 3).put("s", 1))
+        relay.input.send(RelayFrame.Binary(request.put("dir", directory).toString().toByteArray()))
+    }
+
     private fun consentEndedBeforeTheCheck(end: UiText) = runBlocking {
         val relay = RefusingRelay(consentThenOnFirstSend = { refuse(end) })
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
