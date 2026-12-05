@@ -18,6 +18,8 @@
   the session starts look the same to the app, so both show "The session did not start: the computer closed the
   connection". A session that worked, even on an earlier connection, still stays for an explicit reconnect, and a
   consent prompt that appears just after the connection opens no longer ends the session early (GitHub issue 18, PR #75).
+- On reconnecting a file session for a batch retry, the first unanswered directory listing is retried after the
+  computer user grants consent, even if the app did not observe the consent wait (GitHub issue 83, part 1).
 - An Intel AMT remote desktop now ends at once when the server deletes the device group of its computer, as it
   already did when the computer itself is removed: the stream closes, the last picture is cleared and Retry does not
   reopen it (GitHub issue 58, part A, PR #88). The group is the one the app last knew for the computer, including a
