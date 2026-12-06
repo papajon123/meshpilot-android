@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">Sunucu adreste bir erişim anahtarı istiyor, ancak uygulama anahtar göndermiyor.</string>
     <string name="runtime_auth_banned">Bu IP adresi sunucuda engellenmiş.</string>
     <string name="runtime_auth_tools_disabled">Bu hesapta API istemcileri devre dışı (notools).</string>
+    <string name="runtime_auth_session_limit">Sunucu eşzamanlı oturum sınırına ulaştı.</string>
     <string name="runtime_auth_email_validation">Hesabın e-posta adresinin sunucuda onaylanması gerekiyor.</string>
     <string name="runtime_auth_unknown">MeshCentral denetim kanalını kapattı.</string>
     <string name="runtime_desktop_requires_agent">Yerel masaüstü yalnızca çevrimiçi olan ve uzaktan denetim yetkisine sahip Mesh Agent cihazlarıyla çalışır.</string>

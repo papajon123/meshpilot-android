@@ -256,4 +256,22 @@ class MeshControlParserTest {
         val broken = MeshControlParser.parse("not json at all") as MeshControlEvent.Unknown
         assertNull(broken.action)
     }
+    @Test fun accountChangesIdentifyTheTargetIndependentlyOfTheActor() {
+        fun parse(fields: String): AmtRightsEvent.Account {
+            val update = MeshControlParser.parse("""{"action":"event","event":{"action":"accountchange",$fields}}""")
+                as MeshControlEvent.NodeUpdated
+            return update.amtRights as AmtRightsEvent.Account
+        }
+        val active = "user//operator"
+        val unknown = parse("\"userid\":\"user//administrator\"")
+        assertNull(unknown.user.userId)
+        assertTrue(unknown.concerns(active))
+        assertFalse(unknown.user.amtRightsValid)
+        val other = parse("\"userid\":\"$active\",\"nodeListChange\":\"user//other\"")
+        assertFalse(other.concerns(active))
+        val targeted = parse("\"userid\":\"user//administrator\",\"nodeListChange\":\"$active\"")
+        assertTrue(targeted.concerns(active))
+        assertFalse(targeted.committed)
+    }
+
 }

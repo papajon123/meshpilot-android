@@ -399,6 +399,68 @@ class AmtAccessLossClientTest {
         assertEquals(1, f.relays.size)
     }
 
+
+    @Test fun ordinaryOneRowNavigationRechecksTheOffPageDesktopAndKeepsTheBrowserRequest() = fixture(limit = 1) { f ->
+        val relay = f.stream()
+        f.devices[SECOND] = f.node(SECOND, "Second row")
+        f.client.refreshDevices()
+        await { f.client.clientState.value.devicePage.hasNext }
+        f.holdRestoration = true
+        f.client.changeDevicePage(forward = true)
+        await { f.client.clientState.value.devicePage.skip == 1 && f.held.any { it.optString("responseid").endsWith("-events") } }
+        assertNull(f.client.desktopState.value.framebuffer)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        f.client.refreshDevices() // Queued behind the reset and allowed to replace coverage again.
+        f.release()
+        await { f.client.clientState.value.devicePage.skip == 1 && f.client.desktopState.value.framebuffer != null && f.covers(NODE) }
+        assertTrue(f.client.clientState.value.devicePage.nodeIds.orEmpty().contains(SECOND))
+        assertFalse(relay.closed)
+        f.event("removenode")
+        f.assertEnded(relay, R.string.device_missing)
+    }
+
+    @Test fun aNewDesktopOnTheSameConnectionRetainsConfirmedViewOnly() = fixture(global = true) { f ->
+        val first = f.stream()
+        val primary = f.control
+        val account = f.accountWithMeshAccess(MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW)
+        f.probeAccount = account
+        f.expectProbe.set(true)
+        f.sendAccount(account)
+        await { f.probeOpens.get() == 1 && f.client.desktopState.value.framebuffer != null && f.client.desktopState.value.viewOnly }
+        f.client.disconnectDesktop()
+        await { first.closed }
+        f.stream()
+        assertTrue(f.client.desktopState.value.viewOnly)
+        assertEquals(1, f.probeOpens.get())
+        assertTrue(f.control === primary)
+    }
+
+    @Test fun sessionLimitIsAFinalProofRefusalWithItsOwnReason() = fixture(global = true) { f ->
+        val relay = f.stream()
+        f.probeClose = """{"action":"stopped","msg":"Session count exceed"}"""
+        f.expectProbe.set(true)
+        f.sendAccount(f.accountWithMeshAccess())
+        f.assertEnded(relay, R.string.runtime_auth_session_limit)
+        assertEquals(1, f.probeOpens.get())
+        assertNull(f.client.amtSignInPrompt.value)
+        assertTrue(f.client.clientState.value.socketConnected)
+    }
+
+    @Test fun committedPrimaryAccountRestrictionClosesAManualPrompt() = fixture(global = true) { f ->
+        f.stream()
+        f.probeClose = """{"action":"close","cause":"noauth","msg":"tokenrequired"}"""
+        f.expectProbe.set(true)
+        val account = f.accountWithMeshAccess()
+        f.sendAccount(account)
+        await { f.client.amtSignInPrompt.value?.challenge != null }
+        f.control!!.send(JSONObject().put("action", "userinfo").put("userinfo",
+            account.put("removeRights", MeshRights.REMOTE_CONTROL)).toString())
+        await { f.client.amtSignInResult.value != null }
+        assertEquals(UiText.Resource(R.string.amt_reason_denied), f.client.amtSignInResult.value?.reason)
+        assertNull(f.client.amtSignInPrompt.value)
+        assertEquals(1, f.probeOpens.get())
+    }
+
     @Test fun changedGlobalAdminMembershipIsCheckedOnAFreshSignIn() = fixture(global = true) { f ->
         val relay = f.stream()
         val primary = f.control
@@ -442,6 +504,8 @@ class AmtAccessLossClientTest {
         @Volatile var probeClose: String? = null
         @Volatile var probeAccount: JSONObject? = null
         @Volatile var holdRestoration = false
+        @Volatile private var visibleNodes: Set<String>? = null
+        fun covers(id: String) = visibleNodes?.contains(id) ?: true
         val temporaryProbes = java.util.concurrent.atomic.AtomicInteger()
         val probeHasCode = CopyOnWriteArrayList<Boolean>()
         val emptyAddressed = java.util.concurrent.atomic.AtomicInteger()
@@ -480,9 +544,9 @@ class AmtAccessLossClientTest {
         fun sendAccount(account: JSONObject) = sendEvent(JSONObject().put("action", "accountchange")
             .put("userid", "user//administrator").put("account", account))
 
-        fun accountWithMeshAccess(): JSONObject {
-            meshGrants[MESH] = MeshRights.REMOTE_CONTROL.toLong()
-            return account().put("links", JSONObject().put(MESH, JSONObject().put("rights", MeshRights.REMOTE_CONTROL)))
+        fun accountWithMeshAccess(rights: Int = MeshRights.REMOTE_CONTROL): JSONObject {
+            meshGrants[MESH] = rights.toLong()
+            return account().put("links", JSONObject().put(MESH, JSONObject().put("rights", rights)))
         }
 
         fun sendEvent(event: JSONObject) = control!!.send(JSONObject().put("action", "event").put("event", event).toString())
@@ -512,14 +576,20 @@ class AmtAccessLossClientTest {
             held.clear()
         }
 
-        private fun answer(request: JSONObject): String {
+        private fun answer(request: JSONObject, onPrimary: Boolean = true): String {
             val id = request.optString("id").takeIf { it.isNotEmpty() }
+            val skip = request.optInt("skip")
+            val filter = request.optString("filter")
             val all = if (id == NODE && emptyAddressed.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0) emptyList()
-                else synchronized(devices) { devices.values.toList() }.filter { id == null || it.getString("_id") == id }
-            return JSONObject().put("action", "nodes").put("responseid", request.optString("responseid")).put("skip", 0)
-                .put("limit", limit).put("filter", request.optString("filter")).put("totalcount", all.size)
+                else synchronized(devices) { devices.values.toList() }.filter {
+                    (id == null || it.getString("_id") == id) && it.getString("name").contains(filter, ignoreCase = true)
+                }
+            val page = all.drop(skip).take(limit)
+            if (onPrimary) visibleNodes = page.map { it.getString("_id") }.toSet().takeUnless { skip == 0 && page.size < limit }
+            return JSONObject().put("action", "nodes").put("responseid", request.optString("responseid")).put("skip", skip)
+                .put("limit", limit).put("filter", filter).put("totalcount", all.size)
                 .put("nodes", JSONObject().apply {
-                    all.take(limit).groupBy { it.getString("meshid") }.forEach { (mesh, nodes) -> put(mesh, JSONArray(nodes)) }
+                    page.groupBy { it.getString("meshid") }.forEach { (mesh, nodes) -> put(mesh, JSONArray(nodes)) }
                 }).toString()
         }
 
@@ -575,7 +645,7 @@ class AmtAccessLossClientTest {
                                     if (holdNodes && !id.startsWith("android-events-") || holdAddressed && id == NODE ||
                                         holdRestoration && message.optString("responseid").endsWith("-events") ||
                                         holdAmtReads && id == NODE && message.optString("responseid").startsWith("android-snapshot-rpc-amt-")) held += message
-                                    else webSocket.send(answer(message))
+                                    else webSocket.send(answer(message, onPrimary = webSocket === control))
                                 }
                                 "meshes" -> if (holdNodes) held += message else webSocket.send(meshes(message))
                             }
@@ -638,6 +708,7 @@ class AmtAccessLossClientTest {
 
     companion object {
         private const val NODE = "node//amt"
+        private const val SECOND = "node//second"
         private const val MESH = "mesh//lab"
         private const val OTHER = "mesh//other"
         private const val USER = "user//lab"

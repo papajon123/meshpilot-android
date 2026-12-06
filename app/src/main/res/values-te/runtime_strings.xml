@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">సర్వర్ చిరునామాలో యాక్సెస్ కీ అవసరం, కానీ యాప్ దాన్ని పంపదు.</string>
     <string name="runtime_auth_banned">ఈ IP చిరునామా సర్వర్లో బ్లాక్ చేయబడింది.</string>
     <string name="runtime_auth_tools_disabled">ఈ ఖాతాకు API క్లైంట్లు నిలిపివేయబడ్డాయి (notools).</string>
+    <string name="runtime_auth_session_limit">సర్వర్ ఏకకాల సెషన్‌ల పరిమితిని చేరుకుంది.</string>
     <string name="runtime_auth_email_validation">ఖాతా ఈమెయిల్ చిరునామా సర్వర్లో నిర్ధారించబడాలి.</string>
     <string name="runtime_auth_unknown">MeshCentral నియంత్రణ ఛానెల్ను మూసివేసింది.</string>
     <string name="runtime_desktop_requires_agent">నేటివ్ డెస్క్టాప్, రిమోట్ నియంత్రణ అనుమతి ఉన్న ఆన్లైన్ Mesh Agent పరికరాలతో మాత్రమే పనిచేస్తుంది.</string>

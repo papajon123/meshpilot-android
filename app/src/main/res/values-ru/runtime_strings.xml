@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">Серверу нужен ключ доступа в\u00A0адресе, а\u00A0приложение его не\u00A0передаёт.</string>
     <string name="runtime_auth_banned">Этот IP-адрес заблокирован на\u00A0сервере.</string>
     <string name="runtime_auth_tools_disabled">Учётной записи запрещены клиенты API (notools).</string>
+    <string name="runtime_auth_session_limit">На сервере достигнут предел одновременных сеансов.</string>
     <string name="runtime_auth_email_validation">Адрес электронной почты учётной записи нужно подтвердить на\u00A0сервере.</string>
     <string name="runtime_auth_unknown">MeshCentral закрыл канал управления.</string>
     <string name="runtime_desktop_requires_agent">Нативный рабочий стол работает только с\u00A0устройствами Mesh Agent в\u00A0сети и\u00A0с\u00A0правом удалённого управления.</string>

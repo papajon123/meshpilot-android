@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">伺服器要求在位址中提供存取金鑰，但應用程式不會傳送。</string>
     <string name="runtime_auth_banned">此 IP 位址已在伺服器上被封鎖。</string>
     <string name="runtime_auth_tools_disabled">此帳戶已停用 API 用戶端（notools）。</string>
+    <string name="runtime_auth_session_limit">伺服器已達同時連線工作階段數的上限。</string>
     <string name="runtime_auth_email_validation">帳戶的電子郵件地址需要在伺服器上確認。</string>
     <string name="runtime_auth_unknown">MeshCentral 關閉了控制通道。</string>
     <string name="runtime_desktop_requires_agent">原生桌面僅適用於線上且具有遠端控制權限的 Mesh Agent 裝置。</string>

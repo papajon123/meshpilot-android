@@ -87,6 +87,10 @@ object MeshControlParser {
                 twoFactorChallenge = parseTwoFactor(json),
             )
 
+            "stopped" -> if (json.optText("msg") == "Session count exceed")
+                MeshControlEvent.Close("sessionlimit", null, null)
+            else MeshControlEvent.Unknown(action, rawLength)
+
             else -> MeshControlEvent.Unknown(action = action, rawLength = rawLength)
         }
     }
@@ -114,9 +118,12 @@ object MeshControlParser {
         return when (event.optText("action")) {
             "accountchange" -> {
                 val user = parseUser(event.optJSONObject("account"))
-                if (user.userId != null) AmtRightsEvent.Account(user, committed)
-                else event.optText("userid").takeIf { it.startsWith("user/") }
-                    ?.let { AmtRightsEvent.Account(user.copy(userId = it, amtRightsValid = false), committed = false) }
+                // userid is the actor. MeshCentral names the affected user in account._id or nodeListChange.
+                val accountId = user.userId?.takeIf { it.startsWith("user/") }
+                val affectedId = event.optText("nodeListChange").takeIf { it.startsWith("user/") }
+                val target = accountId?.takeIf { affectedId == null || it == affectedId } ?: affectedId.takeIf { accountId == null }
+                val complete = target != null && target == accountId && user.amtRightsValid
+                AmtRightsEvent.Account(user.copy(userId = target, amtRightsValid = complete), committed && complete)
             }
             "meshchange" -> (node as? MeshNodeEvent.MeshChanged)?.meshId
                 ?.let { AmtRightsEvent.Mesh(it, links, committed, malformedAmtLinks(event)) }

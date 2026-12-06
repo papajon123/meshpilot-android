@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">サーバーはアドレス内のアクセスキーを要求していますが、アプリは送信しません。</string>
     <string name="runtime_auth_banned">この IP アドレスはサーバーでブロックされています。</string>
     <string name="runtime_auth_tools_disabled">このアカウントでは API クライアントが無効になっています（notools）。</string>
+    <string name="runtime_auth_session_limit">サーバーの同時セッション数が上限に達しました。</string>
     <string name="runtime_auth_email_validation">アカウントのメールアドレスをサーバー上で確認する必要があります。</string>
     <string name="runtime_auth_unknown">MeshCentral が制御チャネルを閉じました。</string>
     <string name="runtime_desktop_requires_agent">ネイティブデスクトップは、リモート操作権限を持つオンラインの Mesh Agent デバイスでのみ使用できます。</string>

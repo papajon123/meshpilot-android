@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">服务器要求在地址中提供访问密钥，但应用不会发送。</string>
     <string name="runtime_auth_banned">此 IP 地址已在服务器上被阻止。</string>
     <string name="runtime_auth_tools_disabled">此账户已禁用 API 客户端（notools）。</string>
+    <string name="runtime_auth_session_limit">服务器已达到并发会话数上限。</string>
     <string name="runtime_auth_email_validation">账户的电子邮件地址需要在服务器上确认。</string>
     <string name="runtime_auth_unknown">MeshCentral 关闭了控制通道。</string>
     <string name="runtime_desktop_requires_agent">原生桌面仅适用于在线且具有远程控制权限的 Mesh Agent 设备。</string>

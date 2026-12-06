@@ -110,8 +110,8 @@ internal suspend fun readAmtSignedInSnapshot(
                 }
                 // A concurrent rights event makes the in-flight snapshot ambiguous. The primary
                 // socket also receives events independently and fences late probe results.
-                "close" -> {
-                    val close = MeshControlParser.parse(frame) as MeshControlEvent.Close
+                "close", "stopped" -> {
+                    val close = MeshControlParser.parse(frame) as? MeshControlEvent.Close ?: return
                     val failure = MeshAuthDiagnostics.classify(close.cause, close.message)
                     result.complete(when {
                         close.twoFactorChallenge != null -> AmtProofOutcome.Challenge(close.twoFactorChallenge)
@@ -158,7 +158,7 @@ internal suspend fun readAmtSignedInSnapshot(
                 else -> Unit
             }
             return when (val rights = update.amtRights) {
-                is AmtRightsEvent.Account -> rights.user.userId == owner
+                is AmtRightsEvent.Account -> rights.concerns(owner)
                 is AmtRightsEvent.Mesh -> couldAffectMesh(rights.id)
                 is AmtRightsEvent.Node -> rights.device.nodeId == nodeId
                 is AmtRightsEvent.Group -> rights.concerns(owner, user?.let { rights.id in it.userGroupIds } != false)

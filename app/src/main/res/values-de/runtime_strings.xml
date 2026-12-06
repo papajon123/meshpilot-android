@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">Der Server benötigt einen Zugriffsschlüssel in der Adresse, aber die App sendet keinen.</string>
     <string name="runtime_auth_banned">Diese IP-Adresse ist auf dem Server gesperrt.</string>
     <string name="runtime_auth_tools_disabled">API-Clients sind für dieses Konto deaktiviert (notools).</string>
+    <string name="runtime_auth_session_limit">Der Server hat die Höchstzahl gleichzeitiger Sitzungen erreicht.</string>
     <string name="runtime_auth_email_validation">Die E-Mail-Adresse des Kontos muss auf dem Server bestätigt werden.</string>
     <string name="runtime_auth_unknown">MeshCentral hat den Steuerkanal geschlossen.</string>
     <string name="runtime_desktop_requires_agent">Der native Desktop funktioniert nur mit Mesh Agent-Geräten, die online sind und die Berechtigung zur Fernsteuerung haben.</string>

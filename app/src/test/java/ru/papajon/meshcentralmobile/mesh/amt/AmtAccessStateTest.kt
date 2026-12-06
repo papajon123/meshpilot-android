@@ -349,4 +349,77 @@ class AmtAccessStateTest {
         access.snapshot(node.copy(meshId = other), groups(mapOf(crew to remote), other))
         assertTrue(access.inputAllowed())
     }
+    @Test fun ambiguousMembershipSurvivesReopeningUntilCommittedEvidenceAgrees() {
+        val account = user(mapOf(crew to 0))
+        val device = node.copy(rightsByUser = mapOf(crew to remote))
+        val connection = AmtConnectionRights().apply { userInfo(account); serverInfo(info) }
+        fun desktop() = AmtAccessState(owner, id).also(connection::seed).apply { snapshot(device, emptyList()) }
+        val first = desktop()
+        fun publish(target: AmtAccessState, event: AmtRightsEvent.Group) {
+            connection.event(event)
+            target.event(event)
+        }
+        val equal = mapOf(owner to 0, id to remote)
+        val initialRevision = first.revision
+        publish(first, AmtRightsEvent.Group(crew, equal, committed = false))
+        assertEquals(initialRevision, first.revision)
+        assertTrue(first.inputAllowed())
+        publish(first, AmtRightsEvent.Group(crew, emptyMap(), committed = true))
+        publish(first, AmtRightsEvent.Group(crew, null, committed = true))
+        publish(first, AmtRightsEvent.Group(crew, equal, committed = false))
+        first.snapshot(device, emptyList())
+        assertEquals(AmtAccess.Pending, first.access())
+        val reopened = desktop()
+        assertEquals(AmtAccess.Pending, reopened.access())
+        publish(reopened, AmtRightsEvent.Group(crew, equal, committed = true))
+        reopened.snapshot(device, emptyList())
+        assertTrue(reopened.inputAllowed())
+        assertTrue(desktop().inputAllowed())
+    }
+
+    @Test fun isolatedRestrictionsOutliveTheDesktopAndDeviceInputRemainsTargeted() {
+        val second = node.copy(nodeId = "node//second")
+        val outside = node.copy(nodeId = "node//outside", meshId = other)
+        val account = user(mapOf(mesh to remote, id to (remote or view)), admin = true)
+        val primary = info.copy(manageAllDeviceGroups = true)
+        val groups = groups(mapOf(owner to remote))
+        val restricted = node.copy(rightsByUser = mapOf(owner to (remote or view)))
+        val connection = AmtConnectionRights().apply { userInfo(account); serverInfo(primary) }
+        fun desktop(current: AmtConnectionRights, device: MeshDevice) = AmtAccessState(owner, device.nodeId)
+            .also(current::seed).apply { snapshot(device, groups) }
+        val first = desktop(connection, restricted)
+        first.appliedAccess(first.access() as AmtAccess.Allowed)
+        assertFalse((first.freshSignIn(account, info, restricted, groups) as AmtAccess.Allowed).input)
+        val updated = user(mapOf(mesh to remote, id to remote), admin = true)
+        connection.userInfo(updated)
+        assertFalse(desktop(connection, node.copy(rightsByUser = mapOf(owner to remote))).inputAllowed())
+        assertTrue(desktop(connection, second).inputAllowed())
+        assertEquals(AmtAccess.Denied, desktop(connection, outside).access())
+        val next = AmtConnectionRights().apply { userInfo(updated); serverInfo(primary) }
+        assertTrue(desktop(next, outside).inputAllowed())
+    }
+
+    @Test fun restoringCoverageRequiresACompleteReadEvenWhenTheListShowsTheTargetAgain() {
+        val account = user(mapOf(mesh to remote))
+        val groups = groups(mapOf(owner to remote))
+        val access = ready(account, node, groups)
+        assertTrue(access.inputAllowed())
+        access.eventCoverage(false)
+        assertEquals(AmtAccess.Pending, access.access())
+        access.eventCoverage(true)
+        access.observeNode(node, addressed = false)
+        assertEquals(AmtAccess.Pending, access.access())
+        access.snapshot(node, groups)
+        assertTrue(access.inputAllowed())
+    }
+
+    @Test fun missingCoverageNeverDefersAnAlreadyConfirmedDenial() {
+        val access = ready(user(mapOf(mesh to remote)), node, groups(mapOf(owner to remote)))
+        access.eventCoveragePending()
+        access.eventCoverage(false)
+        access.event(AmtRightsEvent.Account(user(), committed = true))
+        access.snapshot(node, emptyList())
+        assertEquals(AmtAccess.Denied, access.access())
+    }
+
 }

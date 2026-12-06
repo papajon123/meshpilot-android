@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">O servidor precisa de uma chave de acesso no endereço, mas o app não a envia.</string>
     <string name="runtime_auth_banned">Este endereço IP está bloqueado no servidor.</string>
     <string name="runtime_auth_tools_disabled">Os clientes de API estão desativados para esta conta (notools).</string>
+    <string name="runtime_auth_session_limit">O servidor atingiu o limite de sessões simultâneas.</string>
     <string name="runtime_auth_email_validation">O e-mail da conta precisa ser confirmado no servidor.</string>
     <string name="runtime_auth_unknown">O MeshCentral fechou o canal de controle.</string>
     <string name="runtime_desktop_requires_agent">A área de trabalho nativa só funciona com dispositivos Mesh Agent on-line que tenham permissão de controle remoto.</string>

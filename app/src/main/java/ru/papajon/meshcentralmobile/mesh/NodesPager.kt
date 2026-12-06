@@ -41,6 +41,10 @@ internal class NodesPager {
     private var completedSnapshot: Result? = null
     val pending: Boolean get() = flight != null
 
+    fun acceptsWireResponse(event: MeshControlEvent.Nodes): Boolean =
+        (flight?.id?.let { it == event.responseId } == true) ||
+            (event.responseId == null && event.limit == null && pageLimit == null)
+
     fun acceptsCorrelatedRows(event: MeshControlEvent.Nodes, nodeId: String): Boolean {
         val current = flight ?: return false
         return current.id == event.responseId && current.intent.generation == desired.generation &&

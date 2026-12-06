@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">সার্ভারের ঠিকানায় একটি অ্যাক্সেস কী দরকার, কিন্তু অ্যাপটি তা পাঠায় না।</string>
     <string name="runtime_auth_banned">এই IP ঠিকানাটি সার্ভারে ব্লক করা আছে।</string>
     <string name="runtime_auth_tools_disabled">এই অ্যাকাউন্টের জন্য API ক্লায়েন্ট নিষ্ক্রিয় (notools)।</string>
+    <string name="runtime_auth_session_limit">সার্ভারে একসঙ্গে চলতে থাকা সেশনের সীমা পূর্ণ হয়েছে।</string>
     <string name="runtime_auth_email_validation">অ্যাকাউন্টের ইমেল ঠিকানা সার্ভারে নিশ্চিত করতে হবে।</string>
     <string name="runtime_auth_unknown">MeshCentral নিয়ন্ত্রণ চ্যানেল বন্ধ করেছে।</string>
     <string name="runtime_desktop_requires_agent">নেটিভ ডেস্কটপ কেবল অনলাইন Mesh Agent ডিভাইসের সঙ্গে কাজ করে, যেগুলোর রিমোট নিয়ন্ত্রণের অনুমতি আছে।</string>

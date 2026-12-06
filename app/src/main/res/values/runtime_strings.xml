@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">The server needs an access key in the address, but the app does not send one.</string>
     <string name="runtime_auth_banned">This IP address is blocked on the server.</string>
     <string name="runtime_auth_tools_disabled">API clients are disabled for this account (notools).</string>
+    <string name="runtime_auth_session_limit">The server has reached its concurrent session limit.</string>
     <string name="runtime_auth_email_validation">The account email address must be confirmed on the server.</string>
     <string name="runtime_auth_unknown">MeshCentral closed the control channel.</string>
     <string name="runtime_desktop_requires_agent">The native desktop works only with online Mesh Agent devices that have remote-control permission.</string>

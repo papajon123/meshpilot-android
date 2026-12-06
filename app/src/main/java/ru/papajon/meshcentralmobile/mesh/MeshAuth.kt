@@ -44,6 +44,7 @@ enum class MeshAuthFailure {
     AccessKeyRequired,
     Banned,
     ToolsDisabled,
+    SessionLimit,
     EmailValidationRequired,
     Unknown,
 }
@@ -62,6 +63,7 @@ object MeshAuthDiagnostics {
             messageText == "tokenrequired" -> MeshAuthFailure.TwoFactorRequired
             causeText == "banned" -> MeshAuthFailure.Banned
             causeText == "notools" -> MeshAuthFailure.ToolsDisabled
+            causeText == "sessionlimit" -> MeshAuthFailure.SessionLimit
             causeText == "emailvalidation" -> MeshAuthFailure.EmailValidationRequired
             messageText == "nokey" -> MeshAuthFailure.AccessKeyRequired
             messageText == "noauth-2c" -> MeshAuthFailure.MalformedHeader
@@ -79,6 +81,7 @@ object MeshAuthDiagnostics {
                 MeshAuthFailure.AccessKeyRequired -> R.string.token_login_key_required
                 MeshAuthFailure.Banned -> R.string.runtime_auth_banned
                 MeshAuthFailure.ToolsDisabled -> R.string.runtime_auth_tools_disabled
+                MeshAuthFailure.SessionLimit -> R.string.runtime_auth_session_limit
                 MeshAuthFailure.EmailValidationRequired -> R.string.runtime_auth_email_validation
                 MeshAuthFailure.Unknown -> R.string.runtime_auth_unknown
             },
