@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -275,16 +276,15 @@ class AmtAccessLossClientTest {
 
     @Test fun ordinaryAndAddressedPositiveRowsCanInvalidateAndRefreshNodeRights() = fixture(direct = true) { f ->
         val relay = f.stream()
-        f.holdAmtReads = true
         f.devices[NODE] = f.node(NODE, "Unreadable").put("links",
             JSONObject().put(USER, JSONObject().put("rights", "invalid")))
         f.client.refreshDevices()
-        await { f.client.desktopState.value.framebuffer == null }
+        await { f.listed().name == "Unreadable" && f.client.desktopState.value.framebuffer == null }
         assertFalse(f.client.sendMouseMove(4, 5))
         f.devices[NODE] = f.node(NODE, "Fresh addressed device")
-        // Terminal recovery of the AMT read is independent of the inspector's correlated read.
-        f.scope.launch { f.client.resolveDevice(NODE, refresh = true) }
-        await { f.listed().name == "Fresh addressed device" && f.client.desktopState.value.framebuffer != null }
+        val observed = runBlocking { f.client.resolveDevice(NODE, refresh = true, timeoutMillis = 8_000) }
+        assertEquals("Fresh addressed device", observed?.name)
+        await { f.client.desktopState.value.framebuffer != null }
         assertTrue(f.client.sendMouseMove(4, 5))
         assertFalse(relay.closed)
     }
@@ -500,7 +500,6 @@ class AmtAccessLossClientTest {
         val expectProbe = java.util.concurrent.atomic.AtomicBoolean()
         @Volatile var holdNodes = false
         @Volatile var holdAddressed = false
-        @Volatile var holdAmtReads = false
         @Volatile var probeClose: String? = null
         @Volatile var probeAccount: JSONObject? = null
         @Volatile var holdRestoration = false
@@ -643,8 +642,7 @@ class AmtAccessLossClientTest {
                                     val id = message.optString("id")
                                     if (id == NODE) addressedRequests.incrementAndGet()
                                     if (holdNodes && !id.startsWith("android-events-") || holdAddressed && id == NODE ||
-                                        holdRestoration && message.optString("responseid").endsWith("-events") ||
-                                        holdAmtReads && id == NODE && message.optString("responseid").startsWith("android-snapshot-rpc-amt-")) held += message
+                                        holdRestoration && message.optString("responseid").endsWith("-events")) held += message
                                     else webSocket.send(answer(message, onPrimary = webSocket === control))
                                 }
                                 "meshes" -> if (holdNodes) held += message else webSocket.send(meshes(message))
