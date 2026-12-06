@@ -211,4 +211,52 @@ class AmtAccessStateTest {
         access.event(AmtRightsEvent.Node(node, true, true))
         assertEquals(AmtAccess.Denied, access.access())
     }
+
+    @Test fun fullMeshAndPositiveNodeReadsUpdateOnlyRelevantContributions() {
+        val access = ready(user(mapOf(crew to 0)), node.copy(rightsByUser = mapOf(crew to remote)), emptyList())
+        val start = access.revision
+        access.observeNode(node.copy(name = "Renamed", rightsByUser = mapOf(crew to remote, "user//other" to view)), false)
+        assertEquals(start, access.revision)
+        assertTrue(access.inputAllowed())
+        access.observeMeshes(groups(mapOf(crew to view)))
+        assertFalse(access.inputAllowed())
+        access.observeNode(node.copy(rightsByUser = mapOf(crew to remote), amtMalformedLinks = setOf(crew)), true)
+        assertEquals(AmtAccess.Pending, access.access())
+        access.observeNode(node.copy(rightsByUser = mapOf(crew to remote)), true)
+        assertFalse(access.inputAllowed())
+    }
+
+    @Test fun membershipDeletionAppliesEvenIfNoDesktopWasOpenWhenItArrived() {
+        val connection = AmtConnectionRights()
+        connection.userInfo(user(mapOf(crew to 0)))
+        connection.serverInfo(info)
+        connection.event(AmtRightsEvent.GroupDeleted(crew, true))
+        val access = AmtAccessState(owner, id)
+        connection.seed(access)
+        access.snapshot(node.copy(rightsByUser = mapOf(crew to remote)), emptyList())
+        assertEquals(AmtAccess.Denied, access.access())
+    }
+
+    @Test fun unknownInputPolicyAndSeparateSignInDoNotLiftKnownViewOnly() {
+        val account = user(mapOf(mesh to remote))
+        val groups = groups(mapOf(owner to remote))
+        val access = ready(account, node, groups, info.copy(features2 = null))
+        assertFalse(access.inputAllowed())
+        access.serverInfo(info.copy(features2 = IntelAmtPolicy.FEATURE2_DESKTOP_VIEW_ONLY))
+        access.freshSignIn(account, info, node, groups)
+        assertTrue(access.verifiedBySeparateSignIn)
+        assertFalse(access.inputAllowed())
+        access.serverInfo(info)
+        assertTrue(access.inputAllowed())
+    }
+
+    @Test fun anIsolatedProofCanConfirmViewingWithoutEnablingInputOnTheOpenSession() {
+        val account = user(mapOf(crew to 0))
+        val access = ready(account, node, groups(mapOf(crew to (remote or view))))
+        access.appliedInput(access.inputAllowed())
+        access.event(AmtRightsEvent.Mesh(mesh, null, true))
+        access.freshSignIn(account, info, node, groups(mapOf(crew to remote)))
+        assertTrue(access.verifiedBySeparateSignIn)
+        assertFalse(access.inputAllowed())
+    }
 }

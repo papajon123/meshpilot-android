@@ -10,6 +10,10 @@ import okio.ByteString
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import ru.papajon.meshcentralmobile.mesh.MeshAuthFailure
+import ru.papajon.meshcentralmobile.mesh.tls.ServerCertificateException
+import ru.papajon.meshcentralmobile.mesh.tls.ServerCertificateFailure
+import ru.papajon.meshcentralmobile.mesh.tls.ServerCertificateFailureKind
 
 class AmtAccessProbeTest {
     private val request = Request.Builder().url("https://meshcentral.example.com/control.ashx").build()
@@ -53,7 +57,7 @@ class AmtAccessProbeTest {
         socket.receive("""{"action":"nodes","responseid":"$tag","nodes":{"mesh//group":[{"_id":"node//work"}]}}""")
         assertFalse(probe.isCompleted)
         socket.receive("""{"action":"meshes","tag":"$tag","meshes":[{"_id":"mesh//group"}]}""")
-        val snapshot = requireNotNull(probe.await())
+        val snapshot = (probe.await() as AmtProofOutcome.Confirmed).snapshot
         assertTrue(snapshot.server.manageAllDeviceGroups)
         assertEquals("node//work", snapshot.device.nodeId)
         assertEquals("mesh//group", snapshot.groups.single().id)
@@ -72,7 +76,49 @@ class AmtAccessProbeTest {
         socket.receive("""{"action":"meshes","tag":"$tag","meshes":[]}""")
         socket.receive("""{"action":"event","event":{"action":"removenode","nodeid":"node//work"}}""")
         socket.receive("""{"action":"nodes","responseid":"$tag","nodes":{"mesh//group":[{"_id":"node//work"}]}}""")
-        assertNull(probe.await())
+        assertEquals(AmtProofOutcome.Revoked(AmtAccessLoss.Removed("node//work")), probe.await())
         assertTrue(socket.cancelled)
+    }
+
+    @Test fun signInFailuresLeaveDistinctOutcomesAndCloseTheirSocket() = runBlocking {
+        val replies = listOf(
+            """{"action":"close","cause":"noauth","msg":"tokenrequired","email2fa":true}""" to
+                { outcome: AmtProofOutcome -> assertTrue((outcome as AmtProofOutcome.Challenge).challenge.email) },
+            """{"action":"close","cause":"noauth","msg":"noauth-2a"}""" to
+                { outcome: AmtProofOutcome -> assertEquals(AmtProofOutcome.Rejected(MeshAuthFailure.BadCredentials), outcome) },
+            """{"action":"userinfo","userinfo":{"_id":"user//different"}}""" to
+                { outcome: AmtProofOutcome -> assertEquals(AmtProofOutcome.IdentityChanged, outcome) },
+        )
+        for ((reply, check) in replies) {
+            lateinit var socket: Socket
+            val probe = async(start = CoroutineStart.UNDISPATCHED) {
+                readAmtSignedInSnapshot({ req, listener -> Socket(req, listener).also { socket = it } }, request,
+                    "user//operator", "node//work", null)
+            }
+            socket.receive(reply)
+            check(probe.await())
+            assertTrue(socket.cancelled)
+            assertTrue(socket.sent.isEmpty())
+        }
+    }
+
+    @Test fun trustFailuresAndInterruptedConnectionsPreserveTheirOutcome() = runBlocking {
+        val trust = ServerCertificateFailure(ServerCertificateFailureKind.Changed, "a".repeat(64),
+            "CN=meshcentral.example.com", 0L, 1L, "meshcentral.example.com:443", "b".repeat(64))
+        val failures = listOf(
+            javax.net.ssl.SSLHandshakeException("trust").apply { initCause(ServerCertificateException(trust)) } to
+                AmtProofOutcome.Trust(trust),
+            java.io.IOException("interrupted") to AmtProofOutcome.Unavailable,
+        )
+        for ((failure, expected) in failures) {
+            lateinit var socket: Socket
+            val probe = async(start = CoroutineStart.UNDISPATCHED) {
+                readAmtSignedInSnapshot({ req, listener -> Socket(req, listener).also { socket = it } }, request,
+                    "user//operator", "node//work", null)
+            }
+            socket.listener.onFailure(socket, failure, null)
+            assertEquals(expected, probe.await())
+            assertTrue(socket.cancelled)
+        }
     }
 }

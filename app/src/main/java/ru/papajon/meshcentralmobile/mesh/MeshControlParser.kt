@@ -35,11 +35,13 @@ object MeshControlParser {
                         advertisedPort = info?.optIntOrNull("port")?.takeIf { it in 1..65535 },
                         advertisedHttps = info?.opt("https") as? Boolean,
                         maxDeviceView = info?.optIntOrNull("maxdeviceview")?.takeIf { it > 0 },
-                        features2 = (info?.opt("features2") as? Number)?.toLong(),
+                        features2 = (info?.opt("features2") as? Number)?.let(::readAmtMask)?.toLong()?.and(0xffffffffL),
                         consent = info?.optIntOrNull("consent"),
                         linuxShell = info?.optText("linuxshell")?.takeIf { it.isNotBlank() },
                         domainSuffix = info?.optText("domainsuffix")?.takeIf { it.isNotBlank() },
                         manageAllDeviceGroups = info?.optBoolean("manageAllDeviceGroups", false) == true,
+                        amtGlobalPolicyKnown = info != null && (!info.has("manageAllDeviceGroups") ||
+                            info.opt("manageAllDeviceGroups") is Boolean),
                     ),
                 )
             }
@@ -100,25 +102,28 @@ object MeshControlParser {
             removeRights = readRights(info?.opt("removeRights")),
             agentInstallAllowed = info != null && (siteAdmin || ((readRights(info.opt("siteadmin")) ?: 0) and 4096 == 0)),
             links = links,
+            amtRightsValid = info != null && malformedAmtLinks(info)?.isEmpty() == true &&
+                (!info.has("siteadmin") || info.opt("siteadmin") is Boolean || readAmtMask(info.opt("siteadmin")) != null) &&
+                (!info.has("removeRights") || readAmtMask(info.opt("removeRights")) != null),
         )
     }
 
     private fun parseAmtRightsEvent(event: JSONObject, node: MeshNodeEvent): AmtRightsEvent? {
         val links = event.optJSONObject("links")?.let(::parseLinks)
-        val committed = event.optInt("noact") != 1
+        val committed = !event.has("noact") || (event.opt("noact") as? Number)?.toDouble() == 0.0
         return when (event.optText("action")) {
             "accountchange" -> parseUser(event.optJSONObject("account")).takeIf { it.userId != null }
                 ?.let { AmtRightsEvent.Account(it, committed) }
             "meshchange" -> (node as? MeshNodeEvent.MeshChanged)?.meshId
-                ?.let { AmtRightsEvent.Mesh(it, links, committed) }
+                ?.let { AmtRightsEvent.Mesh(it, links, committed, malformedAmtLinks(event)) }
             "usergroupchange", "deleteusergroup" -> event.optText("ugrpid").takeIf { it.startsWith("ugrp/") }?.let {
                 if (event.optText("action") == "deleteusergroup") AmtRightsEvent.GroupDeleted(it, committed)
-                else AmtRightsEvent.Group(it, links, committed)
+                else AmtRightsEvent.Group(it, links, committed, malformedAmtLinks(event))
             }
             "changenode" -> (node as? MeshNodeEvent.NodeChanged)?.let {
                 // Rights-change notifications carry a CloneSafeNode. After the last link is removed,
                 // the server omits links entirely; a generic partial node event may omit it too.
-                val completeLinks = event.optJSONObject("node")?.optJSONObject("links") != null ||
+                val completeLinks = event.optJSONObject("node")?.has("links") == true ||
                     event.optInt("msgid") in setOf(60, 61, 81, 82)
                 AmtRightsEvent.Node(it.device, completeLinks, committed)
             }
@@ -214,6 +219,7 @@ object MeshControlParser {
                         rightsByUser = parseLinks(item.optJSONObject("links")),
                         relayNodeId = item.optText("relayid").takeIf { it.isNotBlank() },
                         mtype = item.optInt("mtype", 0),
+                        amtMalformedLinks = malformedAmtLinks(item),
                     ),
                 )
             }
@@ -301,7 +307,27 @@ object MeshControlParser {
                 ?.takeIf { it.isFinite() && it > 0 && it <= 4_102_444_800_000.0 && it % 1 == 0.0 }?.toLong(),
             lastBootKnown = item.has("lastbootuptime"),
             intelAmt = ru.papajon.meshcentralmobile.mesh.amt.IntelAmtInfo.parse(item.optJSONObject("intelamt")),
+            amtMalformedLinks = malformedAmtLinks(item),
         )
+    }
+
+    private fun malformedAmtLinks(record: JSONObject): Set<String>? {
+        if (!record.has("links")) return emptySet()
+        val links = record.optJSONObject("links") ?: return null
+        return links.keys().asSequence().filterTo(mutableSetOf()) { id ->
+            val link = links.opt(id)
+            readAmtMask(if (link is JSONObject) link.opt("rights") else link) == null
+        }
+    }
+
+    private fun readAmtMask(value: Any?): Int? {
+        val number = when (value) {
+            is Number -> value.toDouble().takeIf { it.isFinite() && it % 1.0 == 0.0 }?.toLong()
+            is String -> if (value.startsWith("0x", ignoreCase = true)) value.substring(2).toLongOrNull(16)
+                else value.toLongOrNull()
+            else -> null
+        }
+        return number?.takeIf { it in Int.MIN_VALUE.toLong()..0xffffffffL }?.toInt()
     }
 
     /**

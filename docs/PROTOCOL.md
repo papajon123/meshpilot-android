@@ -1328,12 +1328,33 @@ the total size before allocating anything and refuses screens above 3840x2160 pi
 DesktopSize change drops the old buffer first and restarts the changed region at the new size, and the
 bitmap is always recreated at the decoded size before pixels are copied.
 
-Input policy: the server's Intel AMT relay checks only remote control and "no Intel AMT"; it does not
-enforce view-only. The web panel's `inputAllowed` is applied at every input event: no input when
-`features2 & 0x2000` (domain `desktop.viewonly`), otherwise full rights or remote control without
-256 (view only) and 4096 (limited input). Unknown rights or features allow no input. The admission
-refusal (no remote control, "no Intel AMT", "no desktop") is the same check, so it also denies input,
-and a confirmed revocation for a listed device ends the running session. Upstream's single `tls1only`
+The hardware relay checks remote control and "no Intel AMT" when it opens. The client also enforces
+"no desktop", `features2 & 0x2000` (domain `desktop.viewonly`), 256 (view only) and 4096 (limited
+input). It applies a single access decision to relay admission, Retry, the frame and input. When
+device viewing is confirmed and the input policy is unknown, the picture stays visible in view-only.
+
+The client uses current `userinfo` and `serverinfo`, account and user-group events, full tagged
+`meshes` replies, and positive device records from correlated `nodes` replies. Account and
+membership evidence is scoped to the control connection and also applies to the next desktop. A
+missing row in a page carries no ACL information. Full records can explicitly contain no links.
+Missing fields in partial events and malformed ACL fields cannot supply a grant or clear a restriction.
+After a reconnect the former group is a hint for verification. A device removal, deletion of its
+currently confirmed group, refused sign-in or a confirmed loss of Intel AMT access ends that desktop.
+
+An unresolved rights change hides the frame and releases held input. The client retries an
+unfiltered `nodes` lookup by ID at offset zero and a tagged `meshes` read, with a 750 ms pause
+between attempts and one 18-second window covering the entire check. Each round can use the time
+remaining in that window. Results are scoped to the target, socket generation and changes observed
+since the requests started. A cancelled AMT lookup releases the shared read queue. The client
+discards its late reply and restores the requested browser page after any late paging side effect.
+An unresolved window ends the desktop and releases its slot.
+
+When fresh sign-in is needed, a short-lived control connection reads all proof data together. It
+preserves the current input restriction and leaves the primary socket and Agent sessions in place.
+A challenge or credential rejection offers an isolated sign-in for AMT. A submitted one-time code
+is used once. Trust errors, explicit denial and incomplete data retain their own handling.
+
+Upstream's single `tls1only`
 retry is reserved for an established relay that closed without Intel AMT data; a WebSocket that never
 opened, such as a rejected server certificate, keeps its typed error for the app's trust handling.
 

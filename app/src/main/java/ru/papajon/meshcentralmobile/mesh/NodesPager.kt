@@ -41,6 +41,14 @@ internal class NodesPager {
     private var completedSnapshot: Result? = null
     val pending: Boolean get() = flight != null
 
+    fun acceptsCorrelatedRows(event: MeshControlEvent.Nodes, nodeId: String): Boolean {
+        val current = flight ?: return false
+        return current.id == event.responseId && current.intent.generation == desired.generation &&
+            !current.restoringEvents && (current.nodeId == null || current.nodeId == nodeId) &&
+            (event.skip == null || event.skip == current.skip) &&
+            (event.result == null || event.result.equals("ok", true))
+    }
+
     fun reset() { flight = null; collected.clear(); pageLimit = null; localSearch = false; completedSnapshot = null }
     fun configureLimit(limit: Int?) { pageLimit = limit?.takeIf { it > 0 } ?: pageLimit }
     fun request(filter: String, collect: Boolean, skip: Int = 0, ids: Set<String>? = null): JSONObject? {

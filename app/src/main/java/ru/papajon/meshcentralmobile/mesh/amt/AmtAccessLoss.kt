@@ -46,4 +46,8 @@ sealed interface AmtAccessLoss {
         override val reason: UiText get() = UiText.Resource(R.string.amt_error_access_unconfirmed)
         override fun covers(nodeId: String, group: String?) = true
     }
+
+    data class VerificationFailed(override val reason: UiText) : AmtAccessLoss {
+        override fun covers(nodeId: String, group: String?) = true
+    }
 }
