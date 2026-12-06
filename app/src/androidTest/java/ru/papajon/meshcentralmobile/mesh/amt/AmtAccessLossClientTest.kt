@@ -429,8 +429,8 @@ class AmtAccessLossClientTest {
         await { f.probeOpens.get() == 1 && f.client.desktopState.value.framebuffer != null && f.client.desktopState.value.viewOnly }
         f.client.disconnectDesktop()
         await { first.closed }
-        f.stream()
-        assertTrue(f.client.desktopState.value.viewOnly)
+        assertTrue(f.stream(viewOnly = true) !== first)
+        assertEquals(2, f.relays.size)
         assertEquals(1, f.probeOpens.get())
         assertTrue(f.control === primary)
     }
@@ -657,12 +657,12 @@ class AmtAccessLossClientTest {
         }
 
         /** Opens the Intel AMT desktop and waits for a drawn frame in a real bitmap. */
-        fun stream(): Relay {
+        fun stream(viewOnly: Boolean = false): Relay {
             assertNotNull(client.connectAmtDesktop(listed()))
             await { client.desktopState.value.connectionState == ConnectionState.Connected && client.desktopState.value.framebuffer != null }
             assertEquals(DesktopTransport.IntelAmt, client.desktopState.value.transport)
-            assertFalse(client.desktopState.value.viewOnly)
-            return relays.single()
+            assertEquals(viewOnly, client.desktopState.value.viewOnly)
+            return relays.last()
         }
 
         /**
