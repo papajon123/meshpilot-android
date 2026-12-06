@@ -1337,7 +1337,9 @@ The client uses current `userinfo` and `serverinfo`, account and user-group even
 `meshes` replies, and positive device records from correlated `nodes` replies. Account and
 membership evidence is scoped to the control connection and also applies to the next desktop. A
 missing row in a page carries no ACL information. Full records can explicitly contain no links.
-Missing fields in partial events and malformed ACL fields cannot supply a grant or clear a restriction.
+A partial user-group event keeps the last reported membership and any unresolved disagreement.
+An equal full record preserves confirmed access. Incomplete device rows keep the destination named
+by a move until it is confirmed or replaced by another move or control connection.
 After a reconnect the former group is a hint for verification. A device removal, deletion of its
 currently confirmed group, refused sign-in or a confirmed loss of Intel AMT access ends that desktop.
 
@@ -1345,14 +1347,19 @@ An unresolved rights change hides the frame and releases held input. The client 
 unfiltered `nodes` lookup by ID at offset zero and a tagged `meshes` read, with a 750 ms pause
 between attempts and one 18-second window covering the entire check. Each round can use the time
 remaining in that window. Results are scoped to the target, socket generation and changes observed
-since the requests started. A cancelled AMT lookup releases the shared read queue. The client
-discards its late reply and restores the requested browser page after any late paging side effect.
+since the requests started. At page size one, a successful addressed read waits for the correlated
+event-subscription reset before publishing its result. A cancelled lookup frees the shared queue,
+discards its late reply and restores the browser query after any late paging side effect.
 An unresolved window ends the desktop and releases its slot.
 
-When fresh sign-in is needed, a short-lived control connection reads all proof data together. It
-preserves the current input restriction and leaves the primary socket and Agent sessions in place.
-A challenge or credential rejection offers an isolated sign-in for AMT. A submitted one-time code
-is used once. Trust errors, explicit denial and incomplete data retain their own handling.
+When fresh sign-in is needed, a short-lived control connection reads all proof data together. Global
+viewing and input still require corroborating evidence from the primary control connection. Restrictions
+confirmed by the separate connection apply to the current primary connection and are reevaluated
+with a complete verification on its replacement. One temporary failure can trigger an additional
+attempt within the same window. A challenge or a correctable password error offers an isolated
+AMT sign-in. A submitted one-time code is used once. The result belongs to that attempt and target.
+The user can reopen the desktop after an accepted proof. Revocation, a different account and a
+terminal sign-in or trust error close the prompt with a reason.
 
 Upstream's single `tls1only`
 retry is reserved for an established relay that closed without Intel AMT data; a WebSocket that never

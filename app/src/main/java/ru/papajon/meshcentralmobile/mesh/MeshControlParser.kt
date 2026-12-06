@@ -112,8 +112,12 @@ object MeshControlParser {
         val links = event.optJSONObject("links")?.let(::parseLinks)
         val committed = !event.has("noact") || (event.opt("noact") as? Number)?.toDouble() == 0.0
         return when (event.optText("action")) {
-            "accountchange" -> parseUser(event.optJSONObject("account")).takeIf { it.userId != null }
-                ?.let { AmtRightsEvent.Account(it, committed) }
+            "accountchange" -> {
+                val user = parseUser(event.optJSONObject("account"))
+                if (user.userId != null) AmtRightsEvent.Account(user, committed)
+                else event.optText("userid").takeIf { it.startsWith("user/") }
+                    ?.let { AmtRightsEvent.Account(user.copy(userId = it, amtRightsValid = false), committed = false) }
+            }
             "meshchange" -> (node as? MeshNodeEvent.MeshChanged)?.meshId
                 ?.let { AmtRightsEvent.Mesh(it, links, committed, malformedAmtLinks(event)) }
             "usergroupchange", "deleteusergroup" -> event.optText("ugrpid").takeIf { it.startsWith("ugrp/") }?.let {

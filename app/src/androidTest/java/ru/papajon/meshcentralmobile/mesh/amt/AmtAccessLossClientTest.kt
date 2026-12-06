@@ -294,21 +294,109 @@ class AmtAccessLossClientTest {
         val primary = f.control
         f.probeClose = """{"action":"close","cause":"noauth","msg":"tokenrequired","email2fa":true}"""
         f.expectProbe.set(true)
-        f.sendAccount(f.account().put("links", JSONObject()))
+        val account = f.accountWithMeshAccess()
+        f.sendAccount(account)
         await { f.client.amtSignInPrompt.value?.challenge?.email == true && relay.closed }
         assertTrue(f.client.clientState.value.socketConnected)
         assertTrue(f.control === primary)
         f.probeClose = null
-        f.probeGlobal = true
+        f.probeAccount = account
         f.expectProbe.set(true)
         f.client.submitAmtSignIn(null, "123456")
         await { f.client.amtSignInPrompt.value == null }
+        assertEquals(UiText.Resource(R.string.login_status_authenticated), f.client.amtSignInResult.value?.reason)
         assertEquals(listOf(false, true), f.probeHasCode.toList())
         assertEquals(1, f.relays.size)
         assertNotNull(f.client.connectAmtDesktop(f.listed()))
         await { f.relays.size == 2 && f.client.desktopState.value.framebuffer != null }
+        assertTrue(f.client.desktopState.value.viewOnly)
         assertEquals(2, f.probeOpens.get())
         assertTrue(f.control === primary)
+    }
+
+    @Test fun terminalManualSignInResultsCloseThePromptAndAreReportedOnce() = fixture(global = true) { f ->
+        f.stream()
+        f.probeClose = """{"action":"close","cause":"noauth","msg":"tokenrequired"}"""
+        f.expectProbe.set(true)
+        f.sendAccount(f.accountWithMeshAccess())
+        await { f.client.amtSignInPrompt.value?.challenge != null }
+        // A bad password can be corrected; the policy refusal on the following request is terminal.
+        f.probeClose = """{"action":"close","cause":"noauth","msg":"noauth-2a"}"""
+        f.expectProbe.set(true)
+        f.client.submitAmtSignIn(null, "123456")
+        await { f.client.amtSignInPrompt.value?.passwordRequired == true && f.client.amtSignInPrompt.value?.busy == false }
+        assertNull(f.client.amtSignInResult.value)
+        f.probeClose = """{"action":"close","cause":"notools"}"""
+        f.expectProbe.set(true)
+        f.client.submitAmtSignIn("synthetic-corrected-password", null)
+        await { f.client.amtSignInResult.value != null }
+        assertNull(f.client.amtSignInPrompt.value)
+        val result = checkNotNull(f.client.amtSignInResult.value)
+        assertEquals(NODE, result.nodeId)
+        assertEquals(UiText.Resource(R.string.runtime_auth_tools_disabled), f.client.consumeAmtSignInResult(result))
+        assertNull(f.client.consumeAmtSignInResult(result))
+        assertTrue(f.client.clientState.value.socketConnected)
+        assertEquals(1, f.relays.size)
+    }
+
+    @Test fun manualSignInAsAnotherAccountCannotAuthorizeReopening() = fixture(global = true) { f ->
+        f.stream()
+        f.probeClose = """{"action":"close","cause":"noauth","msg":"tokenrequired"}"""
+        f.expectProbe.set(true)
+        val account = f.accountWithMeshAccess()
+        f.sendAccount(account)
+        await { f.client.amtSignInPrompt.value?.challenge != null }
+        f.probeClose = null
+        f.probeAccount = account.put("_id", "user//different")
+        f.expectProbe.set(true)
+        f.client.submitAmtSignIn(null, "123456")
+        await { f.client.amtSignInResult.value?.reason == UiText.Resource(R.string.relay_sign_in_required) }
+        assertNull(f.client.amtSignInPrompt.value)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        assertEquals(1, f.relays.size)
+        assertTrue(f.client.clientState.value.socketConnected)
+    }
+
+    @Test fun aTemporaryAdditionalSignInFailureCanRetryWithoutAnOtp() = fixture(global = true) { f ->
+        val relay = f.stream()
+        val primary = f.control
+        val account = f.accountWithMeshAccess()
+        f.probeAccount = account
+        f.temporaryProbes.set(1)
+        f.expectProbe.set(true)
+        f.sendAccount(account)
+        await { f.probeOpens.get() == 2 && f.client.desktopState.value.framebuffer != null && f.client.desktopState.value.viewOnly }
+        assertEquals(listOf(false, false), f.probeHasCode.toList())
+        assertFalse(relay.closed)
+        assertTrue(f.control === primary)
+    }
+
+    @Test fun addressedReadWaitsForTheEventSubscriptionAtPageSizeOne() = fixture(limit = 1) { f ->
+        val relay = f.stream()
+        f.holdRestoration = true
+        f.moveDevice()
+        await { f.held.any { it.optString("responseid").endsWith("-events") } }
+        assertNull(f.client.desktopState.value.framebuffer)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        f.client.refreshDevices()
+        f.release()
+        await { f.client.desktopState.value.framebuffer != null && f.listed().meshId == OTHER }
+        assertTrue(f.client.sendMouseMove(4, 5))
+        assertFalse(relay.closed)
+    }
+
+    @Test fun closingDuringSubscriptionRestoreReleasesTheBrowserQueue() = fixture(limit = 1) { f ->
+        val relay = f.stream()
+        f.holdRestoration = true
+        f.moveDevice()
+        await { f.held.any { it.optString("responseid").endsWith("-events") } }
+        f.client.disconnectDesktop()
+        f.devices[NODE] = f.node(NODE, "Browser after cancellation").put("meshid", OTHER)
+        f.client.refreshDevices()
+        await { relay.closed && f.listed().name == "Browser after cancellation" }
+        f.release()
+        assertFalse(f.client.sendMouseMove(4, 5))
+        assertEquals(1, f.relays.size)
     }
 
     @Test fun changedGlobalAdminMembershipIsCheckedOnAFreshSignIn() = fixture(global = true) { f ->
@@ -341,7 +429,8 @@ class AmtAccessLossClientTest {
         val input = CopyOnWriteArrayList<ByteString>()
     }
 
-    private class Fixture(val client: MeshCentralClient, val scope: CoroutineScope, val direct: Boolean, val global: Boolean) {
+    private class Fixture(val client: MeshCentralClient, val scope: CoroutineScope, val direct: Boolean,
+        val global: Boolean, val limit: Int) {
         val server = MockWebServer()
         @Volatile var control: WebSocket? = null
         val controlOpens = java.util.concurrent.atomic.AtomicInteger()
@@ -351,7 +440,9 @@ class AmtAccessLossClientTest {
         @Volatile var holdAddressed = false
         @Volatile var holdAmtReads = false
         @Volatile var probeClose: String? = null
-        @Volatile var probeGlobal = false
+        @Volatile var probeAccount: JSONObject? = null
+        @Volatile var holdRestoration = false
+        val temporaryProbes = java.util.concurrent.atomic.AtomicInteger()
         val probeHasCode = CopyOnWriteArrayList<Boolean>()
         val emptyAddressed = java.util.concurrent.atomic.AtomicInteger()
         val addressedRequests = java.util.concurrent.atomic.AtomicInteger()
@@ -389,6 +480,11 @@ class AmtAccessLossClientTest {
         fun sendAccount(account: JSONObject) = sendEvent(JSONObject().put("action", "accountchange")
             .put("userid", "user//administrator").put("account", account))
 
+        fun accountWithMeshAccess(): JSONObject {
+            meshGrants[MESH] = MeshRights.REMOTE_CONTROL.toLong()
+            return account().put("links", JSONObject().put(MESH, JSONObject().put("rights", MeshRights.REMOTE_CONTROL)))
+        }
+
         fun sendEvent(event: JSONObject) = control!!.send(JSONObject().put("action", "event").put("event", event).toString())
 
         fun listed(): MeshDevice = client.clientState.value.devices.first { it.nodeId == NODE }
@@ -411,6 +507,7 @@ class AmtAccessLossClientTest {
         fun release() {
             holdNodes = false
             holdAddressed = false
+            holdRestoration = false
             held.forEach { control!!.send(if (it.optString("action") == "meshes") meshes(it) else answer(it)) }
             held.clear()
         }
@@ -420,9 +517,9 @@ class AmtAccessLossClientTest {
             val all = if (id == NODE && emptyAddressed.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0) emptyList()
                 else synchronized(devices) { devices.values.toList() }.filter { id == null || it.getString("_id") == id }
             return JSONObject().put("action", "nodes").put("responseid", request.optString("responseid")).put("skip", 0)
-                .put("limit", LIMIT).put("filter", request.optString("filter")).put("totalcount", all.size)
+                .put("limit", limit).put("filter", request.optString("filter")).put("totalcount", all.size)
                 .put("nodes", JSONObject().apply {
-                    all.take(LIMIT).groupBy { it.getString("meshid") }.forEach { (mesh, nodes) -> put(mesh, JSONArray(nodes)) }
+                    all.take(limit).groupBy { it.getString("meshid") }.forEach { (mesh, nodes) -> put(mesh, JSONArray(nodes)) }
                 }).toString()
         }
 
@@ -452,14 +549,19 @@ class AmtAccessLossClientTest {
                             if (probe) {
                                 probeOpens.incrementAndGet()
                                 probeHasCode += request.getHeader("x-meshauth").orEmpty().count { it == ',' } == 2
+                                if (temporaryProbes.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0) {
+                                    expectProbe.set(true)
+                                    webSocket.close(1000, null)
+                                    return
+                                }
                                 probeClose?.let { webSocket.send(it); return }
                             } else {
                                 control = webSocket
                                 controlOpens.incrementAndGet()
                             }
-                            webSocket.send("""{"action":"serverinfo","serverinfo":{"maxdeviceview":$LIMIT,
-                                "features2":0,"manageAllDeviceGroups":${global && (!probe || probeGlobal)}}}""")
-                            val user = account().apply { if (probe) remove("links") }
+                            webSocket.send("""{"action":"serverinfo","serverinfo":{"maxdeviceview":$limit,
+                                "features2":0,"manageAllDeviceGroups":${global && !probe}}}""")
+                            val user = if (probe) probeAccount ?: account().apply { remove("links") } else account()
                             webSocket.send(JSONObject().put("action", "userinfo").put("userinfo", user).toString())
                             webSocket.send(meshes())
                             webSocket.send("""{"action":"authcookie","cookie":"synthetic-cookie"}""")
@@ -471,6 +573,7 @@ class AmtAccessLossClientTest {
                                     val id = message.optString("id")
                                     if (id == NODE) addressedRequests.incrementAndGet()
                                     if (holdNodes && !id.startsWith("android-events-") || holdAddressed && id == NODE ||
+                                        holdRestoration && message.optString("responseid").endsWith("-events") ||
                                         holdAmtReads && id == NODE && message.optString("responseid").startsWith("android-snapshot-rpc-amt-")) held += message
                                     else webSocket.send(answer(message))
                                 }
@@ -512,7 +615,7 @@ class AmtAccessLossClientTest {
         }
     }
 
-    private fun fixture(direct: Boolean = false, global: Boolean = false, block: (Fixture) -> Unit) {
+    private fun fixture(direct: Boolean = false, global: Boolean = false, limit: Int = LIMIT, block: (Fixture) -> Unit) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val isolated = object : ContextWrapper(context) {
             override fun getApplicationContext(): Context = this
@@ -521,7 +624,7 @@ class AmtAccessLossClientTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val vault = SecureVault(isolated)
         val client = MeshCentralClient(vault, scope)
-        val f = Fixture(client, scope, direct, global)
+        val f = Fixture(client, scope, direct, global, limit)
         f.devices[NODE] = f.node(NODE, "Workstation")
         scope.launch(Dispatchers.Unconfined) { client.amtFailures.collect { f.failures += it } }
         f.server.start()

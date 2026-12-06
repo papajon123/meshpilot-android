@@ -56,6 +56,7 @@ import ru.papajon.meshcentralmobile.mesh.amt.AmtDesktopSession
 import ru.papajon.meshcentralmobile.mesh.amt.AmtRightsEvent
 import ru.papajon.meshcentralmobile.mesh.amt.AmtProofOutcome
 import ru.papajon.meshcentralmobile.mesh.amt.AmtSignInPrompt
+import ru.papajon.meshcentralmobile.mesh.amt.AmtSignInResult
 import ru.papajon.meshcentralmobile.mesh.amt.amtAddressedDevice
 import ru.papajon.meshcentralmobile.mesh.amt.amtMeshes
 import ru.papajon.meshcentralmobile.mesh.amt.amtNode
@@ -421,6 +422,8 @@ class MeshCentralClient(
     private var amtMeshSerial = 0L
     private val _amtSignInPrompt = MutableStateFlow<AmtSignInPrompt?>(null)
     val amtSignInPrompt: StateFlow<AmtSignInPrompt?> = _amtSignInPrompt
+    private val _amtSignInResult = MutableStateFlow<AmtSignInResult?>(null)
+    val amtSignInResult: StateFlow<AmtSignInResult?> = _amtSignInResult
     private var amtPromptTarget: AmtAccessState? = null
     private var amtUserSignIn: Job? = null
     private data class AmtEntry(val target: AmtAccessState, val generation: Long, val expiresAt: Long)
@@ -583,11 +586,13 @@ class MeshCentralClient(
                     scheduleNodesTimeout()
                     pending
                 }
-                pending.answer.await()
+                val answer = pending.answer.await()
+                if (restoreGlobalEvents) pending.eventsRestored.await()
+                answer
             }
         } finally {
-            // Cancelling the caller does not cancel MeshCentral's DB callback. Keep the wire slot
-            // occupied until its response arrives (or the socket closes), including after timeout.
+            // AMT can abandon a read and repair paging when the DB callback arrives. The other
+            // readers keep their existing ordering until the server answers or disconnects.
             if (claimed) synchronized(phoneInfoLock) {
                 if (generation == sessionGeneration.get()) {
                     if (sent == null) releaseNodesControl()
@@ -639,7 +644,9 @@ class MeshCentralClient(
         }
         val pending = externalNodes ?: return@synchronized false
         if (frame.optString("action") != "nodes" || frame.optString("responseid") != (externalEventsResponseId ?: pending.id)) return@synchronized false
-        if (externalEventsResponseId == null) {
+        val restoring = externalEventsResponseId != null
+        val amtRead = externalNodesRestoreEvents
+        if (!restoring) {
             externalAmtObservation?.let { read ->
                 if (read.target === observedAmtTarget() && read.revision == read.target.revision) {
                     val parsed = MeshControlParser.parse(frame) as? Nodes
@@ -648,10 +655,11 @@ class MeshCentralClient(
             }
             pending.received(frame)
         }
-        if (externalEventsResponseId == null && frame.optInt("limit",clientState.value.devicePage.limit ?: 0) == 1 &&
-            (externalNodesRestoreEvents || clientState.value.devicePage.completeSnapshot)) {
-            // Apply the response now; only the wire slot waits for restoring global events.
-            // With limit>1 an addressed first page already resets visibleDevices on the server.
+        val state = clientState.value
+        val needsRestore = !restoring && frame.optInt("limit", state.devicePage.limit ?: state.serverCapabilities.maxDeviceView ?: 0) == 1 &&
+            (amtRead || state.devicePage.completeSnapshot)
+        if (needsRestore) {
+            // With limit>1 a single addressed record already resets visibleDevices on the server.
             externalEventsResponseId = pending.id + "-events"
             if (sendControlJson(MeshControlMessages.nodes(externalEventsResponseId, 0, null, "")
                     .put("id", "android-events-${java.util.UUID.randomUUID()}"))) {
@@ -659,14 +667,30 @@ class MeshCentralClient(
                 return@synchronized true
             }
         }
-        val resetFailed = externalEventsResponseId != null && frame.optString("responseid") != externalEventsResponseId ||
-            externalEventsResponseId != null && frame.has("result") && !frame.optString("result").equals("ok", true)
+        val resetFailed = needsRestore || restoring && if (amtRead) !restoredAmtEvents(frame)
+            else frame.has("result") && !frame.optString("result").equals("ok", true)
         clearExternalNodes()
         if (resetFailed) {
             _clientState.update { it.copy(lastError = UiText.Resource(R.string.devices_page_failed)) }
+            if (amtRead) restoreBrowserAfterAmtRead()
         }
         releaseNodesControl()
+        if (amtRead && resetFailed) pending.eventsRestored.completeExceptionally(
+            ru.papajon.meshcentralmobile.mesh.control.ControlRequestException("amt_events_restore_failed"),
+        ) else pending.eventsRestored.complete(Unit)
         true
+    }
+
+    private fun restoredAmtEvents(frame: JSONObject): Boolean {
+        val nodes = frame.opt("nodes")
+        val empty = when (nodes) {
+            is org.json.JSONArray -> nodes.length() == 0
+            is JSONObject -> nodes.keys().asSequence().all { nodes.optJSONArray(it)?.length() == 0 }
+            else -> false
+        }
+        return empty && (!frame.has("result") || frame.optText("result").equals("ok", true)) &&
+            (!frame.has("skip") || (frame.opt("skip") as? Number)?.toDouble() == 0.0) &&
+            frame.optText("filter").isBlank()
     }
     val clientState: StateFlow<MeshClientState> = _clientState
     val certificateTrustRequired: Boolean get() = certificateRejected
@@ -1276,6 +1300,7 @@ class MeshCentralClient(
         }
         amtEntry = null
         dismissAmtSignIn()
+        _amtSignInResult.value = null
         amtAuthCookie = null
         amtAccess?.let {
             it.disconnected()
@@ -1298,7 +1323,7 @@ class MeshCentralClient(
                 else AmtAccessLoss.RightsDenied
             )
             is AmtAccess.Allowed -> {
-                target.appliedInput(decision.input)
+                target.appliedAccess(decision)
                 amtDesktop.updateAccess(decision, target.establishedGroup)
                 amtCheck?.cancel()
                 amtCheck = null
@@ -1344,13 +1369,30 @@ class MeshCentralClient(
             rights?.let(pending::event)
             val changed = when (event) {
                 is MeshNodeEvent.NodeRemoved -> event.nodeId == pending.nodeId
-                is MeshNodeEvent.MeshDeleted -> pending.establishedGroup == null || event.meshId == pending.establishedGroup
-                is MeshNodeEvent.MeshChanged -> event.nodeId == pending.nodeId
+                is MeshNodeEvent.MeshDeleted -> {
+                    pending.meshDeleted(event.meshId)
+                    pending.revision != revision || event.meshId == pending.establishedGroup
+                }
+                is MeshNodeEvent.MeshChanged -> {
+                    if (event.nodeId == pending.nodeId) pending.moved(event.meshId)
+                    pending.revision != revision
+                }
                 else -> pending.revision != revision
             }
             if (changed) {
+                val reason = when (event) {
+                    is MeshNodeEvent.NodeRemoved -> AmtAccessLoss.Removed(event.nodeId).reason
+                    is MeshNodeEvent.MeshDeleted -> pending.establishedGroup?.takeIf { it == event.meshId }
+                        ?.let { AmtAccessLoss.GroupDeleted(it).reason }
+                    else -> (AmtAccessLoss.RightsDenied.reason).takeIf { pending.access() == AmtAccess.Denied }
+                }
                 amtEntry = null
-                dismissAmtSignIn()
+                if (reason != null && amtPromptTarget === pending) {
+                    dismissAmtSignIn()
+                    _amtSignInResult.value = AmtSignInResult(pending.nodeId, reason)
+                } else if (amtPromptTarget === pending) {
+                    amtEvidenceChanged(pending, revision)
+                }
             }
         }
         val target = amtAccess ?: return
@@ -1372,18 +1414,23 @@ class MeshCentralClient(
     }
 
     private suspend fun recheckAmtAccess(target: AmtAccessState) {
-        var attemptedSignInGeneration: Long? = null
+        var signInGeneration: Long? = null
+        var signInAllowed = true
+        var temporaryFailures = 0
         val finished = withTimeoutOrNull(AMT_ACCESS_DEADLINE_MILLIS) {
             while (true) {
                 delay(AMT_ACCESS_RETRY_MILLIS)
                 val ticket = synchronized(phoneInfoLock) {
                     if (amtAccess !== target || target.access() != AmtAccess.Pending) return@withTimeoutOrNull true
                     val generation = sessionGeneration.get()
-                    val attempted = attemptedSignInGeneration == generation
-                    if (!controlConnected || amtConnection.login == null || amtConnection.server == null ||
-                        target.verifiedBySeparateSignIn && attempted) null
+                    if (signInGeneration != generation) {
+                        signInGeneration = generation
+                        signInAllowed = true
+                        temporaryFailures = 0
+                    }
+                    if (!controlConnected || amtConnection.login == null || amtConnection.server == null) null
                     else AmtReadTicket(generation, target.revision,
-                        (target.verifiedBySeparateSignIn || target.needsFreshSignIn()) && !attempted,
+                        target.needsFreshSignIn() && signInAllowed,
                         target.establishedGroup)
                 } ?: continue
                 try {
@@ -1396,7 +1443,8 @@ class MeshCentralClient(
                                 val outcome = readAmtSignedInSnapshot(socketFactory, request, target.owner, target.nodeId, ticket.group)
                                 synchronized(phoneInfoLock) {
                                     if (ticket.current(target)) {
-                                        attemptedSignInGeneration = ticket.generation
+                                        if (outcome == AmtProofOutcome.Unavailable) temporaryFailures++
+                                        signInAllowed = outcome == AmtProofOutcome.Unavailable && temporaryFailures < 2
                                         handleAmtProof(target, outcome)
                                     }
                                 }
@@ -1435,8 +1483,12 @@ class MeshCentralClient(
         when (outcome) {
             is AmtProofOutcome.Confirmed -> {
                 val proof = outcome.snapshot
-                target.freshSignIn(proof.user, proof.server, proof.device, proof.groups)
-                applyAmtAccess(target)
+                when (target.freshSignIn(proof.user, proof.server, proof.device, proof.groups)) {
+                    AmtAccess.Denied -> endAmtAccess(if (target.groupWasDeleted)
+                        AmtAccessLoss.GroupDeleted(requireNotNull(target.establishedGroup)) else AmtAccessLoss.RightsDenied)
+                    is AmtAccess.Allowed -> applyAmtAccess(target)
+                    AmtAccess.Pending -> Unit
+                }
             }
             is AmtProofOutcome.Revoked -> {
                 // The proof socket has already authenticated and established the event's target.
@@ -1450,7 +1502,7 @@ class MeshCentralClient(
             }
             is AmtProofOutcome.Rejected -> {
                 val reason = MeshAuthDiagnostics.describe(outcome.failure)
-                if (outcome.failure == MeshAuthFailure.BadCredentials) {
+                if (outcome.retryable) {
                     amtPromptTarget = target
                     _amtSignInPrompt.value = AmtSignInPrompt(target.nodeId, reason, passwordRequired = true)
                 }
@@ -1471,6 +1523,18 @@ class MeshCentralClient(
         _amtSignInPrompt.value = null
     }
 
+    fun consumeAmtSignInResult(result: AmtSignInResult): UiText? = synchronized(phoneInfoLock) {
+        if (_amtSignInResult.value !== result) return@synchronized null
+        _amtSignInResult.value = null
+        result.reason
+    }
+
+    private fun finishAmtSignIn(target: AmtAccessState, reason: UiText) {
+        amtPromptTarget = null
+        _amtSignInPrompt.value = null
+        _amtSignInResult.value = AmtSignInResult(target.nodeId, reason)
+    }
+
     /** A user-supplied password or one-time code is scoped to this AMT verification. */
     fun submitAmtSignIn(password: String?, token: String?) = synchronized(phoneInfoLock) {
         val prompt = _amtSignInPrompt.value ?: return@synchronized
@@ -1482,44 +1546,65 @@ class MeshCentralClient(
         val generation = sessionGeneration.get()
         val revision = target.revision
         _amtSignInPrompt.value = prompt.copy(busy = true)
-        amtUserSignIn = scope.launch {
+        val attempt = scope.launch(start = CoroutineStart.LAZY) {
             val outcome = withTimeoutOrNull(AMT_ACCESS_DEADLINE_MILLIS) {
                 readAmtSignedInSnapshot(socketFactory, request, target.owner, target.nodeId, target.establishedGroup)
             } ?: AmtProofOutcome.Unavailable
-            synchronized(phoneInfoLock) {
-                if (amtPromptTarget !== target || !controlConnected || generation != sessionGeneration.get()) return@synchronized
+            val job = coroutineContext[Job]
+            synchronized(phoneInfoLock) completion@{
+                if (amtUserSignIn !== job || amtPromptTarget !== target || !controlConnected ||
+                    generation != sessionGeneration.get()) return@completion
+                amtUserSignIn = null
                 if (revision != target.revision) {
                     _amtSignInPrompt.value = prompt.copy(reason = AmtAccessLoss.Unconfirmed.reason)
-                    return@synchronized
+                    return@completion
                 }
                 val updated = when (outcome) {
                     is AmtProofOutcome.Confirmed -> {
                         val proof = outcome.snapshot
-                        target.freshSignIn(proof.user, proof.server, proof.device, proof.groups)
-                        when (target.access()) {
+                        when (target.freshSignIn(proof.user, proof.server, proof.device, proof.groups)) {
                             is AmtAccess.Allowed -> {
                                 amtEntry = AmtEntry(target, generation,
                                     android.os.SystemClock.elapsedRealtime() + AMT_ACCESS_DEADLINE_MILLIS)
-                                amtPromptTarget = null
-                                null
+                                finishAmtSignIn(target, UiText.Resource(R.string.login_status_authenticated))
+                                return@completion
                             }
-                            AmtAccess.Denied -> prompt.copy(reason = AmtAccessLoss.RightsDenied.reason)
+                            AmtAccess.Denied -> {
+                                finishAmtSignIn(target, AmtAccessLoss.RightsDenied.reason)
+                                return@completion
+                            }
                             AmtAccess.Pending -> prompt.copy(reason = AmtAccessLoss.Unconfirmed.reason)
                         }
                     }
                     is AmtProofOutcome.Challenge -> prompt.copy(challenge = outcome.challenge,
                         reason = MeshAuthDiagnostics.describe(MeshAuthFailure.TwoFactorRequired))
-                    is AmtProofOutcome.Rejected -> prompt.copy(challenge = null, passwordRequired = true,
-                        reason = MeshAuthDiagnostics.describe(outcome.failure))
-                    is AmtProofOutcome.Trust -> prompt.copy(reason = MeshConnectionError.describeCertificate(outcome.failure))
-                    is AmtProofOutcome.Revoked -> prompt.copy(reason = outcome.loss.reason)
-                    AmtProofOutcome.IdentityChanged -> prompt.copy(reason = AmtAccessLoss.SignInRefused.reason)
+                    is AmtProofOutcome.Rejected -> {
+                        val reason = MeshAuthDiagnostics.describe(outcome.failure)
+                        if (!outcome.retryable) {
+                            finishAmtSignIn(target, reason)
+                            return@completion
+                        }
+                        prompt.copy(challenge = null, passwordRequired = true, reason = reason)
+                    }
+                    is AmtProofOutcome.Trust -> {
+                        finishAmtSignIn(target, MeshConnectionError.describeCertificate(outcome.failure))
+                        return@completion
+                    }
+                    is AmtProofOutcome.Revoked -> {
+                        finishAmtSignIn(target, outcome.loss.reason)
+                        return@completion
+                    }
+                    AmtProofOutcome.IdentityChanged -> {
+                        finishAmtSignIn(target, AmtAccessLoss.SignInRefused.reason)
+                        return@completion
+                    }
                     AmtProofOutcome.Unavailable -> prompt.copy(reason = AmtAccessLoss.Unconfirmed.reason)
                 }
                 _amtSignInPrompt.value = updated
-                amtUserSignIn = null
             }
         }
+        amtUserSignIn = attempt
+        attempt.start()
     }
 
     private inner class AmtReadTicket(val generation: Long, val revision: Long, val signIn: Boolean, val group: String?) {
@@ -2341,7 +2426,12 @@ class MeshCentralClient(
                         observedAmtTarget()?.let { target ->
                             if (target.owner != event.userId) {
                                 if (target === amtAccess) endAmtAccess(AmtAccessLoss.SignInRefused)
-                                else { amtEntry = null; dismissAmtSignIn() }
+                                else {
+                                    val prompted = amtPromptTarget === target
+                                    amtEntry = null
+                                    dismissAmtSignIn()
+                                    if (prompted) _amtSignInResult.value = AmtSignInResult(target.nodeId, AmtAccessLoss.SignInRefused.reason)
+                                }
                             }
                             else {
                                 val revision = target.revision

@@ -447,7 +447,7 @@ class ConnectionWorkspace private constructor(private val application: Applicati
             refusalWatchers.remove(id)
             if (registry.get(id) != null) {
                 closeSession(id)
-                message = failure.reason
+                if (client.amtSignInPrompt.value?.nodeId != nodeId) message = failure.reason
             }
         }
     }

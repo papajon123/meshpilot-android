@@ -13,7 +13,10 @@ sealed interface AmtRightsEvent {
     data class Mesh(val id: String, val links: Map<String, Int>?, override val committed: Boolean,
         val malformed: Set<String>? = emptySet()) : AmtRightsEvent
     data class Group(val id: String, val links: Map<String, Int>?, override val committed: Boolean,
-        val malformed: Set<String>? = emptySet()) : AmtRightsEvent
+        val malformed: Set<String>? = emptySet()) : AmtRightsEvent {
+        fun concerns(owner: String, member: Boolean): Boolean =
+            member || owner in links.orEmpty() || owner in malformed.orEmpty()
+    }
     data class GroupDeleted(val id: String, override val committed: Boolean) : AmtRightsEvent
     data class Node(val device: MeshDevice, val completeLinks: Boolean, override val committed: Boolean) : AmtRightsEvent
 }
@@ -36,13 +39,15 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     var verifiedBySeparateSignIn = false
         private set
     private var login: UserInfo? = null
+    private var primaryAccount: UserInfo? = null
     private var account: UserInfo? = null
     private var expectedAccount: UserInfo? = null
     private var accountEvent: UserInfo? = null
     private var server: MeshServerCapabilities? = null
     private var separateServer: MeshServerCapabilities? = null
-    private var lastInput: Boolean? = null
-    private var verificationViewOnly = false
+    private var primaryInput: AmtAccess.Allowed? = null
+    private var separateWithheldGlobal = false
+    private var separateWithheldInput = false
     private var node: MeshDevice? = null
     private var mesh: Map<String, Int>? = null
     private var moveDestination: String? = null
@@ -56,11 +61,15 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     fun disconnected() {
         revision++
         login = null
+        primaryAccount = null
         account = null
         expectedAccount = null
         accountEvent = null
         server = null
         separateServer = null
+        primaryInput = null
+        separateWithheldGlobal = false
+        separateWithheldInput = false
         node = null
         mesh = null
         establishedGroup = null
@@ -77,6 +86,7 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     fun signedIn(user: UserInfo) {
         login = user
         if (account == null) account = user
+        if (primaryAccount == null) primaryAccount = user
     }
 
     fun serverInfo(info: MeshServerCapabilities) {
@@ -86,11 +96,6 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         val globalChanged = previous?.manageAllDeviceGroups != info.manageAllDeviceGroups ||
             previous?.amtGlobalPolicyKnown != info.amtGlobalPolicyKnown
         if (inputChanged || globalChanged) {
-            separateServer = separateServer?.let {
-                it.copy(features2 = if (inputChanged) info.features2 else it.features2,
-                    manageAllDeviceGroups = if (globalChanged) info.manageAllDeviceGroups else it.manageAllDeviceGroups,
-                    amtGlobalPolicyKnown = if (globalChanged) info.amtGlobalPolicyKnown else it.amtGlobalPolicyKnown)
-            }
             revision++
         }
     }
@@ -123,16 +128,22 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         val valid = usableLinks(device.amtMalformedLinks) &&
             nodeEvent?.relevant()?.let { it == device.rightsByUser.relevant() } != false
         node = device.takeIf { valid }
-        if (addressed) moveDestination = null
+        if (addressed && valid) moveDestination = null
         if (previous?.rightsByUser?.relevant() != node?.rightsByUser?.relevant() ||
             previous?.meshId != node?.meshId) revision++
     }
 
     fun uncertainNode() {
-        moved(null)
+        if (moveDestination == null) moved(null)
+        else if (node != null) {
+            node = null
+            revision++
+        }
     }
 
-    fun appliedInput(allowed: Boolean) { lastInput = allowed }
+    fun appliedAccess(decision: AmtAccess.Allowed) {
+        if (!verifiedBySeparateSignIn) primaryInput = decision
+    }
 
     fun observeMeshes(groups: List<MeshGroup>?) {
         val group = establishedGroup ?: return
@@ -178,6 +189,7 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
                 if (!event.user.amtRightsValid) {
                     if (account?.amtRightsValid == false) return
                     account = account?.copy(amtRightsValid = false) ?: event.user
+                    primaryAccount = primaryAccount?.copy(amtRightsValid = false) ?: event.user
                     revision++
                     return
                 }
@@ -186,13 +198,12 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
                     expectedAccount = event.user
                 } else {
                     val changed = changesAccount(event.user) || expectedAccount != null
-                    val removed = account?.userGroupIds.orEmpty() - event.user.userGroupIds
-                    removed.forEach(groupEvents::remove)
                     if ((event.user.userGroupIds - deletedGroups - account?.userGroupIds.orEmpty()).isNotEmpty()) {
                         node = null
                         mesh = null
                     }
                     account = event.user // Keep the full record, including links for a later move.
+                    primaryAccount = event.user
                     expectedAccount = null
                     if (!changed) return
                     accountEvent = event.user
@@ -209,22 +220,25 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
             }
             is AmtRightsEvent.Group -> {
                 if (event.id in deletedGroups) return
-                val member = event.id in account?.userGroupIds.orEmpty()
-                if (!member && owner !in event.links.orEmpty()) return
+                val member = event.id in account?.userGroupIds.orEmpty() || event.id in primaryAccount?.userGroupIds.orEmpty()
+                if (!event.concerns(owner, member || event.id in groupEvents || event.id in uncertainGroups)) return
                 val group = establishedGroup
                 if (event.malformed == null || event.malformed.any { it == owner || it == nodeId || it == group }) {
                     if (uncertainGroups.add(event.id)) revision++
                     return
                 }
-                uncertainGroups.remove(event.id)
-                val next = event.links
-                val matches = next != null && (owner in next) == member &&
+                val next = event.links ?: return
+                val matches = node != null && mesh != null && (owner in next) == (event.id in account?.userGroupIds.orEmpty()) &&
                     (group == null || next[group] == mesh?.get(event.id)) && next[nodeId] == node?.rightsByUser?.get(event.id)
-                val sameEvent = next != null && groupEvents[event.id]?.let {
+                val sameEvent = groupEvents[event.id]?.let {
                     (owner in it) == (owner in next) && (group == null || it[group] == next[group]) && it[nodeId] == next[nodeId]
                 } == true
-                if (next != null) groupEvents[event.id] = next
-                if (matches && (sameEvent || event.committed)) return
+                val resolved = if (event.committed || matches) uncertainGroups.remove(event.id) else false
+                groupEvents[event.id] = next
+                if (matches || sameEvent && !resolved) {
+                    if (resolved) revision++
+                    return
+                }
                 // Refresh both reverse links. An uncommitted notification cannot grant access.
                 node = null
                 mesh = null
@@ -284,8 +298,7 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     fun needsFreshSignIn(): Boolean {
         val user = account ?: return false
         if (!user.amtRightsValid || expectedAccount != null || uncertainGroups.isNotEmpty()) return true
-        if (user.siteAdmin && (login?.siteAdmin != true || login?.links?.keys != user.links.keys ||
-                user.links.keys.any { it in deletedGroups })) return true
+        if (!verifiedBySeparateSignIn && primaryGlobal(user) == null) return true
         if (groupEvents.any { (id, links) -> (owner in links) != (id in user.userGroupIds) }) return true
         return node?.let { it.rightsByUser[owner] != user.links[nodeId] } == true ||
             mesh?.let { it[owner] != user.links[establishedGroup] } == true
@@ -293,7 +306,15 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
 
     /** A complete addressed record and full mesh listing from one request round. */
     fun snapshot(device: MeshDevice, groups: List<MeshGroup>) {
-        installSnapshot(device, matchingMeshLinks(device, groups, account) ?: return)
+        val user = primaryAccount
+        if (user?.amtRightsValid == false) return
+        val links = matchingMeshLinks(device, groups, user) ?: return
+        if (verifiedBySeparateSignIn && (expectedAccount != null || uncertainGroups.isNotEmpty() ||
+                user == null || !collaborates(user, device, links) || primaryGlobal(user) == null)) return
+        account = user
+        separateServer = null
+        verifiedBySeparateSignIn = false
+        installSnapshot(device, links)
     }
 
     private fun matchingMeshLinks(device: MeshDevice, groups: List<MeshGroup>, user: UserInfo?): Map<String, Int>? {
@@ -301,6 +322,8 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
             moveDestination?.let { it != device.meshId } == true) return null
         val group = groups.firstOrNull { it.id == device.meshId }
         if (group != null && !usableLinks(group.amtMalformedLinks, user)) return null
+        if (user == null && (device.amtMalformedLinks?.isNotEmpty() != false ||
+                group != null && group.amtMalformedLinks?.isNotEmpty() != false)) return null
         val links = group?.rightsByUser.orEmpty()
         if (nodeEvent?.relevant(user)?.let { it != device.rightsByUser.relevant(user) } == true ||
             meshEvents[device.meshId]?.relevant(user)?.let { it != links.relevant(user) } == true) return null
@@ -315,25 +338,41 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         revision++
     }
 
-    fun freshSignIn(user: UserInfo, info: MeshServerCapabilities, device: MeshDevice, groups: List<MeshGroup>) {
+    /** Returns the decision of this proof. A rejected candidate leaves the current evidence intact. */
+    fun freshSignIn(user: UserInfo, info: MeshServerCapabilities, device: MeshDevice, groups: List<MeshGroup>): AmtAccess {
         val group = device.meshId
         if (user.userId != owner || !user.amtRightsValid || user.siteAdmin && !info.amtGlobalPolicyKnown ||
             (expectedAccount ?: accountEvent)?.project(group)?.let { it != user.project(group) } == true ||
-            user.siteAdmin && user.links.keys.any { it in deletedGroups }) return
-        val links = matchingMeshLinks(device, groups, user) ?: return
-        if (device.rightsByUser[owner] != user.links[nodeId] || links[owner] != user.links[group] ||
-            groupEvents.any { (id, value) -> (owner in value) != (id in user.userGroupIds) } ||
-            !groupLinksAgree(user.userGroupIds - deletedGroups, device, links)) return
+            user.siteAdmin && user.links.keys.any { it in deletedGroups }) return AmtAccess.Pending
+        val links = matchingMeshLinks(device, groups, user) ?: return AmtAccess.Pending
+        if (!collaborates(user, device, links)) return AmtAccess.Pending
+        val decision = resolve(user, device, links, info)
+        if (decision !is AmtAccess.Allowed) return decision
 
         expectedAccount = null
         accountEvent = null
-        login = user
         account = user
         separateServer = info
-        verificationViewOnly = verificationViewOnly || lastInput == false
+        separateWithheldGlobal = separateWithheldGlobal || !info.manageAllDeviceGroups
+        separateWithheldInput = separateWithheldInput || info.features2.viewOnly() == true ||
+            !IntelAmtPolicy.inputAllowed(decision.device, 0)
         uncertainGroups.clear()
         verifiedBySeparateSignIn = true
         installSnapshot(device, links)
+        return decision
+    }
+
+    private fun collaborates(user: UserInfo, device: MeshDevice, links: Map<String, Int>): Boolean =
+        device.rightsByUser[owner] == user.links[nodeId] && links[owner] == user.links[device.meshId] &&
+            groupEvents.all { (id, value) -> (owner in value) == (id in user.userGroupIds) } &&
+            groupLinksAgree(user.userGroupIds - deletedGroups, device, links)
+
+    private fun primaryGlobal(user: UserInfo): Boolean? {
+        if (!user.siteAdmin) return false
+        val info = server?.takeIf { it.amtGlobalPolicyKnown } ?: return null
+        if (login?.siteAdmin != true || login?.links?.keys != user.links.keys ||
+            user.links.keys.any { it in deletedGroups }) return null
+        return info.manageAllDeviceGroups
     }
 
     private fun groupLinksAgree(memberships: Set<String>, device: MeshDevice, links: Map<String, Int>): Boolean =
@@ -344,27 +383,29 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     fun access(): AmtAccess {
         val user = account ?: return AmtAccess.Pending
         if (user.userId != owner) return AmtAccess.Denied
-        val group = establishedGroup
         if (groupWasDeleted) return AmtAccess.Denied
         // These account restrictions apply even to FULL, independent of all other grants.
         if (user.amtRightsValid && expectedAccount == null &&
             (user.removeRights ?: 0) and (MeshRights.REMOTE_CONTROL or MeshRights.NO_DESKTOP) != 0) return AmtAccess.Denied
         val current = node ?: return AmtAccess.Pending
         val meshLinks = mesh ?: return AmtAccess.Pending
-        val capabilities = separateServer ?: server ?: return AmtAccess.Pending
+        if (server == null) return AmtAccess.Pending
         if (needsFreshSignIn()) return AmtAccess.Pending
-        if (user.siteAdmin && !capabilities.amtGlobalPolicyKnown) return AmtAccess.Pending
-        val features = capabilities.features2?.takeIf {
-            server?.features2.viewOnly() != true && (!verifiedBySeparateSignIn || server?.features2 != null)
-        }
+        return resolve(user, current, meshLinks, separateServer)
+    }
+
+    private fun resolve(user: UserInfo, current: MeshDevice, meshLinks: Map<String, Int>, separate: MeshServerCapabilities?): AmtAccess {
+        val group = current.meshId
+        if (group in deletedMeshes) return AmtAccess.Denied
+        val primary = server ?: return AmtAccess.Pending
         val memberships = user.userGroupIds - deletedGroups
         if (!groupLinksAgree(memberships, current, meshLinks)) return AmtAccess.Pending
-        val global = user.siteAdmin && capabilities.manageAllDeviceGroups &&
-            group?.startsWith("mesh/${owner.split('/').getOrNull(1)}/") == true
+        val global = if (separateWithheldGlobal || separate?.manageAllDeviceGroups == false) false else primaryGlobal(user)
+        val scopedGlobal = global == true && group.startsWith("mesh/${owner.split('/').getOrNull(1)}/")
         // MeshCentral 1.3.2 GetMeshRights applies removeRights before GetNodeRights adds the
         // direct node and user-group contributions. FULL at either stage short-circuits that stage.
         val meshRights = restrictRights(
-            if (global) MeshRights.FULL else memberships.fold(user.links[group] ?: 0) { rights, id -> rights or (meshLinks[id] ?: 0) },
+            if (scopedGlobal) MeshRights.FULL else memberships.fold(user.links[group] ?: 0) { rights, id -> rights or (meshLinks[id] ?: 0) },
             user.removeRights,
         )
         val directRights = meshRights or (user.links[nodeId] ?: 0)
@@ -372,8 +413,14 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
             rights or (current.rightsByUser[id] ?: 0)
         }
         val resolved = current.copy(rights = restrictRights(all, user.removeRights))
-        if (IntelAmtPolicy.accessDenied(resolved)) return AmtAccess.Denied
-        return AmtAccess.Allowed(resolved, !verificationViewOnly && IntelAmtPolicy.inputAllowed(resolved, features))
+        if (IntelAmtPolicy.accessDenied(resolved)) {
+            if ((user.removeRights ?: 0) and (MeshRights.REMOTE_CONTROL or MeshRights.NO_DESKTOP) != 0) return AmtAccess.Denied
+            return if (global == null) AmtAccess.Pending else AmtAccess.Denied
+        }
+        val proofInput = separate == null || IntelAmtPolicy.inputAllowed(resolved, separate.features2) &&
+            primaryInput?.let { it.input && it.device.meshId == group && it.device.rights == resolved.rights } == true
+        return AmtAccess.Allowed(resolved,
+            !separateWithheldInput && proofInput && IntelAmtPolicy.inputAllowed(resolved, primary.features2))
     }
 }
 
@@ -399,10 +446,6 @@ internal class AmtConnectionRights {
             is AmtRightsEvent.Account -> {
                 if (event.user.userId != login?.userId) return
                 if (event.committed && event.user.amtRightsValid) {
-                    val removed = account?.userGroupIds.orEmpty() - event.user.userGroupIds
-                    removed.forEach { id ->
-                        if (events[id to true] is AmtRightsEvent.Group) events.remove(id to true)
-                    }
                     account = event.user
                     events.remove("" to false)
                 }
@@ -410,12 +453,20 @@ internal class AmtConnectionRights {
             }
             is AmtRightsEvent.Group -> {
                 val owner = login?.userId ?: return
-                if (event.id !in account?.userGroupIds.orEmpty() && owner !in event.links.orEmpty()) return
+                val member = event.id in account?.userGroupIds.orEmpty() ||
+                    event.id to true in events || event.id to false in events
+                if (!event.concerns(owner, member)) return
                 if (events[event.id to true] is AmtRightsEvent.GroupDeleted) return
-                event.id to true
+                if (event.malformed?.isEmpty() != true) event.id to false
+                else {
+                    if (event.links == null) return
+                    if (event.committed) events.remove(event.id to false)
+                    event.id to true
+                }
             }
             is AmtRightsEvent.GroupDeleted -> {
                 if (!event.committed && event.id !in account?.userGroupIds.orEmpty() && event.id to true !in events) return
+                if (event.committed) events.remove(event.id to false)
                 event.id to true
             }
             else -> return

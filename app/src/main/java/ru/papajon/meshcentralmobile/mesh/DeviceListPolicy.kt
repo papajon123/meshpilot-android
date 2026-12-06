@@ -107,9 +107,14 @@ internal class NodesWatchdog {
 /** Transport failure is a result, not cancellation of the inspector's observation coroutine. */
 internal class PendingNodesRead(val id: String, private val onReply: (JSONObject) -> Unit = {}) {
     val answer = CompletableDeferred<JSONObject>()
+    val eventsRestored = CompletableDeferred<Unit>()
     fun received(frame: JSONObject) {
         try { onReply(frame); answer.complete(frame) }
         catch (error: Exception) { answer.completeExceptionally(error) }
     }
-    fun disconnected() { answer.completeExceptionally(ControlRequestException("disconnected")) }
+    fun disconnected() {
+        val error = ControlRequestException("disconnected")
+        answer.completeExceptionally(error)
+        eventsRestored.completeExceptionally(error)
+    }
 }

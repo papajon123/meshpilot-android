@@ -32,7 +32,7 @@ internal data class AmtSignedInSnapshot(
 internal sealed interface AmtProofOutcome {
     data class Confirmed(val snapshot: AmtSignedInSnapshot) : AmtProofOutcome
     data class Challenge(val challenge: TwoFactorChallenge) : AmtProofOutcome
-    data class Rejected(val failure: MeshAuthFailure) : AmtProofOutcome
+    data class Rejected(val failure: MeshAuthFailure, val retryable: Boolean = failure == MeshAuthFailure.BadCredentials) : AmtProofOutcome
     data class Revoked(val loss: AmtAccessLoss) : AmtProofOutcome
     data class Trust(val failure: ServerCertificateFailure) : AmtProofOutcome
     data object IdentityChanged : AmtProofOutcome
@@ -161,7 +161,7 @@ internal suspend fun readAmtSignedInSnapshot(
                 is AmtRightsEvent.Account -> rights.user.userId == owner
                 is AmtRightsEvent.Mesh -> couldAffectMesh(rights.id)
                 is AmtRightsEvent.Node -> rights.device.nodeId == nodeId
-                is AmtRightsEvent.Group -> user?.let { rights.id in it.userGroupIds } != false || owner in rights.links.orEmpty()
+                is AmtRightsEvent.Group -> rights.concerns(owner, user?.let { rights.id in it.userGroupIds } != false)
                 is AmtRightsEvent.GroupDeleted -> user?.let { rights.id in it.userGroupIds } != false
                 null -> false
             }
@@ -171,7 +171,8 @@ internal suspend fun readAmtSignedInSnapshot(
             val trust = t.serverCertificateFailure()
             result.complete(when {
                 trust != null -> AmtProofOutcome.Trust(trust)
-                response?.code in setOf(401, 403) -> AmtProofOutcome.Rejected(MeshAuthFailure.BadCredentials)
+                response?.code == 401 -> AmtProofOutcome.Rejected(MeshAuthFailure.BadCredentials)
+                response?.code == 403 -> AmtProofOutcome.Rejected(MeshAuthFailure.Unknown, retryable = false)
                 else -> AmtProofOutcome.Unavailable
             })
         }
@@ -192,3 +193,5 @@ data class AmtSignInPrompt(
     val passwordRequired: Boolean = false,
     val busy: Boolean = false,
 )
+
+data class AmtSignInResult(val nodeId: String, val reason: ru.papajon.meshcentralmobile.localization.UiText)

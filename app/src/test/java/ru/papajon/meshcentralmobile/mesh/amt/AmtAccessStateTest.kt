@@ -132,8 +132,9 @@ class AmtAccessStateTest {
         access.event(AmtRightsEvent.Account(changed, true))
         assertTrue(access.needsFreshSignIn())
         assertEquals(AmtAccess.Pending, access.access())
-        access.freshSignIn(changed, info, node, emptyList())
-        assertEquals(AmtAccess.Denied, access.access())
+        assertEquals(AmtAccess.Pending,
+            access.freshSignIn(changed, info.copy(manageAllDeviceGroups = true), node, emptyList()))
+        assertEquals(AmtAccess.Denied, access.freshSignIn(changed, info, node, emptyList()))
     }
 
     @Test fun explicitRestrictionsApplyEvenWhenTargetEvidenceIsUnavailable() {
@@ -151,10 +152,9 @@ class AmtAccessStateTest {
         val restricted = user(restrict = view)
         access.event(AmtRightsEvent.Account(restricted, true))
         assertTrue(access.needsFreshSignIn())
-        access.freshSignIn(initial, info, device, emptyList())
+        assertEquals(AmtAccess.Pending, access.freshSignIn(initial, info, device, emptyList()))
         assertEquals(AmtAccess.Pending, access.access())
-        access.freshSignIn(restricted, info, node, emptyList())
-        assertEquals(AmtAccess.Denied, access.access())
+        assertEquals(AmtAccess.Denied, access.freshSignIn(restricted, info, node, emptyList()))
     }
 
     @Test fun aRejectedProofCannotReplaceThePrimarySocketsEvidence() {
@@ -247,16 +247,104 @@ class AmtAccessStateTest {
         assertTrue(access.verifiedBySeparateSignIn)
         assertFalse(access.inputAllowed())
         access.serverInfo(info)
+        assertFalse(access.inputAllowed())
+        access.snapshot(node, groups)
         assertTrue(access.inputAllowed())
     }
 
     @Test fun anIsolatedProofCanConfirmViewingWithoutEnablingInputOnTheOpenSession() {
         val account = user(mapOf(crew to 0))
         val access = ready(account, node, groups(mapOf(crew to (remote or view))))
-        access.appliedInput(access.inputAllowed())
+        access.appliedAccess(access.access() as AmtAccess.Allowed)
         access.event(AmtRightsEvent.Mesh(mesh, null, true))
         access.freshSignIn(account, info, node, groups(mapOf(crew to remote)))
         assertTrue(access.verifiedBySeparateSignIn)
         assertFalse(access.inputAllowed())
+    }
+
+    @Test fun anUnacceptedProofCannotBorrowAnEarlierAccessDecision() {
+        val account = user(mapOf(mesh to remote))
+        val groups = groups(mapOf(owner to remote))
+        val access = ready(account, node, groups)
+        assertTrue(access.inputAllowed())
+        assertEquals(AmtAccess.Pending, access.freshSignIn(account, info, node.copy(nodeId = "node//other"), groups))
+        assertTrue(access.inputAllowed())
+        assertFalse(access.verifiedBySeparateSignIn)
+    }
+
+    @Test fun unchangedFirstGroupRecordAndPartialMetadataKeepConfirmedMembership() {
+        val account = user(mapOf(crew to 0))
+        val direct = node.copy(rightsByUser = mapOf(crew to remote))
+        val access = ready(account, direct, emptyList())
+        val revision = access.revision
+        access.event(AmtRightsEvent.Group(crew, mapOf(owner to 0, id to remote), false))
+        access.event(AmtRightsEvent.Group(crew, null, true))
+        assertEquals(revision, access.revision)
+        assertTrue(access.inputAllowed())
+        access.event(AmtRightsEvent.Group(crew, emptyMap(), true))
+        access.event(AmtRightsEvent.Group(crew, null, true))
+        access.snapshot(direct, emptyList())
+        assertEquals(AmtAccess.Pending, access.access())
+    }
+
+    @Test fun aMalformedMembershipIdentifyingTheOwnerSurvivesPartialUpdatesBeforeOpen() {
+        val account = user(mapOf(mesh to remote))
+        val connection = AmtConnectionRights()
+        connection.userInfo(account)
+        connection.serverInfo(info)
+        connection.event(AmtRightsEvent.Group(crew, emptyMap(), true, malformed = setOf(owner)))
+        connection.event(AmtRightsEvent.Group(crew, null, true))
+        val access = AmtAccessState(owner, id)
+        connection.seed(access)
+        val groups = groups(mapOf(owner to remote))
+        access.snapshot(node, groups)
+        assertEquals(AmtAccess.Pending, access.access())
+        assertTrue(access.needsFreshSignIn())
+        assertTrue(access.freshSignIn(account, info, node, groups) is AmtAccess.Allowed)
+    }
+
+    @Test fun aCompletePrimaryRoundAfterReconnectReevaluatesTheInputRestriction() {
+        val account = user(mapOf(mesh to remote))
+        val groups = groups(mapOf(owner to remote))
+        val access = ready(account, node, groups, info.copy(features2 = IntelAmtPolicy.FEATURE2_DESKTOP_VIEW_ONLY))
+        access.appliedAccess(access.access() as AmtAccess.Allowed)
+        access.freshSignIn(account, info, node, groups)
+        assertFalse(access.inputAllowed())
+        access.disconnected()
+        access.serverInfo(info)
+        access.signedIn(account)
+        access.freshSignIn(account, info, node, groups)
+        assertFalse(access.inputAllowed())
+        access.snapshot(node, groups)
+        assertTrue(access.inputAllowed())
+    }
+
+    @Test fun aSeparateRestrictionSurvivesOlderMainPolicyUntilTheNextPrimaryConnection() {
+        val account = user(mapOf(mesh to (remote or view)), admin = true)
+        val groups = groups(mapOf(owner to (remote or view)))
+        val global = info.copy(manageAllDeviceGroups = true)
+        val access = ready(account, node, groups, global)
+        access.appliedAccess(access.access() as AmtAccess.Allowed)
+        assertTrue(access.inputAllowed())
+        assertFalse((access.freshSignIn(account, info, node, groups) as AmtAccess.Allowed).input)
+        access.snapshot(node, groups)
+        assertFalse(access.inputAllowed())
+        access.disconnected()
+        access.signedIn(account)
+        access.serverInfo(global)
+        access.snapshot(node, groups)
+        assertTrue(access.inputAllowed())
+    }
+
+    @Test fun incompleteRowsCannotReplaceAnExplicitMoveDestination() {
+        val access = ready(user(mapOf(crew to 0)), node, groups(mapOf(crew to remote)))
+        access.moved(other)
+        access.uncertainNode()
+        access.observeNode(node.copy(meshId = other, amtMalformedLinks = setOf(crew)), addressed = true)
+        access.snapshot(node, groups(mapOf(crew to remote)))
+        assertEquals(other, access.establishedGroup)
+        assertEquals(AmtAccess.Pending, access.access())
+        access.snapshot(node.copy(meshId = other), groups(mapOf(crew to remote), other))
+        assertTrue(access.inputAllowed())
     }
 }

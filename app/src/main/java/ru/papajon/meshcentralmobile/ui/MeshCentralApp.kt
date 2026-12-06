@@ -133,6 +133,10 @@ fun MeshCentralApp(
     val profileVault = sessionViewModel.credentialVault
     val clientState by meshClient.clientState.collectAsState()
     val amtSignIn by meshClient.amtSignInPrompt.collectAsState()
+    val amtSignInResult by meshClient.amtSignInResult.collectAsState()
+    LaunchedEffect(meshClient, amtSignInResult) {
+        amtSignInResult?.let(meshClient::consumeAmtSignInResult)?.let { workspace.message = it }
+    }
     val context = LocalContext.current
     val forwardNotificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
