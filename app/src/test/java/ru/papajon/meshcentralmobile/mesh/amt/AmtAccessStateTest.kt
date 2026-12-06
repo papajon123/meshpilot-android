@@ -300,6 +300,8 @@ class AmtAccessStateTest {
         access.snapshot(node, groups)
         assertEquals(AmtAccess.Pending, access.access())
         assertTrue(access.needsFreshSignIn())
+        access.event(AmtRightsEvent.Group(crew, emptyMap(), committed = false))
+        assertEquals(AmtAccess.Pending, access.access())
         assertTrue(access.freshSignIn(account, info, node, groups) is AmtAccess.Allowed)
     }
 

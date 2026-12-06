@@ -233,7 +233,7 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
                 val sameEvent = groupEvents[event.id]?.let {
                     (owner in it) == (owner in next) && (group == null || it[group] == next[group]) && it[nodeId] == next[nodeId]
                 } == true
-                val resolved = if (event.committed || matches) uncertainGroups.remove(event.id) else false
+                val resolved = event.committed && uncertainGroups.remove(event.id)
                 groupEvents[event.id] = next
                 if (matches || sameEvent && !resolved) {
                     if (resolved) revision++
