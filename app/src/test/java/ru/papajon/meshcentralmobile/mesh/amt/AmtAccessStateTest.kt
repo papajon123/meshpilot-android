@@ -422,4 +422,19 @@ class AmtAccessStateTest {
         assertEquals(AmtAccess.Denied, access.access())
     }
 
+    @Test fun provisionalAccountMembershipDisagreementSurvivesReopening() {
+        val account = user(mapOf(mesh to remote, crew to 0))
+        val groups = groups(mapOf(owner to remote))
+        val connection = AmtConnectionRights().apply { userInfo(account); serverInfo(info) }
+        connection.event(AmtRightsEvent.Account(user(mapOf(mesh to remote)), committed = false))
+        connection.event(AmtRightsEvent.Account(account, committed = false))
+        val access = AmtAccessState(owner, id).also(connection::seed)
+        access.snapshot(node, groups)
+        assertEquals(AmtAccess.Pending, access.access())
+        assertTrue(access.needsFreshSignIn())
+        connection.userInfo(account)
+        access.event(AmtRightsEvent.Account(account, committed = true))
+        assertTrue(access.inputAllowed())
+    }
+
 }

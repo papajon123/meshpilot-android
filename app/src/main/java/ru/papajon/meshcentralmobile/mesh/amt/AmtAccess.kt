@@ -107,7 +107,7 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         login = user
         if (account == null) account = user
         if (primaryAccount == null) primaryAccount = user
-        if (!connectionBound && user.amtRightsValid) connection.accountChanged(user)
+        if (!connectionBound) connection.account(user, committed = true)
     }
 
     fun serverInfo(info: MeshServerCapabilities) {
@@ -207,6 +207,7 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         when (event) {
             is AmtRightsEvent.Account -> {
                 if (!event.concerns(owner)) return
+                if (!connectionBound) connection.account(event.user, event.committed)
                 if (!event.user.amtRightsValid) {
                     if (account?.amtRightsValid == false) return
                     account = account?.copy(amtRightsValid = false) ?: event.user
@@ -225,7 +226,6 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
                     }
                     account = event.user // Keep the full record, including links for a later move.
                     primaryAccount = event.user
-                    if (!connectionBound) connection.accountChanged(event.user)
                     expectedAccount = null
                     if (!changed) return
                     accountEvent = event.user
@@ -272,6 +272,7 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
                 val relevant = account?.let { event.id in it.userGroupIds } != false || event.id in groupEvents
                 if (!event.committed) {
                     if (!relevant) return
+                    if (!connectionBound) connection.uncertainGroup(event.id)
                     expectedAccount = account?.let { it.copy(userGroupIds = it.userGroupIds - event.id, links = it.links - event.id) }
                 } else {
                     deletedGroups += event.id
@@ -456,9 +457,11 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
 internal class AmtConnectionPolicy {
     private data class Membership(var reported: Boolean? = null, var disputed: Boolean = false)
     private val memberships = mutableMapOf<String, Membership>()
+    private var confirmedAccountMembership: Set<String>? = null
+    private var accountDisputed = false
     var membershipRevision = 0L
         private set
-    val membershipUnconfirmed get() = memberships.values.any { it.disputed }
+    val membershipUnconfirmed get() = accountDisputed || memberships.values.any { it.disputed }
     var globalWithheld = false
         private set
     private var domainInputWithheld = false
@@ -485,18 +488,34 @@ internal class AmtConnectionPolicy {
         else if (event.committed && current == reported) setDisputed(membership, false)
     }
 
-    fun accountChanged(account: UserInfo) {
+    fun account(user: UserInfo, committed: Boolean) {
+        if (!user.amtRightsValid || !committed && confirmedAccountMembership?.let { it != user.userGroupIds } == true) {
+            setAccountDisputed(true)
+            return
+        }
+        if (!committed) return
+        confirmedAccountMembership = user.userGroupIds
+        setAccountDisputed(false)
         memberships.forEach { (id, membership) ->
-            if (membership.reported?.let { it != (id in account.userGroupIds) } == true) setDisputed(membership, true)
+            if (membership.reported?.let { it != (id in user.userGroupIds) } == true) setDisputed(membership, true)
         }
     }
+
+    fun uncertainGroup(id: String) = setDisputed(memberships.getOrPut(id, ::Membership), true)
 
     fun groupDeleted(id: String) {
         if (memberships.remove(id)?.disputed == true) membershipRevision++
     }
 
     fun confirmMembership() {
+        setAccountDisputed(false)
         memberships.values.forEach { setDisputed(it, false) }
+    }
+
+    private fun setAccountDisputed(disputed: Boolean) {
+        if (accountDisputed == disputed) return
+        accountDisputed = disputed
+        membershipRevision++
     }
 
     private fun setDisputed(membership: Membership, disputed: Boolean) {
@@ -531,17 +550,19 @@ internal class AmtConnectionRights {
 
     fun userInfo(user: UserInfo) {
         if (login == null) login = user
-        if (account == null) account = user
-        else event(AmtRightsEvent.Account(user, committed = true))
+        if (account == null) {
+            account = user
+            policy.account(user, committed = true)
+        } else event(AmtRightsEvent.Account(user, committed = true))
     }
 
     fun event(event: AmtRightsEvent) {
         val key = when (event) {
             is AmtRightsEvent.Account -> {
                 if (!event.concerns(login?.userId ?: return)) return
+                policy.account(event.user, event.committed)
                 if (event.committed && event.user.amtRightsValid) {
                     account = event.user
-                    policy.accountChanged(event.user)
                     events.remove("" to false)
                 }
                 "" to (event.committed && event.user.amtRightsValid)
@@ -551,7 +572,7 @@ internal class AmtConnectionRights {
                 val member = event.id in account?.userGroupIds.orEmpty() ||
                     event.id to true in events || event.id to false in events
                 if (!event.concerns(owner, member)) return
-                if (events[event.id to true] is AmtRightsEvent.GroupDeleted) return
+                if ((events[event.id to true] as? AmtRightsEvent.GroupDeleted)?.committed == true) return
                 policy.group(event, owner, account)
                 if (event.malformed?.isEmpty() != true) event.id to false
                 else {
@@ -565,7 +586,7 @@ internal class AmtConnectionRights {
                 if (event.committed) {
                     events.remove(event.id to false)
                     policy.groupDeleted(event.id)
-                }
+                } else policy.uncertainGroup(event.id)
                 event.id to true
             }
             else -> return
