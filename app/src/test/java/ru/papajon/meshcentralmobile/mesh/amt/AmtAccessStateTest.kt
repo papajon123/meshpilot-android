@@ -633,7 +633,7 @@ class AmtAccessStateTest {
         assertFalse((first.freshSignIn(updated, info, node, newGroups) as AmtAccess.Allowed).input)
         assertTrue(desktop(node, newGroups).inputAllowed())
 
-        val sibling = desktop(second, oldGroups)
+        val sibling = desktop(second, emptyList())
         assertTrue(sibling.needsFreshSignIn())
         assertEquals(AmtAccess.Pending, sibling.freshSignIn(updated, info, second, newGroups))
         sibling.snapshot(second, newGroups)
@@ -682,6 +682,53 @@ class AmtAccessStateTest {
         assertEquals(AmtAccess.Pending, sibling.access())
         control.userInfo(restricted)
         assertFalse(desktop(second, newGroups).inputAllowed())
+    }
+
+    @Test fun aCurrentPrimaryReadWithUnconfirmedViewingTakesPrecedenceOverSavedGrants() {
+        val granted = user(mapOf(mesh to remote))
+        val allowedGroups = groups(mapOf(owner to remote))
+        val limitedGroups = groups(mapOf(owner to view))
+        val control = AmtConnectionRights().apply { userInfo(granted); serverInfo(info) }
+        fun desktop() = AmtAccessState(owner, id).also(control::seed)
+        val first = desktop().apply { snapshot(node, allowedGroups) }
+        first.appliedAccess(first.access() as AmtAccess.Allowed)
+        assertTrue(first.freshSignIn(granted, info, node, allowedGroups) is AmtAccess.Allowed)
+        first.snapshot(node, limitedGroups)
+        assertEquals(AmtAccess.Pending, first.access())
+        assertEquals(AmtAccess.Pending, first.freshSignIn(granted, info, node, allowedGroups))
+        assertEquals(AmtAccess.Pending, desktop().apply { snapshot(node, limitedGroups) }.access())
+
+        val restricted = user(mapOf(mesh to view))
+        control.userInfo(restricted)
+        assertEquals(AmtAccess.Denied, desktop().apply { snapshot(node, limitedGroups) }.access())
+    }
+
+    @Test fun aConfirmedCurrentViewKeepsTheStricterInputModeInEitherSource() {
+        val full = user(mapOf(mesh to remote))
+        val viewOnly = user(mapOf(mesh to (remote or view)))
+        val fullGroups = groups(mapOf(owner to remote))
+        val viewGroups = groups(mapOf(owner to (remote or view)))
+        for ((main, probe) in listOf(viewOnly to full, full to viewOnly)) {
+            val control = AmtConnectionRights().apply { userInfo(full); serverInfo(info) }
+            fun desktop() = AmtAccessState(owner, id).also(control::seed)
+            val first = desktop().apply { snapshot(node, fullGroups) }
+            first.appliedAccess(first.access() as AmtAccess.Allowed)
+            if (main == viewOnly) {
+                val preview = AmtRightsEvent.Account(viewOnly, committed = false)
+                control.event(preview)
+                first.event(preview)
+            }
+            first.snapshot(node, if (main == full) fullGroups else viewGroups)
+            val accepted = first.freshSignIn(probe, info, node, if (probe == full) fullGroups else viewGroups)
+            assertFalse((accepted as AmtAccess.Allowed).input)
+            assertFalse(first.inputAllowed())
+            assertFalse(desktop().apply { snapshot(node, viewGroups) }.inputAllowed())
+            first.disconnected()
+            first.signedIn(full)
+            first.serverInfo(info)
+            first.snapshot(node, fullGroups)
+            assertTrue(first.inputAllowed())
+        }
     }
 
 }

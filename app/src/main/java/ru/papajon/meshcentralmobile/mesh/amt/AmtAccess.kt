@@ -31,6 +31,9 @@ internal sealed interface AmtAccess {
 
 internal data class AmtDirectScope(val node: String, val mesh: String)
 
+private fun combineRemovalMasks(first: Int?, second: Int?): Int? =
+    if (first == null && second == null) null else (first ?: 0) or (second ?: 0)
+
 /** Null is a confirmed absence of a link in a complete snapshot. */
 internal data class AmtDirectLinks(val node: Int?, val mesh: Int?) {
     companion object {
@@ -64,8 +67,10 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     private var accountEvent: UserInfo? = null
     private var server: MeshServerCapabilities? = null
     private var separateServer: MeshServerCapabilities? = null
+    private var separateInputConfirmed = false
     private var primaryInput: AmtAccess.Allowed? = null
-    private data class PrimaryRead(val scope: AmtDirectScope, val links: AmtDirectLinks, val revision: Long)
+    private data class PrimaryRead(val device: MeshDevice, val mesh: Map<String, Int>,
+        val malformedMeshLinks: Set<String>?, val revision: Long)
     private var primaryRead: PrimaryRead? = null
     private var connection = AmtConnectionPolicy()
     private var connectionBound = false
@@ -95,6 +100,7 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         accountEvent = null
         server = null
         separateServer = null
+        separateInputConfirmed = false
         primaryInput = null
         primaryRead = null
         connection = AmtConnectionPolicy()
@@ -353,9 +359,21 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
             connection.directLinksUnconfirmed(nodeId, establishedGroup)) return true
         if (!verifiedBySeparateSignIn && !connection.globalWithheld && primaryGlobal(user) == null) return true
         if (!connection.membershipAgrees(user)) return true
-        return node?.let { it.rightsByUser[owner] != user.links[nodeId] } == true ||
-            mesh?.let { it[owner] != user.links[establishedGroup] } == true
+        return directLinksDiffer(user)
     }
+
+    private fun directLinksDiffer(user: UserInfo): Boolean =
+        node?.let { it.rightsByUser[owner] != user.links[nodeId] } == true ||
+            mesh?.let { it[owner] != user.links[establishedGroup] } == true
+
+    private fun currentPrimaryRead(group: String?) = primaryRead?.takeIf {
+        it.device.meshId == group && it.revision == revision && eventsCovered && !eventsCoveragePending
+    }
+
+    fun hasCurrentPrimaryRead() = currentPrimaryRead(establishedGroup) != null
+
+    fun needsPrimaryReadBeforeSignIn(): Boolean = !hasCurrentPrimaryRead() &&
+        (connection.directLinksUnconfirmed(nodeId, establishedGroup) || account?.let(::directLinksDiffer) == true)
 
     /** A complete addressed record and full mesh listing from one request round. */
     fun snapshot(device: MeshDevice, groups: List<MeshGroup>) {
@@ -363,17 +381,15 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         val user = connection.withAccount(primaryAccount, scope)
         if (user?.amtRightsValid == false) return
         val links = matchingMeshLinks(device, groups, user) ?: return
-        val primaryLinks = AmtDirectLinks(device.rightsByUser[owner], links[owner])
-        if (verifiedBySeparateSignIn && (expectedAccount != null || uncertainGroups.isNotEmpty() ||
-                user == null || !collaborates(user, device, links) || !connection.globalWithheld && primaryGlobal(user) == null)) {
-            primaryRead = PrimaryRead(scope, primaryLinks, revision)
-            return
+        if (!verifiedBySeparateSignIn || expectedAccount == null && uncertainGroups.isEmpty() &&
+                user != null && collaborates(user, device, links) && (connection.globalWithheld || primaryGlobal(user) != null)) {
+            accountRecord = primaryAccount
+            separateServer = null
+            verifiedBySeparateSignIn = false
         }
-        accountRecord = primaryAccount
-        separateServer = null
-        verifiedBySeparateSignIn = false
         installSnapshot(device, links)
-        primaryRead = PrimaryRead(scope, primaryLinks, revision)
+        val group = groups.firstOrNull { it.id == device.meshId }
+        primaryRead = PrimaryRead(device, links, if (group == null) emptySet() else group.amtMalformedLinks, revision)
     }
 
     private fun matchingMeshLinks(device: MeshDevice, groups: List<MeshGroup>, user: UserInfo?): Map<String, Int>? {
@@ -407,36 +423,74 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
             connection.accountUnconfirmed || connection.directLinksUnconfirmed(nodeId, group)
         }
         if (user.userId != owner || !user.amtRightsValid || user.siteAdmin && !info.amtGlobalPolicyKnown ||
-            expected?.project(group)?.let { it != user.project(group) } == true ||
             user.siteAdmin && user.links.keys.any { it in deletedGroups }) return AmtAccess.Pending
         val links = matchingMeshLinks(device, groups, user) ?: return AmtAccess.Pending
         if (!collaborates(user, device, links)) return AmtAccess.Pending
         val confirmed = connection.restrictAccountProof(user)
-        val decision = resolve(confirmed, device, links, info)
         val proofLinks = AmtDirectLinks.read(confirmed.links, scope)
-        val corroborated = primaryAgreesWithProofLinks(proofLinks, scope)
-        if (decision == AmtAccess.Pending || decision is AmtAccess.Allowed && !corroborated)
+        val current = currentPrimaryRead(group)
+        val primaryLinks = current?.let { AmtDirectLinks(it.device.rightsByUser[owner], it.mesh[owner]) }
+        if (expected != null && !agreesWithAccountChange(confirmed, expected, scope, proofLinks, primaryLinks))
             return AmtAccess.Pending
-        connection.confirmAccount(confirmed, scope, proofLinks.takeIf { corroborated })
-        connection.restrict(info, decision as? AmtAccess.Allowed)
-        if (decision !is AmtAccess.Allowed) return decision
+        val candidate = resolve(confirmed, device, links, info)
+        if (candidate == AmtAccess.Pending) return AmtAccess.Pending
+
+        val baseline = primaryLinks ?: knownDirectLinks(scope)
+        val noExpansion = baseline != null && proofLinks.noBroaderThan(baseline)
+        if (candidate == AmtAccess.Denied) {
+            connection.confirmAccount(confirmed, scope, proofLinks.takeIf { noExpansion })
+            connection.restrict(info, null)
+            return AmtAccess.Denied
+        }
+        candidate as AmtAccess.Allowed
+
+        // Compare both complete observations, including inherited rights. A current primary
+        // observation takes precedence over saved links. Only a mode allowed by both may resume.
+        val primaryDecision = if (current != null && primaryLinks != null) {
+            if (!usableLinks(current.device.amtMalformedLinks, confirmed) ||
+                !usableLinks(current.malformedMeshLinks, confirmed)) return AmtAccess.Pending
+            val primaryUser = confirmed.copy(links = primaryLinks.applyTo(confirmed.links, scope))
+            resolve(primaryUser, current.device, current.mesh, info) as? AmtAccess.Allowed ?: return AmtAccess.Pending
+        } else null
+        if (!noExpansion && primaryDecision == null) return AmtAccess.Pending
+
+        val selected = if (noExpansion) candidate else requireNotNull(primaryDecision)
+        val selectedLinks = if (noExpansion) proofLinks else requireNotNull(primaryLinks)
+        val decision = selected.copy(input = candidate.input && primaryDecision?.input != false)
+        connection.confirmAccount(confirmed, scope, selectedLinks)
+        connection.restrict(info, candidate)
+        if (primaryDecision != null) connection.restrict(info, primaryDecision)
 
         accountPreview = null
         accountEvent = null
         accountRecord = confirmed
         separateServer = info
+        separateInputConfirmed = decision.input
         uncertainGroups.clear()
         verifiedBySeparateSignIn = true
-        installSnapshot(device, links)
+        installSnapshot(if (noExpansion) device else requireNotNull(current).device,
+            if (noExpansion) links else requireNotNull(current).mesh)
         return decision
     }
 
-    private fun primaryAgreesWithProofLinks(proof: AmtDirectLinks, scope: AmtDirectScope): Boolean {
-        val observed = primaryRead?.takeIf { it.scope == scope && it.revision == revision }?.links
-        if (proof == observed) return true
+    private fun agreesWithAccountChange(user: UserInfo, expected: UserInfo, scope: AmtDirectScope,
+        proof: AmtDirectLinks, primary: AmtDirectLinks?): Boolean {
+        val latest = user.project(scope.mesh)
+        val reported = expected.project(scope.mesh)
+        if (latest.groups != reported.groups || latest.admin && (!reported.admin || latest.globalLinks != reported.globalLinks) ||
+            combineRemovalMasks(latest.removeRights, reported.removeRights) != latest.removeRights) return false
+        val reportedLinks = AmtDirectLinks(reported.node, reported.mesh)
+        return proof.noBroaderThan(reportedLinks) || primary == reportedLinks
+    }
+
+    private fun AmtDirectLinks.noBroaderThan(other: AmtDirectLinks) =
+        !expandsDirectRights(node, other.node) && !expandsDirectRights(mesh, other.mesh)
+
+    private fun knownDirectLinks(scope: AmtDirectScope): AmtDirectLinks? {
+        if (connection.directLinksUnconfirmed(scope.node, scope.mesh)) return null
         val current = connection.withAccount(primaryAccount, scope)?.takeIf { it.amtRightsValid }
-        val known = AmtDirectLinks.read(current?.links.orEmpty(), scope)
-        return !expandsDirectRights(proof.node, known.node) && !expandsDirectRights(proof.mesh, known.mesh)
+        if (scope.mesh == establishedGroup && current?.let(::directLinksDiffer) == true) return null
+        return AmtDirectLinks.read(current?.links.orEmpty(), scope)
     }
 
     private fun expandsDirectRights(candidate: Int?, previous: Int?): Boolean {
@@ -445,7 +499,7 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         if (proof == known) return false
         if (proof == MeshRights.FULL) return true
         // FULL on a mesh can be normalized by a present removeRights mask before node rights are added.
-        // Removing the grant can only restrict; any replacement with an explicit grant needs corroboration.
+        // Removing the grant can only restrict. An explicit control grant needs corroboration.
         if (known == MeshRights.FULL) return proof and MeshRights.REMOTE_CONTROL != 0
         val restrictions = MeshRights.REMOTE_VIEW or MeshRights.NO_DESKTOP or MeshRights.NO_AMT or MeshRights.DESKTOP_LIMITED_INPUT
         return (proof and MeshRights.REMOTE_CONTROL and known.inv()) != 0 || (known and restrictions and proof.inv()) != 0
@@ -483,7 +537,10 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         if (server == null || needsFreshSignIn() || snapshotMembershipVersion != connection.membershipVersion)
             return AmtAccess.Pending
         val decision = resolve(user, current, meshLinks, separateServer)
-        if (decision is AmtAccess.Allowed && (!eventsCovered || eventsCoveragePending || needsCoverageSnapshot)) return AmtAccess.Pending
+        if (decision is AmtAccess.Allowed) {
+            if (!eventsCovered || eventsCoveragePending || needsCoverageSnapshot) return AmtAccess.Pending
+            if (separateServer != null && !separateInputConfirmed) return decision.copy(input = false)
+        }
         return decision
     }
 
@@ -570,8 +627,7 @@ internal class AmtConnectionPolicy {
     fun restrictAccountProof(user: UserInfo): UserInfo {
         val previous = confirmedAccountRights?.takeIf { it.userId == user.userId } ?: return user
         // A present mask of zero still normalizes FULL in MeshCentral.
-        val mask = if (user.removeRights == null && previous.removeRights == null) null
-            else (user.removeRights ?: 0) or (previous.removeRights ?: 0)
+        val mask = combineRemovalMasks(user.removeRights, previous.removeRights)
         return user.copy(siteAdmin = user.siteAdmin && previous.siteAdmin, removeRights = mask)
     }
 

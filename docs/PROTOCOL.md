@@ -1352,8 +1352,10 @@ either connection still normalizes `FULL` before node grants and restrictions ar
 A complete primary account update can replace the full account record and its direct links. An
 isolated sign-in checks direct links and user-group grants only for the specified node and its
 current mesh. Its direct-link confirmation is scoped to that pair even when another node shares
-the mesh. A broader direct grant requires a matching primary node and mesh round at the current
-evidence revision. Other targets keep their own disputes and confirm their own reverse links.
+the mesh. A current primary node and mesh round takes precedence over saved links. When both
+connections provide current target evidence, viewing and input each require agreement to resume.
+A confirmed viewing grant with conflicting input permissions remains view-only. A restriction
+confirmed by either connection applies to the target. Other targets keep their own disputes.
 An unreadable account link remains unresolved for the affected scope. A later preliminary
 record can repeat the last value while a dispute remains open. Global eligibility still depends
 on the original sign-in and current primary account, and a new connection starts with fresh policy.
@@ -1384,9 +1386,12 @@ current control socket. An empty selection restores the event scope without addi
 
 An unresolved check hides the frame and releases held input. The client tries a direct `nodes` lookup
 at offset zero and a tagged `meshes` read, with a 750 ms pause between attempts and one 18-second
-window. Each observed loss of coverage advances the evidence revision. Both the device and group
-reads in a primary round, and any automatic or manual sign-in proof, belong to the revision at which
-verification started. Confirmation of a subscription reset alone cannot fill that gap. When the check
+window. It reads both primary records before an isolated sign-in when direct links are disputed.
+If an isolated sign-in initially needs corroboration, the client can try once more after a current
+primary round. This shares the two-attempt limit per primary connection with retries for temporary
+sign-in failures. Each observed loss of coverage advances the evidence revision. Both the device
+and group reads in a primary round, and any automatic or manual sign-in proof, belong to the revision
+at which verification started. Confirmation of a subscription reset alone cannot fill that gap. When the check
 cannot confirm access and coverage within the window, the desktop ends and releases its slot. A confirmed
 device removal, deletion of its established group or loss of access ends the session immediately.
 An explicit move destination survives incomplete rows on the same connection. A disconnect clears
@@ -1396,8 +1401,7 @@ When fresh sign-in is needed, a short-lived control connection reads all proof d
 viewing and input require corroboration from the primary control connection. Restrictions confirmed
 on the separate connection survive desktop closure for that primary generation. Domain restrictions
 apply across targets, and device input restrictions apply to their device. A complete verification
-on a new primary connection uses its current policy. One temporary failure can trigger an additional
-attempt within the same window. The standard concurrent-session refusal has its own reason and
+on a new primary connection uses its current policy. The standard concurrent-session refusal has its own reason and
 ends the attempt. A challenge or correctable password error offers isolated AMT sign-in, and a
 submitted one-time code is used once. Reopening requires an accepted proof for the target. An accepted
 terminal refusal, revocation, different account or trust error closes the manual prompt with a reason.

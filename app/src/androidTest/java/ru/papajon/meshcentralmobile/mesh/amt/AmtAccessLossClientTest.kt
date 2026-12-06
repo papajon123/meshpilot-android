@@ -371,6 +371,62 @@ class AmtAccessLossClientTest {
         assertTrue(f.control === primary)
     }
 
+    @Test fun aDisputedLinkIsReconciledWhenPrimaryMeshesArriveFirst() = reconcilePrimaryAndSignIn(meshesFirst = true)
+
+    @Test fun aDisputedLinkIsReconciledWhenTheAddressedNodeArrivesFirst() = reconcilePrimaryAndSignIn(meshesFirst = false)
+
+    private fun reconcilePrimaryAndSignIn(meshesFirst: Boolean) = fixture { f ->
+        val relay = f.stream()
+        val primary = f.control
+        f.meshGrants[MESH] = (MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW).toLong()
+        val account = f.account()
+        f.probeAccount = account
+        f.expectProbe.set(true)
+        f.holdAddressed = true
+        f.holdProofMeshes = true
+        f.sendEvent(JSONObject().put("action", "accountchange").put("account", account).put("noact", 1))
+        await { f.held.any(f::proofMeshes) && f.held.any { it.optString("id") == NODE } }
+        val mesh = f.held.first(f::proofMeshes)
+        val node = f.held.first { it.optString("id") == NODE }
+        assertNull(f.client.desktopState.value.framebuffer)
+        f.deliver(if (meshesFirst) mesh else node)
+        assertEquals(0, f.probeOpens.get())
+        f.holdAddressed = false
+        f.holdProofMeshes = false
+        f.deliver(if (meshesFirst) node else mesh)
+        await { f.probeOpens.get() == 1 && f.client.desktopState.value.framebuffer != null }
+        assertTrue(f.client.desktopState.value.viewOnly)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        assertFalse(relay.closed)
+        assertTrue(f.control === primary)
+    }
+
+    @Test fun aSignInThatNeedsAControlReadCanBeConfirmedAfterThatRead() = fixture { f ->
+        f.meshGrants[MESH] = (MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW).toLong()
+        val restricted = f.account()
+        f.sendAccount(restricted)
+        f.devices[NODE] = f.node(NODE, "View-only workstation")
+        f.client.refreshDevices()
+        await { f.listed().name == "View-only workstation" }
+        val relay = f.stream(viewOnly = true)
+
+        f.meshGrants[MESH] = MeshRights.REMOTE_CONTROL.toLong()
+        f.probeAccount = f.account()
+        f.expectProbe.set(true)
+        f.expectFollowUpProbe.set(true)
+        f.holdProofMeshes = true
+        f.sendAccount(restricted.put("removeRights", "unknown"))
+        await { f.probeOpens.get() == 1 && f.held.any(f::proofMeshes) }
+        assertNull(f.client.desktopState.value.framebuffer)
+        f.holdProofMeshes = false
+        f.deliver(f.held.first(f::proofMeshes))
+        await { f.probeOpens.get() == 2 && f.client.desktopState.value.framebuffer != null }
+        assertEquals(listOf(false, false), f.probeHasCode.toList())
+        assertEquals(1, f.controlOpens.get())
+        assertTrue(f.client.desktopState.value.viewOnly)
+        assertFalse(relay.closed)
+    }
+
     @Test fun addressedReadWaitsForTheEventSubscriptionAtPageSizeOne() = fixture(limit = 1) { f ->
         val relay = f.stream()
         f.holdRestoration = true
@@ -649,6 +705,7 @@ class AmtAccessLossClientTest {
         val controlOpens = java.util.concurrent.atomic.AtomicInteger()
         val probeOpens = java.util.concurrent.atomic.AtomicInteger()
         val expectProbe = java.util.concurrent.atomic.AtomicBoolean()
+        val expectFollowUpProbe = java.util.concurrent.atomic.AtomicBoolean()
         @Volatile var holdNodes = false
         @Volatile var holdAddressed = false
         @Volatile var probeClose: String? = null
@@ -788,6 +845,7 @@ class AmtAccessLossClientTest {
                             val probe = expectProbe.compareAndSet(true, false)
                             if (probe) {
                                 probeOpens.incrementAndGet()
+                                if (expectFollowUpProbe.compareAndSet(true, false)) expectProbe.set(true)
                                 probeHasCode += request.getHeader("x-meshauth").orEmpty().count { it == ',' } == 2
                                 if (temporaryProbes.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0) {
                                     expectProbe.set(true)

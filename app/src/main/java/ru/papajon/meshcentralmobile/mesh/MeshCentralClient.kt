@@ -1495,7 +1495,8 @@ class MeshCentralClient(
     private suspend fun recheckAmtAccess(target: AmtAccessState) {
         var signInGeneration: Long? = null
         var signInAllowed = true
-        var temporaryFailures = 0
+        var signInAttempts = 0
+        var awaitPrimary = false
         val finished = withTimeoutOrNull(AMT_ACCESS_DEADLINE_MILLIS) {
             while (true) {
                 delay(AMT_ACCESS_RETRY_MILLIS)
@@ -1505,11 +1506,14 @@ class MeshCentralClient(
                     if (signInGeneration != generation) {
                         signInGeneration = generation
                         signInAllowed = true
-                        temporaryFailures = 0
+                        signInAttempts = 0
+                        awaitPrimary = false
                     }
                     if (!controlConnected || amtConnection.login == null || amtConnection.server == null) null
                     else AmtReadTicket(generation, target.revision,
-                        target.eventsCovered && !target.eventsCoveragePending && target.needsFreshSignIn() && signInAllowed,
+                        target.eventsCovered && !target.eventsCoveragePending && target.needsFreshSignIn() &&
+                            signInAllowed && signInAttempts < 2 && !target.needsPrimaryReadBeforeSignIn() &&
+                            (!awaitPrimary || target.hasCurrentPrimaryRead()),
                         target.establishedGroup)
                 } ?: continue
                 try {
@@ -1517,14 +1521,18 @@ class MeshCentralClient(
                         val attempt = async(start = CoroutineStart.LAZY) read@{
                             if (ticket.signIn) {
                                 val request = synchronized(phoneInfoLock) {
-                                    if (ticket.current(target)) controlRequest(token = null, isolated = true) else null
+                                    if (ticket.current(target)) controlRequest(token = null, isolated = true)
+                                        ?.also { signInAttempts++ } else null
                                 } ?: return@read
                                 val outcome = readAmtSignedInSnapshot(socketFactory, request, target.owner, target.nodeId, ticket.group)
                                 synchronized(phoneInfoLock) {
                                     if (ticket.current(target) && (outcome !is AmtProofOutcome.Confirmed || !target.eventsCoveragePending)) {
-                                        if (outcome == AmtProofOutcome.Unavailable) temporaryFailures++
-                                        signInAllowed = outcome == AmtProofOutcome.Unavailable && temporaryFailures < 2
-                                        handleAmtProof(target, outcome)
+                                        val hadPrimary = target.hasCurrentPrimaryRead()
+                                        val unresolved = handleAmtProof(target, outcome)
+                                        // A coherent sign-in can need a primary read before its grants can be used.
+                                        // A follow-up gets its own fresh proof within the original time and attempt limits.
+                                        if (unresolved && !hadPrimary) awaitPrimary = true
+                                        signInAllowed = outcome == AmtProofOutcome.Unavailable || unresolved && !hadPrimary
                                     }
                                 }
                             } else checkAmtOnControl(target, ticket)
@@ -1558,7 +1566,8 @@ class MeshCentralClient(
         }
     }
 
-    private fun handleAmtProof(target: AmtAccessState, outcome: AmtProofOutcome) {
+    /** Returns true when the authenticated snapshot still needs corroboration. */
+    private fun handleAmtProof(target: AmtAccessState, outcome: AmtProofOutcome): Boolean {
         when (outcome) {
             is AmtProofOutcome.Confirmed -> {
                 val proof = outcome.snapshot
@@ -1566,7 +1575,7 @@ class MeshCentralClient(
                     AmtAccess.Denied -> endAmtAccess(if (target.groupWasDeleted)
                         AmtAccessLoss.GroupDeleted(requireNotNull(target.establishedGroup)) else AmtAccessLoss.RightsDenied)
                     is AmtAccess.Allowed -> applyAmtAccess(target)
-                    AmtAccess.Pending -> Unit
+                    AmtAccess.Pending -> return true
                 }
             }
             is AmtProofOutcome.Revoked -> {
@@ -1593,6 +1602,7 @@ class MeshCentralClient(
             AmtProofOutcome.IdentityChanged -> endAmtAccess(AmtAccessLoss.SignInRefused)
             AmtProofOutcome.Unavailable -> Unit
         }
+        return false
     }
 
     fun dismissAmtSignIn() = synchronized(phoneInfoLock) {
