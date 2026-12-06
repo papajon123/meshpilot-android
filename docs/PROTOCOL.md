@@ -1349,7 +1349,9 @@ and `removeRights`, even when the proof ends in refusal. Current and reopened de
 record for the same account and control generation. A fresh primary account update can replace it.
 An isolated sign-in keeps already confirmed account restrictions and requires primary corroboration
 for a broader direct desktop grant. The initial login record still binds the primary global policy.
-A pending or incomplete record stays unresolved until corroborated.
+A pending or incomplete record stays unresolved until corroborated. An unconfirmed change to a
+direct link remains pending for the affected device or mesh even if a later preliminary record
+repeats the old link.
 
 Each `nodes` request shares the control socket's paging state and replaces its device-event scope.
 The client derives target coverage from the correlated raw reply, including regular, queued,

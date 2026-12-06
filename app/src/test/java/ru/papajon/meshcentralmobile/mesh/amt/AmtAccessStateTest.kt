@@ -531,4 +531,20 @@ class AmtAccessStateTest {
         assertTrue(desktop().apply { snapshot(node, groups(mapOf(owner to remote))) }.inputAllowed())
     }
 
+    @Test fun provisionalDirectDisagreementSurvivesReopeningOnlyForTheAffectedTarget() {
+        val primary = user(mapOf(mesh to remote, id to remote))
+        val groups = groups(mapOf(owner to remote))
+        val connection = AmtConnectionRights().apply { userInfo(primary); serverInfo(info) }
+        connection.event(AmtRightsEvent.Account(user(mapOf(mesh to remote)), committed = false))
+        connection.event(AmtRightsEvent.Account(primary, committed = false))
+        val current = node.copy(rightsByUser = mapOf(owner to remote))
+        val reopened = AmtAccessState(owner, id).also(connection::seed).apply { snapshot(current, groups) }
+        val otherDevice = node.copy(nodeId = "node//other")
+        val other = AmtAccessState(owner, otherDevice.nodeId).also(connection::seed).apply { snapshot(otherDevice, groups) }
+        assertEquals(AmtAccess.Pending, reopened.access())
+        assertTrue(other.inputAllowed())
+        connection.userInfo(primary)
+        assertTrue(reopened.inputAllowed())
+    }
+
 }

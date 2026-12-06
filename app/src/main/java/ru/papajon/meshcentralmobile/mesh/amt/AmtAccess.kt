@@ -331,7 +331,8 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
 
     fun needsFreshSignIn(): Boolean {
         val user = account ?: return false
-        if (!user.amtRightsValid || expectedAccount != null || uncertainGroups.isNotEmpty() || connection.membershipUnconfirmed) return true
+        if (!user.amtRightsValid || expectedAccount != null || uncertainGroups.isNotEmpty() || connection.membershipUnconfirmed ||
+            connection.directLinksUnconfirmed(establishedGroup, nodeId)) return true
         if (!verifiedBySeparateSignIn && !connection.globalWithheld && primaryGlobal(user) == null) return true
         if (!connection.membershipAgrees(user)) return true
         return node?.let { it.rightsByUser[owner] != user.links[nodeId] } == true ||
@@ -377,7 +378,9 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     /** Returns the decision of this proof. A rejected candidate leaves the current evidence intact. */
     fun freshSignIn(user: UserInfo, info: MeshServerCapabilities, device: MeshDevice, groups: List<MeshGroup>): AmtAccess {
         val group = device.meshId
-        val expected = expectedAccount ?: connection.withAccount(accountEvent)?.takeUnless { connection.accountUnconfirmed }
+        val expected = expectedAccount ?: connection.withAccount(accountEvent)?.takeUnless {
+            connection.accountUnconfirmed || connection.directLinksUnconfirmed(group, nodeId)
+        }
         if (user.userId != owner || !user.amtRightsValid || user.siteAdmin && !info.amtGlobalPolicyKnown ||
             expected?.project(group)?.let { it != user.project(group) } == true ||
             user.siteAdmin && user.links.keys.any { it in deletedGroups }) return AmtAccess.Pending
@@ -489,8 +492,11 @@ internal class AmtConnectionPolicy {
     private val memberships = mutableMapOf<String, Membership>()
     /** The complete permission record established by a primary update or a compatible signed-in proof. */
     private data class AccountRights(val userId: String?, val siteAdmin: Boolean, val removeRights: Int?,
-        val groups: Set<String>, val links: Map<String, Int>)
+        val groups: Set<String>, val links: Map<String, Int>) {
+        fun groupLinks() = links.filterKeys { it.startsWith("ugrp/") }
+    }
     private var confirmedAccountRights: AccountRights? = null
+    private val disputedDirectLinks = mutableSetOf<String>()
     var membershipVersion = 0L
         private set
     var accountProofVersion = 0L
@@ -506,6 +512,8 @@ internal class AmtConnectionPolicy {
     private val deviceInputWithheld = mutableSetOf<String>()
 
     fun observedMembership(id: String) = id in memberships
+
+    fun directLinksUnconfirmed(group: String?, node: String) = group in disputedDirectLinks || node in disputedDirectLinks
 
     fun membershipAgrees(account: UserInfo) = memberships.all { (id, membership) ->
         membership.reported?.let { it == (id in account.userGroupIds) } != false
@@ -539,14 +547,23 @@ internal class AmtConnectionPolicy {
     }
 
     fun account(user: UserInfo, committed: Boolean) {
-        if (!user.amtRightsValid || !committed && confirmedAccountRights?.let { it.groups != user.userGroupIds || it.siteAdmin != user.siteAdmin ||
-                it.removeRights != user.removeRights } == true) {
+        if (!user.amtRightsValid) {
             setAccountDisputed(true)
             return
         }
-        if (!committed) return
+        if (!committed) {
+            val previous = confirmedAccountRights ?: return
+            if (previous.groups != user.userGroupIds || previous.siteAdmin != user.siteAdmin ||
+                previous.removeRights != user.removeRights || previous.siteAdmin && previous.links.keys != user.links.keys ||
+                previous.groupLinks() != user.links.filterKeys { it.startsWith("ugrp/") }) setAccountDisputed(true)
+            val changedDirectLinks = (previous.links.keys + user.links.keys).filter {
+                (it.startsWith("node/") || it.startsWith("mesh/")) && previous.links[it] != user.links[it]
+            }
+            if (disputedDirectLinks.addAll(changedDirectLinks)) membershipRevision++
+            return
+        }
         recordAccount(user)
-        setAccountDisputed(false)
+        clearAccountDisputes()
         memberships.forEach { (id, membership) ->
             if (membership.reported?.let { it != (id in user.userGroupIds) } == true) setDisputed(membership, true)
         }
@@ -562,7 +579,7 @@ internal class AmtConnectionPolicy {
         recordAccount(user)
         accountProofVersion++
         membershipRevision++
-        setAccountDisputed(false)
+        clearAccountDisputes()
         memberships.values.forEach { setDisputed(it, false) }
     }
 
@@ -570,9 +587,18 @@ internal class AmtConnectionPolicy {
         val latest = AccountRights(user.userId, user.siteAdmin, user.removeRights, user.userGroupIds.toSet(), user.links.toMap())
         confirmedAccountRights?.let { previous ->
             if (previous != latest) membershipRevision++
-            if (previous.groups != latest.groups || previous.userId != latest.userId) membershipVersion++
+            if (previous.groups != latest.groups || previous.userId != latest.userId ||
+                previous.groupLinks() != latest.groupLinks()) membershipVersion++
         }
         confirmedAccountRights = latest
+    }
+
+    private fun clearAccountDisputes() {
+        setAccountDisputed(false)
+        if (disputedDirectLinks.isNotEmpty()) {
+            disputedDirectLinks.clear()
+            membershipRevision++
+        }
     }
 
     private fun setAccountDisputed(disputed: Boolean) {
