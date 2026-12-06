@@ -486,4 +486,49 @@ class AmtAccessStateTest {
         assertTrue(access.inputAllowed())
     }
 
+    @Test fun anIsolatedAccountRestrictionPersistsAcrossDesktopsUntilThePrimaryConfirmsANewPolicy() {
+        val primary = user(mapOf(mesh to remote, crew to 0))
+        val denied = user(mapOf(mesh to remote), restrict = remote)
+        val groups = groups(mapOf(owner to remote))
+        val connection = AmtConnectionRights().apply { userInfo(primary); serverInfo(info) }
+        fun desktop(current: AmtConnectionRights) = AmtAccessState(owner, id).also(current::seed)
+            .apply { snapshot(node, groups) }
+        val first = desktop(connection)
+        val invalid = AmtRightsEvent.Account(primary.copy(amtRightsValid = false), committed = false)
+        connection.event(invalid)
+        first.event(invalid)
+        assertEquals(AmtAccess.Pending, first.access())
+        assertEquals(AmtAccess.Pending, first.freshSignIn(denied.copy(amtRightsValid = false), info, node, groups))
+        assertEquals(AmtAccess.Pending, desktop(connection).access())
+        assertEquals(AmtAccess.Denied, first.freshSignIn(denied, info, node, groups))
+        val reopened = desktop(connection)
+        assertEquals(AmtAccess.Denied, reopened.access())
+        assertEquals(AmtAccess.Denied, reopened.freshSignIn(primary, info, node, groups))
+        assertEquals(AmtAccess.Denied, desktop(connection).access())
+        connection.userInfo(primary)
+        assertTrue(desktop(connection).inputAllowed())
+        val next = AmtConnectionRights().apply { userInfo(primary); serverInfo(info) }
+        assertTrue(desktop(next).inputAllowed())
+    }
+
+    @Test fun aConfirmedAdministratorDowngradeAndARevokedLinkBelongToTheAccount() {
+        val primary = user(mapOf(mesh to remote), admin = true)
+        val downgraded = user()
+        val global = info.copy(manageAllDeviceGroups = true)
+        val connection = AmtConnectionRights().apply { userInfo(primary); serverInfo(global) }
+        fun desktop() = AmtAccessState(owner, id).also(connection::seed)
+        val first = desktop().apply { snapshot(node, groups(mapOf(owner to remote))) }
+        assertTrue(first.inputAllowed())
+        val incomplete = AmtRightsEvent.Account(primary.copy(amtRightsValid = false), committed = false)
+        connection.event(incomplete)
+        first.event(incomplete)
+        assertEquals(AmtAccess.Denied, first.freshSignIn(downgraded, global, node, emptyList()))
+        val reopened = desktop().apply { snapshot(node, emptyList()) }
+        assertEquals(AmtAccess.Denied, reopened.access())
+        assertEquals(AmtAccess.Pending, reopened.freshSignIn(primary, global, node, groups(mapOf(owner to remote))))
+        assertEquals(AmtAccess.Denied, reopened.access())
+        connection.userInfo(primary)
+        assertTrue(desktop().apply { snapshot(node, groups(mapOf(owner to remote))) }.inputAllowed())
+    }
+
 }

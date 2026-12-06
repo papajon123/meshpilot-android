@@ -163,4 +163,17 @@ class NodesPagerTest {
         assertFalse(AddressedNodesRequest.issuedOn("android-nodes-6-1", 6, 200))
     }
 
+    @Test fun anEmptySelectionCanRestoreEventCoverageWithoutAddingRows() {
+        val pager = NodesPager().apply { configureLimit(1) }
+        val reset = requireNotNull(pager.request("", false, ids = emptySet(), restoreEmptyScope = true))
+        assertTrue(reset.optString("id").startsWith("android-events-"))
+        val response = reply(reset, emptyList(), 0, 1)
+        assertTrue(pager.acceptsCurrentIntent(response))
+        assertTrue(pager.restoringEvents)
+        assertEquals(emptyList<MeshDevice>(), pager.accept(response).devices)
+        assertFalse(pager.pending)
+        pager.reset()
+        assertFalse(pager.acceptsCurrentIntent(response))
+    }
+
 }

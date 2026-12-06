@@ -490,6 +490,63 @@ class AmtAccessLossClientTest {
         assertEquals(listOf(false, true), f.probeHasCode.toList())
     }
 
+
+    @Test fun delayedAddressedCallbacksQueueOnePageRepairForTheLatestIntent() = fixture(limit = 1) { f ->
+        val relay = f.stream()
+        f.holdAddressed = true
+        val lookup = f.scope.async { f.client.resolveDevice(NODE, refresh = true, timeoutMillis = 8_000) }
+        await { f.held.any { it.optString("id") == NODE } }
+        val addressed = f.held.first { it.optString("id") == NODE }
+        f.release()
+        assertEquals(NODE, runBlocking { lookup.await() }?.nodeId)
+        f.holdBrowserPage = true
+        f.client.refreshDevices()
+        await { f.held.any(f::browserPage) }
+        val firstPage = f.held.first(f::browserPage)
+        f.deliver(addressed)
+        f.deliver(addressed)
+        f.deliver(firstPage)
+        await { f.held.any(f::browserPage) }
+        val repair = f.held.first(f::browserPage)
+        assertTrue(repair.optString("responseid") != firstPage.optString("responseid"))
+        assertEquals(firstPage.optInt("skip"), repair.optInt("skip"))
+        assertEquals(firstPage.optString("filter"), repair.optString("filter"))
+        f.client.searchDevices("Workstation", collectAll = false)
+        f.deliver(addressed)
+        f.deliver(addressed)
+        f.deliver(repair)
+        await { f.held.any(f::browserPage) }
+        val latest = f.held.single(f::browserPage)
+        assertEquals("workstation", latest.optString("filter"))
+        assertTrue(latest.optString("responseid") != repair.optString("responseid"))
+        assertNull(f.client.desktopState.value.framebuffer)
+        f.release()
+        await { f.client.clientState.value.devicePage.filter == "workstation" && f.client.desktopState.value.framebuffer != null }
+        assertTrue(f.client.sendMouseMove(4, 5))
+        assertFalse(relay.closed)
+    }
+
+    @Test fun aConfirmedAccountRefusalStillAppliesToTheNextDesktopOnTheSameSocket() = fixture { f ->
+        val relay = f.stream()
+        val primary = f.control
+        f.probeAccount = f.account().put("removeRights", MeshRights.REMOTE_CONTROL)
+        f.expectProbe.set(true)
+        f.sendAccount(f.account().put("removeRights", "unknown"))
+        f.assertEnded(relay, R.string.amt_reason_denied)
+        assertEquals(1, f.probeOpens.get())
+        assertNotNull(f.client.connectAmtDesktop(f.listed()))
+        await { f.client.desktopState.value.connectionState == ConnectionState.Failed }
+        assertNull(f.client.desktopState.value.framebuffer)
+        assertEquals(1, f.relays.size)
+        assertTrue(f.control === primary)
+        f.sendAccount(f.account())
+        f.devices[NODE] = f.node(NODE, "Current account")
+        f.client.refreshDevices()
+        await { f.listed().name == "Current account" }
+        f.stream()
+        assertEquals(2, f.relays.size)
+    }
+
     @Test fun aNewDesktopOnTheSameConnectionRetainsConfirmedViewOnly() = fixture(global = true) { f ->
         val first = f.stream()
         val primary = f.control
@@ -574,6 +631,7 @@ class AmtAccessLossClientTest {
         @Volatile var probeClose: String? = null
         @Volatile var probeAccount: JSONObject? = null
         @Volatile var holdRestoration = false
+        @Volatile var holdBrowserPage = false
         @Volatile var holdProofMeshes = false
         @Volatile var holdProbeMeshes = false
         val probeAwaitingMeshes = java.util.concurrent.atomic.AtomicBoolean()
@@ -641,6 +699,9 @@ class AmtAccessLossClientTest {
 
         fun dropControl() { control!!.close(1000, null) }
 
+        fun browserPage(request: JSONObject) = request.optString("action") == "nodes" &&
+            request.optString("responseid").startsWith("android-nodes-")
+
         fun proofMeshes(request: JSONObject) = request.optString("action") == "meshes" &&
             request.optString("tag").startsWith("android-snapshot-rpc-")
 
@@ -654,6 +715,7 @@ class AmtAccessLossClientTest {
             holdNodes = false
             holdAddressed = false
             holdRestoration = false
+            holdBrowserPage = false
             holdProofMeshes = false
             held.forEach(::deliver)
         }
@@ -728,7 +790,8 @@ class AmtAccessLossClientTest {
                                     val id = message.optString("id")
                                     if (id == NODE) addressedRequests.incrementAndGet()
                                     if (holdNodes && !id.startsWith("android-events-") || holdAddressed && id == NODE ||
-                                        holdRestoration && message.optString("responseid").endsWith("-events")) held += message
+                                        holdRestoration && message.optString("responseid").endsWith("-events") ||
+                                        holdBrowserPage && browserPage(message)) held += message
                                     else webSocket.send(answer(message, onPrimary = webSocket === control))
                                 }
                                 "meshes" -> when {

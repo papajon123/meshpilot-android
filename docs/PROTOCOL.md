@@ -1343,9 +1343,13 @@ uncertain. When a preliminary group record agrees with confirmed membership and 
 continues. Membership disagreements and their last reported values are separate facts on the
 control connection. Partial and preliminary records keep an existing disagreement unresolved,
 including after the desktop is closed and reopened. A compatible committed record resolves the
-corresponding dispute. A coherent fresh sign-in publishes the confirmed group memberships together
-with resolving the dispute. Current and reopened desktops use that membership for this account and
-control generation. The original login record still binds the primary global policy.
+corresponding dispute. A coherent fresh sign-in publishes the full confirmed permission record
+when it resolves the account dispute. This includes group membership, links, administrator status
+and `removeRights`, even when the proof ends in refusal. Current and reopened desktops use this
+record for the same account and control generation. A fresh primary account update can replace it.
+An isolated sign-in keeps already confirmed account restrictions and requires primary corroboration
+for a broader direct desktop grant. The initial login record still binds the primary global policy.
+A pending or incomplete record stays unresolved until corroborated.
 
 Each `nodes` request shares the control socket's paging state and replaces its device-event scope.
 The client derives target coverage from the correlated raw reply, including regular, queued,
@@ -1366,6 +1370,10 @@ continuous desktop coverage while a server keeps replacing or cannot confirm thi
 A cancelled AMT read releases the shared queue. The client recognizes its own untracked addressed
 replies for the current socket without retaining a history of cancelled IDs. These replies can change
 server coverage, so they invalidate coverage and trigger restoration of the requested browser query.
+When an ordinary page is already in flight, its reply cannot confirm restored coverage. The client
+coalesces repeated requests to restore coverage and sends the latest browser intent after the prior
+read has finished. The reply used to confirm browser coverage is correlated to that intent and the
+current control socket. An empty selection restores the event scope without adding visible rows.
 
 An unresolved check hides the frame and releases held input. The client tries a direct `nodes` lookup
 at offset zero and a tagged `meshes` read, with a 750 ms pause between attempts and one 18-second

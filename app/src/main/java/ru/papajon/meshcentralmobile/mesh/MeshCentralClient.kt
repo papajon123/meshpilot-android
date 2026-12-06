@@ -456,6 +456,11 @@ class MeshCentralClient(
     }
     private var deferredNodes: DeferredNodes? = null
     private var requestedNodes: DeferredNodes? = null
+    // A reply from a page sent before a late callback cannot prove the browser's event scope.
+    private var browserCoverageRevision = 0L
+    private var browserCoverageRequestRevision = 0L
+    private var browserCoverageNeedsRepair = false
+    private var addressedCoverageRequestRevision = 0L
     private val nodesWatchdog = NodesWatchdog()
     private val nodesTimedOut get() = nodesWatchdog.timedOut
     private var deviceListVisible = false
@@ -580,6 +585,7 @@ class MeshCentralClient(
                     }?.let { AmtBrowserRead(pending.id, it, it.revision) }
                     externalNodesRestoreEvents = restoreGlobalEvents
                     val payload = JSONObject(command.toString()).put("responseid", pending.id)
+                    addressedCoverageRequestRevision = browserCoverageRevision
                     if (!sendControlJson(payload)) {
                         externalNodes = null
                         throw ru.papajon.meshcentralmobile.mesh.control.ControlRequestException("send_failed")
@@ -615,11 +621,15 @@ class MeshCentralClient(
     }
 
     private fun restoreBrowserAfterAmtRead() {
-        // The abandoned DB callback may still update visibleDevices on MeshCentral. Restore
-        // the desired browser request again when that callback arrives, if it ever does.
+        browserCoverageRevision++
+        browserCoverageNeedsRepair = true
+        repairBrowserCoverageWhenIdle()
+    }
+
+    private fun repairBrowserCoverageWhenIdle() {
+        if (!browserCoverageNeedsRepair || nodesExternalBusy || nodesPager.pending) return
         val intent = deferredNodes ?: requestedNodes ?: return
-        if (nodesExternalBusy) deferredNodes = intent
-        else requestNodes(intent.filter, intent.collect, intent.skip, silent = true, ids = intent.ids)
+        requestNodes(intent.filter, intent.collect, intent.skip, silent = true, ids = intent.ids)
     }
 
     private fun clearExternalNodes() {
@@ -636,6 +646,7 @@ class MeshCentralClient(
         val next = deferredNodes
         deferredNodes = null
         if (next != null) requestNodes(next.filter, next.collect, next.skip, ids = next.ids)
+        else repairBrowserCoverageWhenIdle()
     }
 
     private fun acceptNodesControl(frame: JSONObject): Boolean = synchronized(phoneInfoLock) {
@@ -653,8 +664,9 @@ class MeshCentralClient(
         val restoring = externalEventsResponseId != null
         val amtRead = externalNodesRestoreEvents
         val parsed = MeshControlParser.parse(frame) as? Nodes
-        val coverage = readAmtEventCoverage(frame, parsed)
-        updateAmtEventCoverage(coverage, reconcile = false)
+        val coverage = if (addressedCoverageRequestRevision == browserCoverageRevision)
+            readAmtEventCoverage(frame, parsed) else AmtEventCoverage.Unknown
+        if (addressedCoverageRequestRevision == browserCoverageRevision) updateAmtEventCoverage(coverage, reconcile = false)
         if (!restoring) {
             externalAmtObservation?.let { read ->
                 if (read.target === observedAmtTarget() && read.revision == read.target.revision) {
@@ -670,6 +682,7 @@ class MeshCentralClient(
         if (needsRestore) {
             // With limit>1 a single addressed record already resets visibleDevices on the server.
             externalEventsResponseId = pending.id + "-events"
+            addressedCoverageRequestRevision = browserCoverageRevision
             if (sendControlJson(MeshControlMessages.nodes(externalEventsResponseId, 0, null, "")
                     .put("id", "android-events-${java.util.UUID.randomUUID()}"))) {
                 scheduleNodesTimeout()
@@ -1047,7 +1060,8 @@ class MeshCentralClient(
             lastError = if (nodesTimedOut) state.lastError else null) }
         if (nodesTimedOut) scheduleNodesTimeout() // Keep the actionable error, but give the queued intent a deadline.
         if (nodesExternalBusy) { deferredNodes = requestedNodes; return@synchronized }
-        nodesPager.request(query.filter, collectAll, skip, query.ids)?.let(::sendNodesRequest)
+        nodesPager.request(query.filter, collectAll, skip, query.ids,
+            restoreEmptyScope = browserCoverageNeedsRepair)?.let(::sendNodesRequest)
         nodesPager.emptyResult()?.let { result ->
             val retained = mergeNodes(emptyList(), replaceAll = true)
             _clientState.update { state -> state.copy(devicePage = requireNotNull(result.page), devices = retained, devicesCurrent = true) }
@@ -1055,6 +1069,7 @@ class MeshCentralClient(
     }
 
     private fun sendNodesRequest(request: JSONObject) {
+        browserCoverageRequestRevision = browserCoverageRevision
         amtBrowserRead = observedAmtTarget()?.let { AmtBrowserRead(request.optString("responseid"), it, it.revision) }
         nodesTimeout?.cancel()
         if (!sendControlJson(request)) {
@@ -1305,6 +1320,10 @@ class MeshCentralClient(
         amtEventCoverage = AmtEventCoverage.Unknown
         amtEventCoveragePending = false
         currentNodesLimit = null
+        browserCoverageRevision = 0L
+        browserCoverageRequestRevision = 0L
+        addressedCoverageRequestRevision = 0L
+        browserCoverageNeedsRepair = false
         amtMeshReads.clear()
         amtRound?.cancel()
         if (externalNodesRestoreEvents) {
@@ -2549,10 +2568,16 @@ class MeshCentralClient(
                 }
 
                 is Nodes -> synchronized(phoneInfoLock) {
-                    val changesCoverage = nodesPager.acceptsWireResponse(event)
-                    if (changesCoverage) updateAmtEventCoverage(
-                        readAmtEventCoverage(frame, event), reconcile = false,
-                    )
+                    val wireResponse = nodesPager.acceptsWireResponse(event)
+                    val olderThanRepair = browserCoverageNeedsRepair && browserCoverageRequestRevision != browserCoverageRevision
+                    val checksRepair = browserCoverageNeedsRepair && !olderThanRepair && nodesPager.acceptsCurrentIntent(event)
+                    val changesCoverage = wireResponse && (!browserCoverageNeedsRepair || checksRepair)
+                    val coverage = if (changesCoverage) {
+                        val observed = readAmtEventCoverage(frame, event)
+                        if (checksRepair && nodesPager.restoringEvents && !restoredAmtEvents(frame, observed))
+                            AmtEventCoverage.Unknown else observed
+                    } else null
+                    if (coverage != null) updateAmtEventCoverage(coverage, reconcile = false)
                     val read = amtBrowserRead?.takeIf { nodesPager.acceptsCorrelatedRows(event, it.target.nodeId) }
                     val result = nodesPager.accept(event)
                     read?.let { read ->
@@ -2563,9 +2588,14 @@ class MeshCentralClient(
                     }
                     if (changesCoverage) amtAccess?.let(::applyAmtAccess)
                     if (result.next != null) { sendNodesRequest(result.next); return@synchronized }
-                    if (result.failed) { nodesTimeout?.cancel(); nodesWatchdog.complete(); finishNodesFailure(); return@synchronized }
+                    if (result.failed) {
+                        nodesTimeout?.cancel(); nodesWatchdog.complete(); finishNodesFailure()
+                        if (wireResponse && olderThanRepair) repairBrowserCoverageWhenIdle()
+                        return@synchronized
+                    }
                     val incoming = result.devices ?: return@synchronized
-                    nodesSubscriptionDirty = false
+                    if (checksRepair && coverage != null && coverage != AmtEventCoverage.Unknown) browserCoverageNeedsRepair = false
+                    if (!browserCoverageNeedsRepair) nodesSubscriptionDirty = false
                     nodesTimeout?.cancel()
                     nodesWatchdog.complete()
                     if (deferredNodes == null) result.page?.let { requestedNodes = DeferredNodes(it.filter, it.collecting, it.skip, it.requestedIds) }
@@ -2590,6 +2620,7 @@ class MeshCentralClient(
                             ),
                         )
                     }
+                    if (wireResponse && olderThanRepair) repairBrowserCoverageWhenIdle()
                     syncPhoneDesktop()
                     desktopState.value.device?.takeIf { it.isAndroidAgent && it.remoteInput == PhoneRemoteInput.Unknown }
                         ?.let { refreshPhoneInput(it.nodeId) }
