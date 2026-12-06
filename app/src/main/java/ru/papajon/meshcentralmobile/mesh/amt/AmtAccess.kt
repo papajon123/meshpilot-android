@@ -29,13 +29,27 @@ internal sealed interface AmtAccess {
     data class Allowed(val device: MeshDevice, val input: Boolean) : AmtAccess
 }
 
+internal data class AmtDirectScope(val node: String, val mesh: String)
+
+/** Null is a confirmed absence of a link in a complete snapshot. */
+internal data class AmtDirectLinks(val node: Int?, val mesh: Int?) {
+    companion object {
+        fun read(links: Map<String, Int>, scope: AmtDirectScope) = AmtDirectLinks(links[scope.node], links[scope.mesh])
+    }
+
+    fun applyTo(links: Map<String, Int>, scope: AmtDirectScope): Map<String, Int> = links.toMutableMap().apply {
+        if (node == null) remove(scope.node) else put(scope.node, node)
+        if (mesh == null) remove(scope.mesh) else put(scope.mesh, mesh)
+    }
+}
+
 /**
  * Evidence for one desktop target. The owner serializes changes and fences asynchronous reads by
  * control-socket generation and [revision]. Only a positive row contributes device rights.
  */
 internal class AmtAccessState(val owner: String, val nodeId: String) {
     private var evidenceRevision = 0L
-    val revision: Long get() = evidenceRevision + connection.membershipRevision
+    val revision: Long get() = evidenceRevision + connection.accountRevision
     var establishedGroup: String? = null
         private set
     var verifiedBySeparateSignIn = false
@@ -43,13 +57,16 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     private var login: UserInfo? = null
     private var primaryAccount: UserInfo? = null
     private var accountRecord: UserInfo? = null
-    private val account get() = connection.withAccount(accountRecord)
+    private fun directScope(group: String?) = group?.let { AmtDirectScope(nodeId, it) }
+    private val account get() = connection.withAccount(accountRecord, directScope(establishedGroup))
     private var accountPreview: Pair<UserInfo, Long>? = null
     private val expectedAccount get() = accountPreview?.takeIf { it.second == connection.accountProofVersion }?.first
     private var accountEvent: UserInfo? = null
     private var server: MeshServerCapabilities? = null
     private var separateServer: MeshServerCapabilities? = null
     private var primaryInput: AmtAccess.Allowed? = null
+    private data class PrimaryRead(val scope: AmtDirectScope, val links: AmtDirectLinks, val revision: Long)
+    private var primaryRead: PrimaryRead? = null
     private var connection = AmtConnectionPolicy()
     private var connectionBound = false
     var eventsCovered = true
@@ -79,6 +96,7 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         server = null
         separateServer = null
         primaryInput = null
+        primaryRead = null
         connection = AmtConnectionPolicy()
         connectionBound = false
         node = null
@@ -332,7 +350,7 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     fun needsFreshSignIn(): Boolean {
         val user = account ?: return false
         if (!user.amtRightsValid || expectedAccount != null || uncertainGroups.isNotEmpty() || connection.membershipUnconfirmed ||
-            connection.directLinksUnconfirmed(establishedGroup, nodeId)) return true
+            connection.directLinksUnconfirmed(nodeId, establishedGroup)) return true
         if (!verifiedBySeparateSignIn && !connection.globalWithheld && primaryGlobal(user) == null) return true
         if (!connection.membershipAgrees(user)) return true
         return node?.let { it.rightsByUser[owner] != user.links[nodeId] } == true ||
@@ -341,15 +359,21 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
 
     /** A complete addressed record and full mesh listing from one request round. */
     fun snapshot(device: MeshDevice, groups: List<MeshGroup>) {
-        val user = connection.withAccount(primaryAccount)
+        val scope = AmtDirectScope(nodeId, device.meshId)
+        val user = connection.withAccount(primaryAccount, scope)
         if (user?.amtRightsValid == false) return
         val links = matchingMeshLinks(device, groups, user) ?: return
+        val primaryLinks = AmtDirectLinks(device.rightsByUser[owner], links[owner])
         if (verifiedBySeparateSignIn && (expectedAccount != null || uncertainGroups.isNotEmpty() ||
-                user == null || !collaborates(user, device, links) || !connection.globalWithheld && primaryGlobal(user) == null)) return
+                user == null || !collaborates(user, device, links) || !connection.globalWithheld && primaryGlobal(user) == null)) {
+            primaryRead = PrimaryRead(scope, primaryLinks, revision)
+            return
+        }
         accountRecord = primaryAccount
         separateServer = null
         verifiedBySeparateSignIn = false
         installSnapshot(device, links)
+        primaryRead = PrimaryRead(scope, primaryLinks, revision)
     }
 
     private fun matchingMeshLinks(device: MeshDevice, groups: List<MeshGroup>, user: UserInfo?): Map<String, Int>? {
@@ -378,8 +402,9 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     /** Returns the decision of this proof. A rejected candidate leaves the current evidence intact. */
     fun freshSignIn(user: UserInfo, info: MeshServerCapabilities, device: MeshDevice, groups: List<MeshGroup>): AmtAccess {
         val group = device.meshId
-        val expected = expectedAccount ?: connection.withAccount(accountEvent)?.takeUnless {
-            connection.accountUnconfirmed || connection.directLinksUnconfirmed(group, nodeId)
+        val scope = AmtDirectScope(nodeId, group)
+        val expected = expectedAccount ?: connection.withAccount(accountEvent, scope)?.takeUnless {
+            connection.accountUnconfirmed || connection.directLinksUnconfirmed(nodeId, group)
         }
         if (user.userId != owner || !user.amtRightsValid || user.siteAdmin && !info.amtGlobalPolicyKnown ||
             expected?.project(group)?.let { it != user.project(group) } == true ||
@@ -388,9 +413,11 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         if (!collaborates(user, device, links)) return AmtAccess.Pending
         val confirmed = connection.restrictAccountProof(user)
         val decision = resolve(confirmed, device, links, info)
-        if (decision == AmtAccess.Pending || decision is AmtAccess.Allowed && !primaryAgreesWithProofLinks(confirmed, group))
+        val proofLinks = AmtDirectLinks.read(confirmed.links, scope)
+        val corroborated = primaryAgreesWithProofLinks(proofLinks, scope)
+        if (decision == AmtAccess.Pending || decision is AmtAccess.Allowed && !corroborated)
             return AmtAccess.Pending
-        connection.confirmAccount(confirmed)
+        connection.confirmAccount(confirmed, scope, proofLinks.takeIf { corroborated })
         connection.restrict(info, decision as? AmtAccess.Allowed)
         if (decision !is AmtAccess.Allowed) return decision
 
@@ -404,22 +431,24 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         return decision
     }
 
-    private fun primaryAgreesWithProofLinks(user: UserInfo, group: String): Boolean {
-        val primary = primaryAccount?.takeIf { it.amtRightsValid }
-        val current = account
-        val corroborated = !verifiedBySeparateSignIn && node?.meshId == group && mesh != null
-        return listOf(nodeId to node?.rightsByUser?.get(owner), group to mesh?.get(owner)).all { (id, observed) ->
-            val proof = user.links[id] ?: 0
-            val known = (current ?: primary)?.links?.get(id) ?: 0
-            val restrictions = MeshRights.REMOTE_VIEW or MeshRights.NO_DESKTOP or MeshRights.NO_AMT or MeshRights.DESKTOP_LIMITED_INPUT
-            val expands = when {
-                proof == known || known == MeshRights.FULL -> false
-                proof == MeshRights.FULL -> true
-                else -> (proof and MeshRights.REMOTE_CONTROL and known.inv()) != 0 ||
-                    (known and restrictions and proof.inv()) != 0
-            }
-            !expands || corroborated && user.links[id] == observed
-        }
+    private fun primaryAgreesWithProofLinks(proof: AmtDirectLinks, scope: AmtDirectScope): Boolean {
+        val observed = primaryRead?.takeIf { it.scope == scope && it.revision == revision }?.links
+        if (proof == observed) return true
+        val current = connection.withAccount(primaryAccount, scope)?.takeIf { it.amtRightsValid }
+        val known = AmtDirectLinks.read(current?.links.orEmpty(), scope)
+        return !expandsDirectRights(proof.node, known.node) && !expandsDirectRights(proof.mesh, known.mesh)
+    }
+
+    private fun expandsDirectRights(candidate: Int?, previous: Int?): Boolean {
+        val proof = candidate ?: 0
+        val known = previous ?: 0
+        if (proof == known) return false
+        if (proof == MeshRights.FULL) return true
+        // FULL on a mesh can be normalized by a present removeRights mask before node rights are added.
+        // Removing the grant can only restrict; any replacement with an explicit grant needs corroboration.
+        if (known == MeshRights.FULL) return proof and MeshRights.REMOTE_CONTROL != 0
+        val restrictions = MeshRights.REMOTE_VIEW or MeshRights.NO_DESKTOP or MeshRights.NO_AMT or MeshRights.DESKTOP_LIMITED_INPUT
+        return (proof and MeshRights.REMOTE_CONTROL and known.inv()) != 0 || (known and restrictions and proof.inv()) != 0
     }
 
     private fun collaborates(user: UserInfo, device: MeshDevice, links: Map<String, Int>): Boolean =
@@ -430,7 +459,9 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     private fun primaryGlobal(user: UserInfo): Boolean? {
         if (!user.siteAdmin) return false
         val info = server?.takeIf { it.amtGlobalPolicyKnown } ?: return null
-        if (login?.siteAdmin != true || login?.links?.keys != user.links.keys ||
+        val initial = login?.takeIf { it.siteAdmin && it.amtRightsValid } ?: return null
+        val primary = primaryAccount?.takeIf { it.siteAdmin && it.amtRightsValid } ?: return null
+        if (initial.links.keys != primary.links.keys || initial.links.keys != user.links.keys || !connection.globalLinksAgree(user) ||
             user.links.keys.any { it in deletedGroups }) return null
         return info.manageAllDeviceGroups
     }
@@ -490,20 +521,22 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
 internal class AmtConnectionPolicy {
     private data class Membership(var reported: Boolean? = null, var disputed: Boolean = false)
     private val memberships = mutableMapOf<String, Membership>()
-    /** The complete permission record established by a primary update or a compatible signed-in proof. */
+    /** Account-wide evidence. Link IDs here are only used to verify eligibility for global access. */
     private data class AccountRights(val userId: String?, val siteAdmin: Boolean, val removeRights: Int?,
-        val groups: Set<String>, val links: Map<String, Int>) {
-        fun groupLinks() = links.filterKeys { it.startsWith("ugrp/") }
-    }
+        val groups: Set<String>, val groupLinks: Map<String, Int>, val linkIds: Set<String>)
     private var confirmedAccountRights: AccountRights? = null
-    private val disputedDirectLinks = mutableSetOf<String>()
+    private var primaryDirectLinks = emptyMap<String, Int>()
+    private val disputedPrimaryLinks = mutableSetOf<String>()
+    private var primaryLinkMapDisputed = false
+    private data class ScopedProof(val links: AmtDirectLinks, var disputed: Boolean = false)
+    private val scopedProofs = mutableMapOf<AmtDirectScope, ScopedProof>()
     var membershipVersion = 0L
         private set
     var accountProofVersion = 0L
         private set
     var accountUnconfirmed = false
         private set
-    var membershipRevision = 0L
+    var accountRevision = 0L
         private set
     val membershipUnconfirmed get() = accountUnconfirmed || memberships.values.any { it.disputed }
     var globalWithheld = false
@@ -513,22 +546,33 @@ internal class AmtConnectionPolicy {
 
     fun observedMembership(id: String) = id in memberships
 
-    fun directLinksUnconfirmed(group: String?, node: String) = group in disputedDirectLinks || node in disputedDirectLinks
+    fun directLinksUnconfirmed(node: String, mesh: String?): Boolean =
+        mesh?.let { scopedProofs[AmtDirectScope(node, it)]?.disputed }
+            ?: (primaryLinkMapDisputed || mesh in disputedPrimaryLinks || node in disputedPrimaryLinks)
 
     fun membershipAgrees(account: UserInfo) = memberships.all { (id, membership) ->
         membership.reported?.let { it == (id in account.userGroupIds) } != false
     }
 
-    fun withAccount(user: UserInfo?): UserInfo? {
-        val confirmed = confirmedAccountRights?.takeIf { user?.userId == it.userId } ?: return user
-        return user?.copy(siteAdmin = confirmed.siteAdmin, removeRights = confirmed.removeRights,
-            userGroupIds = confirmed.groups, links = confirmed.links, amtRightsValid = true)
+    fun withAccount(user: UserInfo?, scope: AmtDirectScope? = null): UserInfo? {
+        if (user == null) return null
+        val confirmed = confirmedAccountRights?.takeIf { user.userId == it.userId } ?: return user
+        val links = primaryDirectLinks + confirmed.groupLinks
+        val effectiveLinks = scope?.let { scopedProofs[it]?.links?.applyTo(links, it) } ?: links
+        return user.copy(siteAdmin = confirmed.siteAdmin, removeRights = confirmed.removeRights,
+            userGroupIds = confirmed.groups, links = effectiveLinks,
+            amtRightsValid = true, amtMalformedLinks = emptySet())
     }
+
+    fun globalLinksAgree(user: UserInfo) =
+        confirmedAccountRights?.takeIf { it.userId == user.userId }?.linkIds?.let { it == user.links.keys } != false
 
     fun restrictAccountProof(user: UserInfo): UserInfo {
         val previous = confirmedAccountRights?.takeIf { it.userId == user.userId } ?: return user
-        val mask = (user.removeRights ?: 0) or (previous.removeRights ?: 0)
-        return user.copy(siteAdmin = user.siteAdmin && previous.siteAdmin, removeRights = mask.takeIf { it != 0 })
+        // A present mask of zero still normalizes FULL in MeshCentral.
+        val mask = if (user.removeRights == null && previous.removeRights == null) null
+            else (user.removeRights ?: 0) or (previous.removeRights ?: 0)
+        return user.copy(siteAdmin = user.siteAdmin && previous.siteAdmin, removeRights = mask)
     }
 
     fun group(event: AmtRightsEvent.Group, owner: String, account: UserInfo?) {
@@ -549,21 +593,35 @@ internal class AmtConnectionPolicy {
     fun account(user: UserInfo, committed: Boolean) {
         if (!user.amtRightsValid) {
             setAccountDisputed(true)
+            val malformed = user.amtMalformedLinks
+            if (malformed == null && !primaryLinkMapDisputed) {
+                primaryLinkMapDisputed = true
+                accountRevision++
+            }
+            if (disputedPrimaryLinks.addAll(malformed.orEmpty().filter(::isDirectLink))) accountRevision++
+            disputeScopedProofs { scope, _ -> malformed == null || scope.node in malformed || scope.mesh in malformed }
             return
         }
         if (!committed) {
             val previous = confirmedAccountRights ?: return
             if (previous.groups != user.userGroupIds || previous.siteAdmin != user.siteAdmin ||
-                previous.removeRights != user.removeRights || previous.siteAdmin && previous.links.keys != user.links.keys ||
-                previous.groupLinks() != user.links.filterKeys { it.startsWith("ugrp/") }) setAccountDisputed(true)
-            val changedDirectLinks = (previous.links.keys + user.links.keys).filter {
-                (it.startsWith("node/") || it.startsWith("mesh/")) && previous.links[it] != user.links[it]
-            }
-            if (disputedDirectLinks.addAll(changedDirectLinks)) membershipRevision++
+                previous.removeRights != user.removeRights || previous.siteAdmin && previous.linkIds != user.links.keys ||
+                previous.groupLinks != user.links.groupLinks()) setAccountDisputed(true)
+            val next = user.links.directLinks()
+            val changedDirectLinks = (primaryDirectLinks.keys + next.keys).filter { primaryDirectLinks[it] != next[it] }
+            if (disputedPrimaryLinks.addAll(changedDirectLinks)) accountRevision++
+            disputeScopedProofs { scope, links -> links != AmtDirectLinks.read(next, scope) }
             return
         }
         recordAccount(user)
-        clearAccountDisputes()
+        val next = user.links.directLinks()
+        if (next != primaryDirectLinks || scopedProofs.isNotEmpty() || disputedPrimaryLinks.isNotEmpty() || primaryLinkMapDisputed)
+            accountRevision++
+        primaryDirectLinks = next
+        scopedProofs.clear()
+        disputedPrimaryLinks.clear()
+        primaryLinkMapDisputed = false
+        setAccountDisputed(false)
         memberships.forEach { (id, membership) ->
             if (membership.reported?.let { it != (id in user.userGroupIds) } == true) setDisputed(membership, true)
         }
@@ -572,45 +630,65 @@ internal class AmtConnectionPolicy {
     fun uncertainGroup(id: String) = setDisputed(memberships.getOrPut(id, ::Membership), true)
 
     fun groupDeleted(id: String) {
-        if (memberships.remove(id)?.disputed == true) membershipRevision++
+        if (memberships.remove(id)?.disputed == true) accountRevision++
     }
 
-    fun confirmAccount(user: UserInfo) {
+    fun confirmAccount(user: UserInfo, scope: AmtDirectScope, direct: AmtDirectLinks?) {
         recordAccount(user)
+        // An isolated sign-in checks the reverse links only for this node and its current mesh.
+        // Keep the primary map and every other target's disputes intact, even on the same mesh.
+        if (direct != null) {
+            val primary = AmtDirectLinks.read(primaryDirectLinks, scope)
+            if (direct.node != primary.node) disputedPrimaryLinks += scope.node
+            if (direct.mesh != primary.mesh) disputedPrimaryLinks += scope.mesh
+            disputeScopedProofs { other, links ->
+                other != scope && (other.node == scope.node && links.node != direct.node ||
+                    other.mesh == scope.mesh && links.mesh != direct.mesh)
+            }
+            scopedProofs[scope] = ScopedProof(direct)
+        }
         accountProofVersion++
-        membershipRevision++
-        clearAccountDisputes()
+        accountRevision++
+        setAccountDisputed(false)
         memberships.values.forEach { setDisputed(it, false) }
     }
 
-    private fun recordAccount(user: UserInfo) {
-        val latest = AccountRights(user.userId, user.siteAdmin, user.removeRights, user.userGroupIds.toSet(), user.links.toMap())
-        confirmedAccountRights?.let { previous ->
-            if (previous != latest) membershipRevision++
-            if (previous.groups != latest.groups || previous.userId != latest.userId ||
-                previous.groupLinks() != latest.groupLinks()) membershipVersion++
+    private fun Map<String, Int>.groupLinks() = filterKeys { it.startsWith("ugrp/") }
+
+    private fun Map<String, Int>.directLinks() = filterKeys(::isDirectLink)
+
+    private fun isDirectLink(id: String) = id.startsWith("node/") || id.startsWith("mesh/")
+
+    private fun disputeScopedProofs(changed: (AmtDirectScope, AmtDirectLinks) -> Boolean) {
+        scopedProofs.forEach { (scope, proof) ->
+            if (!proof.disputed && changed(scope, proof.links)) {
+                proof.disputed = true
+                accountRevision++
+            }
         }
-        confirmedAccountRights = latest
     }
 
-    private fun clearAccountDisputes() {
-        setAccountDisputed(false)
-        if (disputedDirectLinks.isNotEmpty()) {
-            disputedDirectLinks.clear()
-            membershipRevision++
+    private fun recordAccount(user: UserInfo) {
+        val latest = AccountRights(user.userId, user.siteAdmin, user.removeRights, user.userGroupIds.toSet(),
+            user.links.groupLinks(), user.links.keys.toSet())
+        confirmedAccountRights?.let { previous ->
+            if (previous != latest) accountRevision++
+            if (previous.groups != latest.groups || previous.userId != latest.userId ||
+                previous.groupLinks != latest.groupLinks) membershipVersion++
         }
+        confirmedAccountRights = latest
     }
 
     private fun setAccountDisputed(disputed: Boolean) {
         if (accountUnconfirmed == disputed) return
         accountUnconfirmed = disputed
-        membershipRevision++
+        accountRevision++
     }
 
     private fun setDisputed(membership: Membership, disputed: Boolean) {
         if (membership.disputed == disputed) return
         membership.disputed = disputed
-        membershipRevision++
+        accountRevision++
     }
 
     fun restrict(server: MeshServerCapabilities, decision: AmtAccess.Allowed?) {

@@ -1343,15 +1343,20 @@ uncertain. When a preliminary group record agrees with confirmed membership and 
 continues. Membership disagreements and their last reported values are separate facts on the
 control connection. Partial and preliminary records keep an existing disagreement unresolved,
 including after the desktop is closed and reopened. A compatible committed record resolves the
-corresponding dispute. A coherent fresh sign-in publishes the full confirmed permission record
-when it resolves the account dispute. This includes group membership, links, administrator status
-and `removeRights`, even when the proof ends in refusal. Current and reopened desktops use this
-record for the same account and control generation. A fresh primary account update can replace it.
-An isolated sign-in keeps already confirmed account restrictions and requires primary corroboration
-for a broader direct desktop grant. The initial login record still binds the primary global policy.
-A pending or incomplete record stays unresolved until corroborated. An unconfirmed change to a
-direct link remains pending for the affected device or mesh even if a later preliminary record
-repeats the old link.
+corresponding dispute. A coherent fresh sign-in can update account-wide membership, administrator
+status and `removeRights`, even when it confirms a refusal. Account-wide restrictions apply to
+current and reopened desktops in the same control generation. Isolated sign-in combines masks
+with a bitwise OR while preserving presence. Two absent masks stay absent. An explicit zero on
+either connection still normalizes `FULL` before node grants and restrictions are added.
+
+A complete primary account update can replace the full account record and its direct links. An
+isolated sign-in checks direct links and user-group grants only for the specified node and its
+current mesh. Its direct-link confirmation is scoped to that pair even when another node shares
+the mesh. A broader direct grant requires a matching primary node and mesh round at the current
+evidence revision. Other targets keep their own disputes and confirm their own reverse links.
+An unreadable account link remains unresolved for the affected scope. A later preliminary
+record can repeat the last value while a dispute remains open. Global eligibility still depends
+on the original sign-in and current primary account, and a new connection starts with fresh policy.
 
 Each `nodes` request shares the control socket's paging state and replaces its device-event scope.
 The client derives target coverage from the correlated raw reply, including regular, queued,

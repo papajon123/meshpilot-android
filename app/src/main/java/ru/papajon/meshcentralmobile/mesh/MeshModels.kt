@@ -376,7 +376,7 @@ sealed interface MeshControlEvent {
     data class UserInfo(val userId: String?, val name: String?, val siteAdmin: Boolean,
         val userGroupIds: Set<String> = emptySet(), val removeRights: Int? = null,
         val agentInstallAllowed: Boolean = false, val links: Map<String, Int> = emptyMap(),
-        val amtRightsValid: Boolean = true) : MeshControlEvent
+        val amtRightsValid: Boolean = true, val amtMalformedLinks: Set<String>? = emptySet()) : MeshControlEvent
     data class Meshes(val groups: List<MeshGroup>) : MeshControlEvent
     data class Nodes(val devices: List<MeshDevice>, val responseId: String? = null,
         val skip: Int? = null, val limit: Int? = null, val totalCount: Int? = null,

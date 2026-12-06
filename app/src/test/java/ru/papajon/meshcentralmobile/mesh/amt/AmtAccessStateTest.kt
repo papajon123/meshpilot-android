@@ -71,6 +71,46 @@ class AmtAccessStateTest {
         assertEquals(AmtAccess.Denied, access.access())
     }
 
+    @Test fun primaryAndIsolatedSignInApplyTheSameMaskIncludingExplicitZero() {
+        val device = node.copy(rightsByUser = mapOf(crew to view))
+        val groups = groups(mapOf(owner to MeshRights.FULL))
+        val grants = mapOf(mesh to MeshRights.FULL, crew to 0)
+        for (mask in listOf(null, 0, view, remote)) {
+            val account = user(grants, restrict = mask)
+            val connection = AmtConnectionRights().apply { userInfo(account); serverInfo(info) }
+            fun desktop() = AmtAccessState(owner, id).also(connection::seed).apply { snapshot(device, groups) }
+            val first = desktop()
+            val primary = first.access()
+            when (mask) {
+                null -> assertTrue(first.inputAllowed())
+                remote -> assertEquals(AmtAccess.Denied, primary)
+                else -> assertFalse(first.inputAllowed())
+            }
+            if (primary is AmtAccess.Allowed) first.appliedAccess(primary)
+            assertEquals("isolated mask $mask", primary, first.freshSignIn(account, info, device, groups))
+            assertEquals("reopened mask $mask", primary, desktop().access())
+        }
+    }
+
+    @Test fun anExplicitZeroOnEitherConnectionPreservesViewOnlyAcrossDesktops() {
+        val device = node.copy(rightsByUser = mapOf(crew to view))
+        val grants = mapOf(mesh to MeshRights.FULL, crew to 0)
+        val groups = groups(mapOf(owner to MeshRights.FULL))
+        for ((primaryMask, isolatedMask) in listOf(null to 0, 0 to null)) {
+            val primary = user(grants, restrict = primaryMask)
+            val isolated = user(grants, restrict = isolatedMask)
+            fun connection(account: UserInfo) = AmtConnectionRights().apply { userInfo(account); serverInfo(info) }
+            fun desktop(control: AmtConnectionRights) =
+                AmtAccessState(owner, id).also(control::seed).apply { snapshot(device, groups) }
+            val control = connection(primary)
+            val first = desktop(control)
+            first.appliedAccess(first.access() as AmtAccess.Allowed)
+            assertFalse((first.freshSignIn(isolated, info, device, groups) as AmtAccess.Allowed).input)
+            assertFalse(desktop(control).inputAllowed())
+            assertTrue(desktop(connection(user(grants))).inputAllowed())
+        }
+    }
+
     @Test fun aFullAccountChangeReplacesMissingLinksButAnUnrelatedOrEqualAccountPreservesInput() {
         val direct = node.copy(rightsByUser = mapOf(owner to remote))
         val user = user(mapOf(id to remote))
@@ -545,6 +585,103 @@ class AmtAccessStateTest {
         assertTrue(other.inputAllowed())
         connection.userInfo(primary)
         assertTrue(reopened.inputAllowed())
+    }
+
+    @Test fun isolatedSignInDoesNotResolveAnotherTargetsDirectNodeOrMeshLink() {
+        val secondNode = "node//second"
+        val second = node.copy(nodeId = secondNode, meshId = other)
+        val firstNode = node.copy(rightsByUser = mapOf(owner to remote))
+        val primary = user(mapOf(id to remote))
+        for (secondLink in listOf(secondNode, other)) {
+            val control = AmtConnectionRights().apply { userInfo(primary); serverInfo(info) }
+            fun desktop(device: MeshDevice, groups: List<MeshGroup> = emptyList()) =
+                AmtAccessState(owner, device.nodeId).also(control::seed).apply { snapshot(device, groups) }
+            val first = desktop(firstNode)
+            first.appliedAccess(first.access() as AmtAccess.Allowed)
+            val changed = user(primary.links + (secondLink to (remote or view)))
+            val preview = AmtRightsEvent.Account(changed, committed = false)
+            control.event(preview)
+            first.event(preview)
+            assertTrue(first.inputAllowed())
+            assertTrue((first.freshSignIn(changed, info, firstNode, emptyList()) as AmtAccess.Allowed).input)
+            val reopened = desktop(second)
+            assertTrue(reopened.needsFreshSignIn())
+            assertEquals(AmtAccess.Pending, reopened.access())
+            val updatedNode = if (secondLink == secondNode) second.copy(rightsByUser = mapOf(owner to (remote or view))) else second
+            val updatedGroups = if (secondLink == other) groups(mapOf(owner to (remote or view)), other) else emptyList()
+            assertEquals(AmtAccess.Pending, reopened.freshSignIn(changed, info, updatedNode, updatedGroups))
+            control.userInfo(changed)
+            assertFalse(desktop(updatedNode, updatedGroups).inputAllowed())
+        }
+    }
+
+    @Test fun isolatedMeshConfirmationIsScopedEvenWhenTwoNodesShareTheMesh() {
+        val second = node.copy(nodeId = "node//second")
+        val restricted = user(mapOf(mesh to (remote or view)))
+        val updated = user(mapOf(mesh to remote))
+        val oldGroups = groups(mapOf(owner to (remote or view)))
+        val newGroups = groups(mapOf(owner to remote))
+        val control = AmtConnectionRights().apply { userInfo(restricted); serverInfo(info) }
+        fun desktop(device: MeshDevice, groups: List<MeshGroup>) =
+            AmtAccessState(owner, device.nodeId).also(control::seed).apply { snapshot(device, groups) }
+        val first = desktop(node, oldGroups)
+        first.appliedAccess(first.access() as AmtAccess.Allowed)
+        val preview = AmtRightsEvent.Account(updated, committed = false)
+        control.event(preview)
+        first.event(preview)
+        first.snapshot(node, newGroups)
+        assertFalse((first.freshSignIn(updated, info, node, newGroups) as AmtAccess.Allowed).input)
+        assertTrue(desktop(node, newGroups).inputAllowed())
+
+        val sibling = desktop(second, oldGroups)
+        assertTrue(sibling.needsFreshSignIn())
+        assertEquals(AmtAccess.Pending, sibling.freshSignIn(updated, info, second, newGroups))
+        sibling.snapshot(second, newGroups)
+        sibling.eventCoverage(false)
+        sibling.eventCoverage(true)
+        assertEquals(AmtAccess.Pending, sibling.freshSignIn(updated, info, second, newGroups))
+        sibling.snapshot(second, newGroups)
+        assertFalse((sibling.freshSignIn(updated, info, second, newGroups) as AmtAccess.Allowed).input)
+        assertTrue(desktop(second, newGroups).inputAllowed())
+    }
+
+    @Test fun anAccountRecordWithAnUnreadableDirectLinkRetainsOtherTargetsUncertainty() {
+        val second = node.copy(nodeId = "node//second")
+        val account = user(mapOf(mesh to remote, second.nodeId to remote))
+        val groups = groups(mapOf(owner to remote))
+        val control = AmtConnectionRights().apply { userInfo(account); serverInfo(info) }
+        fun desktop(device: MeshDevice) =
+            AmtAccessState(owner, device.nodeId).also(control::seed).apply { snapshot(device, groups) }
+        val first = desktop(node)
+        val badLink = AmtRightsEvent.Account(account.copy(amtRightsValid = false, amtMalformedLinks = setOf(second.nodeId)),
+            committed = false)
+        control.event(badLink)
+        first.event(badLink)
+        assertEquals(AmtAccess.Pending, first.access())
+        assertTrue(first.freshSignIn(account, info, node, groups) is AmtAccess.Allowed)
+        val current = second.copy(rightsByUser = mapOf(owner to remote))
+        val sibling = desktop(current)
+        assertEquals(AmtAccess.Pending, sibling.access())
+        assertTrue(sibling.freshSignIn(account, info, current, groups) is AmtAccess.Allowed)
+        assertTrue(desktop(current).inputAllowed())
+    }
+
+    @Test fun aChangedMeshLinkObservedByOneDesktopMakesTheSharedPrimaryLinkUncertain() {
+        val second = node.copy(nodeId = "node//second")
+        val primary = user(mapOf(mesh to remote))
+        val restricted = user(mapOf(mesh to (remote or view)))
+        val oldGroups = groups(mapOf(owner to remote))
+        val newGroups = groups(mapOf(owner to (remote or view)))
+        val control = AmtConnectionRights().apply { userInfo(primary); serverInfo(info) }
+        fun desktop(device: MeshDevice, groups: List<MeshGroup>) =
+            AmtAccessState(owner, device.nodeId).also(control::seed).apply { snapshot(device, groups) }
+        val first = desktop(node, oldGroups)
+        assertFalse((first.freshSignIn(restricted, info, node, newGroups) as AmtAccess.Allowed).input)
+        assertFalse(desktop(node, newGroups).inputAllowed())
+        val sibling = desktop(second, oldGroups)
+        assertEquals(AmtAccess.Pending, sibling.access())
+        control.userInfo(restricted)
+        assertFalse(desktop(second, newGroups).inputAllowed())
     }
 
 }

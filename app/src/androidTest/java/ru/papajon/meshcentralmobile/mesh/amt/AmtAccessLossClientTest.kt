@@ -547,6 +547,29 @@ class AmtAccessLossClientTest {
         assertEquals(2, f.relays.size)
     }
 
+    @Test fun aConfirmedZeroMaskKeepsTheDesktopViewOnlyOnTheSameConnection() = fixture { f ->
+        val view = JSONObject().put("rights", MeshRights.REMOTE_VIEW)
+        val account = f.account().apply { getJSONObject("links").put(NODE, view) }
+        f.devices[NODE] = f.node(NODE, "View-only workstation")
+            .put("links", JSONObject().put(USER, view))
+        f.sendAccount(account)
+        f.client.refreshDevices()
+        await { f.listed().name == "View-only workstation" }
+        val first = f.stream()
+
+        f.probeAccount = f.account().apply { getJSONObject("links").put(NODE, view) }.put("removeRights", 0)
+        f.expectProbe.set(true)
+        f.sendAccount(account.put("removeRights", "unknown"))
+        await { f.probeOpens.get() == 1 && f.client.desktopState.value.framebuffer != null && f.client.desktopState.value.viewOnly }
+        assertFalse(f.client.sendMouseMove(4, 5))
+        assertFalse(first.closed)
+        f.client.disconnectDesktop()
+        await { first.closed }
+        assertTrue(f.stream(viewOnly = true) !== first)
+        assertEquals(1, f.controlOpens.get())
+        assertEquals(1, f.probeOpens.get())
+    }
+
     @Test fun aNewDesktopOnTheSameConnectionRetainsConfirmedViewOnly() = fixture(global = true) { f ->
         val first = f.stream()
         val primary = f.control

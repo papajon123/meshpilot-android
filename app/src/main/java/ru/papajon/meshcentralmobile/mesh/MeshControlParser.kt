@@ -97,6 +97,7 @@ object MeshControlParser {
 
     private fun parseUser(info: JSONObject?): MeshControlEvent.UserInfo {
         val links = parseLinks(info?.optJSONObject("links"))
+        val malformedLinks = info?.let(::malformedAmtLinks)
         val siteAdmin = readSiteAdmin(info?.opt("siteadmin"))
         return MeshControlEvent.UserInfo(
             userId = info?.optText("_id")?.takeIf { it.isNotBlank() },
@@ -106,9 +107,10 @@ object MeshControlParser {
             removeRights = readRights(info?.opt("removeRights")),
             agentInstallAllowed = info != null && (siteAdmin || ((readRights(info.opt("siteadmin")) ?: 0) and 4096 == 0)),
             links = links,
-            amtRightsValid = info != null && malformedAmtLinks(info)?.isEmpty() == true &&
+            amtRightsValid = info != null && malformedLinks?.isEmpty() == true &&
                 (!info.has("siteadmin") || info.opt("siteadmin") is Boolean || readAmtMask(info.opt("siteadmin")) != null) &&
                 (!info.has("removeRights") || readAmtMask(info.opt("removeRights")) != null),
+            amtMalformedLinks = malformedLinks,
         )
     }
 
@@ -372,7 +374,7 @@ object MeshControlParser {
         }
     }
 
-    /** MeshCentral 1.3.1 webserver.js removeUserRights, including FULL with an explicit mask of zero. */
+    /** MeshCentral 1.3.2 webserver.js removeUserRights, including FULL with an explicit mask of zero. */
     internal fun restrictRights(rights: Int, removeRights: Int?): Int {
         if (removeRights == null) return rights
         val add = removeRights and (0x10000 or 0x100 or 0x200 or 0x400 or 0x400000 or 0x800000)

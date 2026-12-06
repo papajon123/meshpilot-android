@@ -39,6 +39,19 @@ class MeshControlParserTest {
         assertTrue(removal.device.rightsByUser.isEmpty())
     }
 
+    @Test fun amtAccountParsingPreservesMaskPresenceAndIdentifiesUnreadableLinks() {
+        fun parse(fields: String) = MeshControlParser.parse(
+            """{"action":"userinfo","userinfo":{"_id":"user//operator"$fields}}""",
+        ) as MeshControlEvent.UserInfo
+
+        assertNull(parse("").removeRights)
+        assertEquals(0, parse(""","removeRights":0""").removeRights)
+        val partial = parse(""","links":{"node//work":{"rights":"unknown"}}""")
+        assertFalse(partial.amtRightsValid)
+        assertEquals(setOf("node//work"), partial.amtMalformedLinks)
+        assertNull(parse(""","links":false""").amtMalformedLinks)
+    }
+
     @org.junit.Test fun groupNamesAreResolvedForEveryFreshNodesSnapshot() {
         val device = MeshDevice("node//one", "mesh//team", "Workstation")
         val group = MeshGroup(id = "mesh//team", name = "Team")
