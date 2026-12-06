@@ -437,4 +437,53 @@ class AmtAccessStateTest {
         assertTrue(access.inputAllowed())
     }
 
+    @Test fun anAcceptedSignInPublishesNewMembershipForExistingAndReopenedDesktops() {
+        val primary = user(mapOf(mesh to remote, crew to 0))
+        val changed = user(mapOf(mesh to remote, reserve to 0))
+        val groups = groups(mapOf(owner to remote))
+        val device = node.copy(rightsByUser = mapOf(reserve to view))
+        fun desktop(connection: AmtConnectionRights) = AmtAccessState(owner, id).also(connection::seed)
+            .apply { snapshot(device, groups) }
+        val connection = AmtConnectionRights().apply { userInfo(primary); serverInfo(info) }
+        val first = desktop(connection)
+        val other = desktop(connection)
+        assertTrue(first.inputAllowed())
+        assertTrue(other.inputAllowed())
+        val update = AmtRightsEvent.Account(changed, committed = false)
+        connection.event(update)
+        first.event(update)
+        assertEquals(AmtAccess.Pending, first.access())
+        assertFalse((first.freshSignIn(changed, info, device, groups) as AmtAccess.Allowed).input)
+        assertEquals(AmtAccess.Pending, other.access())
+        other.snapshot(device, groups)
+        assertFalse(other.inputAllowed())
+        val reopened = desktop(connection)
+        assertFalse(reopened.inputAllowed())
+        reopened.snapshot(device, groups)
+        assertFalse(reopened.inputAllowed())
+        assertFalse(reopened.needsFreshSignIn())
+        val replacement = AmtConnectionRights().apply { userInfo(primary); serverInfo(info) }
+        assertTrue(desktop(replacement).inputAllowed())
+    }
+
+    @Test fun eachCoverageLossInvalidatesTheVersionAndRestoringCoverageRequiresAnotherSnapshot() {
+        val account = user(mapOf(mesh to remote))
+        val groups = groups(mapOf(owner to remote))
+        val access = ready(account, node, groups)
+        val before = access.revision
+        access.eventCoveragePending()
+        assertEquals(before, access.revision)
+        access.eventCoverage(false)
+        val lost = access.revision
+        assertTrue(lost > before)
+        access.eventCoverage(true)
+        assertEquals(lost, access.revision)
+        assertEquals(AmtAccess.Pending, access.access())
+        access.eventCoverage(false)
+        assertTrue(access.revision > lost)
+        access.eventCoverage(true)
+        access.snapshot(node, groups)
+        assertTrue(access.inputAllowed())
+    }
+
 }

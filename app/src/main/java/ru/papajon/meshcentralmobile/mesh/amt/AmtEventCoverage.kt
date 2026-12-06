@@ -13,6 +13,16 @@ internal sealed interface AmtEventCoverage {
     fun covers(nodeId: String): Boolean = this == Unrestricted || this is Page && nodeId in ids
 
     companion object {
+        /** A singular first page either includes its ID or is short enough to clear the filter. */
+        fun preservesTarget(request: JSONObject, targetId: String, currentLimit: Int?, serverLimit: Int?): Boolean {
+            val id = request.opt("id") as? String ?: return false
+            if (!id.startsWith("node/") || (request.opt("skip") as? Number)?.toDouble() != 0.0) return false
+            if (id == targetId) return true
+            val requested = (request.opt("limit") as? Number)?.toInt()?.takeIf { it > 0 }
+            val limit = requested ?: currentLimit ?: return false
+            return minOf(limit, serverLimit ?: limit) > 1
+        }
+
         fun read(frame: JSONObject, result: Nodes, advertisedLimit: Int?): AmtEventCoverage {
             if (frame.has("result") && !result.result.equals("ok", true)) return Unknown
             val rows = when (val payload = frame.opt("nodes")) {

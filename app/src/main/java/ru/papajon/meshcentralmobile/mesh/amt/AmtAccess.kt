@@ -42,8 +42,10 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         private set
     private var login: UserInfo? = null
     private var primaryAccount: UserInfo? = null
-    private var account: UserInfo? = null
-    private var expectedAccount: UserInfo? = null
+    private var accountRecord: UserInfo? = null
+    private val account get() = connection.withMembership(accountRecord)
+    private var accountPreview: Pair<UserInfo, Long>? = null
+    private val expectedAccount get() = accountPreview?.takeIf { it.second == connection.accountProofVersion }?.first
     private var accountEvent: UserInfo? = null
     private var server: MeshServerCapabilities? = null
     private var separateServer: MeshServerCapabilities? = null
@@ -53,6 +55,7 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     var eventsCovered = true
         private set
     private var needsCoverageSnapshot = false
+    private var snapshotMembershipVersion = 0L
     var eventsCoveragePending = false
         private set
     private var node: MeshDevice? = null
@@ -69,8 +72,9 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         evidenceRevision++
         login = null
         primaryAccount = null
-        account = null
-        expectedAccount = null
+        accountRecord = null
+        accountPreview = null
+        snapshotMembershipVersion = 0L
         accountEvent = null
         server = null
         separateServer = null
@@ -99,13 +103,16 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
 
     fun eventCoverage(covered: Boolean) {
         eventsCoveragePending = false
-        if (!covered) needsCoverageSnapshot = true
+        if (!covered) {
+            needsCoverageSnapshot = true
+            evidenceRevision++
+        }
         eventsCovered = covered
     }
 
     fun signedIn(user: UserInfo) {
         login = user
-        if (account == null) account = user
+        if (accountRecord == null) accountRecord = user
         if (primaryAccount == null) primaryAccount = user
         if (!connectionBound) connection.account(user, committed = true)
     }
@@ -209,24 +216,22 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
                 if (!event.concerns(owner)) return
                 if (!connectionBound) connection.account(event.user, event.committed)
                 if (!event.user.amtRightsValid) {
-                    if (account?.amtRightsValid == false) return
-                    account = account?.copy(amtRightsValid = false) ?: event.user
-                    primaryAccount = primaryAccount?.copy(amtRightsValid = false) ?: event.user
+                    // Preserve the last complete record while the shared account dispute blocks admission.
                     evidenceRevision++
                     return
                 }
                 if (!event.committed) {
                     if (!changesAccount(event.user)) return
-                    expectedAccount = event.user
+                    accountPreview = event.user to connection.accountProofVersion
                 } else {
                     val changed = changesAccount(event.user) || expectedAccount != null
-                    if ((event.user.userGroupIds - deletedGroups - account?.userGroupIds.orEmpty()).isNotEmpty()) {
+                    if ((event.user.userGroupIds - deletedGroups - accountRecord?.userGroupIds.orEmpty()).isNotEmpty()) {
                         node = null
                         mesh = null
                     }
-                    account = event.user // Keep the full record, including links for a later move.
+                    accountRecord = event.user // Keep the full record, including links for a later move.
                     primaryAccount = event.user
-                    expectedAccount = null
+                    accountPreview = null
                     if (!changed) return
                     accountEvent = event.user
                 }
@@ -242,7 +247,8 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
             }
             is AmtRightsEvent.Group -> {
                 if (event.id in deletedGroups) return
-                val member = event.id in account?.userGroupIds.orEmpty() || event.id in primaryAccount?.userGroupIds.orEmpty()
+                val member = event.id in account?.userGroupIds.orEmpty() ||
+                    event.id in connection.withMembership(primaryAccount)?.userGroupIds.orEmpty()
                 if (!event.concerns(owner, member || event.id in groupEvents || event.id in uncertainGroups) &&
                     !connection.observedMembership(event.id)) return
                 if (!connectionBound) connection.group(event, owner, account)
@@ -273,7 +279,9 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
                 if (!event.committed) {
                     if (!relevant) return
                     if (!connectionBound) connection.uncertainGroup(event.id)
-                    expectedAccount = account?.let { it.copy(userGroupIds = it.userGroupIds - event.id, links = it.links - event.id) }
+                    accountPreview = account?.let {
+                        it.copy(userGroupIds = it.userGroupIds - event.id, links = it.links - event.id) to connection.accountProofVersion
+                    }
                 } else {
                     deletedGroups += event.id
                     if (!connectionBound) connection.groupDeleted(event.id)
@@ -332,12 +340,12 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
 
     /** A complete addressed record and full mesh listing from one request round. */
     fun snapshot(device: MeshDevice, groups: List<MeshGroup>) {
-        val user = primaryAccount
+        val user = connection.withMembership(primaryAccount)
         if (user?.amtRightsValid == false) return
         val links = matchingMeshLinks(device, groups, user) ?: return
         if (verifiedBySeparateSignIn && (expectedAccount != null || uncertainGroups.isNotEmpty() ||
                 user == null || !collaborates(user, device, links) || !connection.globalWithheld && primaryGlobal(user) == null)) return
-        account = user
+        accountRecord = primaryAccount
         separateServer = null
         verifiedBySeparateSignIn = false
         installSnapshot(device, links)
@@ -362,6 +370,7 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         node = device
         mesh = links
         if (eventsCovered && !eventsCoveragePending) needsCoverageSnapshot = false
+        snapshotMembershipVersion = connection.membershipVersion
         evidenceRevision++
     }
 
@@ -369,20 +378,20 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     fun freshSignIn(user: UserInfo, info: MeshServerCapabilities, device: MeshDevice, groups: List<MeshGroup>): AmtAccess {
         val group = device.meshId
         if (user.userId != owner || !user.amtRightsValid || user.siteAdmin && !info.amtGlobalPolicyKnown ||
-            (expectedAccount ?: accountEvent)?.project(group)?.let { it != user.project(group) } == true ||
+            (expectedAccount ?: connection.withMembership(accountEvent))?.project(group)?.let { it != user.project(group) } == true ||
             user.siteAdmin && user.links.keys.any { it in deletedGroups }) return AmtAccess.Pending
         val links = matchingMeshLinks(device, groups, user) ?: return AmtAccess.Pending
         if (!collaborates(user, device, links)) return AmtAccess.Pending
         val decision = resolve(user, device, links, info)
         if (decision != AmtAccess.Pending) {
-            connection.confirmMembership()
+            connection.confirmMembership(user)
             connection.restrict(info, decision as? AmtAccess.Allowed)
         }
         if (decision !is AmtAccess.Allowed) return decision
 
-        expectedAccount = null
+        accountPreview = null
         accountEvent = null
-        account = user
+        accountRecord = user
         separateServer = info
         uncertainGroups.clear()
         verifiedBySeparateSignIn = true
@@ -417,7 +426,8 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
             (user.removeRights ?: 0) and (MeshRights.REMOTE_CONTROL or MeshRights.NO_DESKTOP) != 0) return AmtAccess.Denied
         val current = node ?: return AmtAccess.Pending
         val meshLinks = mesh ?: return AmtAccess.Pending
-        if (server == null || needsFreshSignIn()) return AmtAccess.Pending
+        if (server == null || needsFreshSignIn() || snapshotMembershipVersion != connection.membershipVersion)
+            return AmtAccess.Pending
         val decision = resolve(user, current, meshLinks, separateServer)
         if (decision is AmtAccess.Allowed && (!eventsCovered || eventsCoveragePending || needsCoverageSnapshot)) return AmtAccess.Pending
         return decision
@@ -457,7 +467,12 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
 internal class AmtConnectionPolicy {
     private data class Membership(var reported: Boolean? = null, var disputed: Boolean = false)
     private val memberships = mutableMapOf<String, Membership>()
-    private var confirmedAccountMembership: Set<String>? = null
+    private data class AccountMembership(val userId: String?, val ids: Set<String>, val links: Map<String, Int>)
+    private var confirmedAccountMembership: AccountMembership? = null
+    var membershipVersion = 0L
+        private set
+    var accountProofVersion = 0L
+        private set
     private var accountDisputed = false
     var membershipRevision = 0L
         private set
@@ -473,8 +488,14 @@ internal class AmtConnectionPolicy {
         membership.reported?.let { it == (id in account.userGroupIds) } != false
     }
 
+    fun withMembership(user: UserInfo?): UserInfo? {
+        val confirmed = confirmedAccountMembership?.takeIf { user?.userId == it.userId } ?: return user
+        return user?.copy(userGroupIds = confirmed.ids,
+            links = user.links.filterKeys { !it.startsWith("ugrp/") } + confirmed.links)
+    }
+
     fun group(event: AmtRightsEvent.Group, owner: String, account: UserInfo?) {
-        val current = account?.let { event.id in it.userGroupIds }
+        val current = withMembership(account)?.let { event.id in it.userGroupIds }
         if (!event.concerns(owner, current == true || observedMembership(event.id))) return
         if (event.malformed == null || owner in event.malformed) {
             setDisputed(memberships.getOrPut(event.id, ::Membership), true)
@@ -489,12 +510,12 @@ internal class AmtConnectionPolicy {
     }
 
     fun account(user: UserInfo, committed: Boolean) {
-        if (!user.amtRightsValid || !committed && confirmedAccountMembership?.let { it != user.userGroupIds } == true) {
+        if (!user.amtRightsValid || !committed && confirmedAccountMembership?.let { it.ids != user.userGroupIds } == true) {
             setAccountDisputed(true)
             return
         }
         if (!committed) return
-        confirmedAccountMembership = user.userGroupIds
+        recordMembership(user)
         setAccountDisputed(false)
         memberships.forEach { (id, membership) ->
             if (membership.reported?.let { it != (id in user.userGroupIds) } == true) setDisputed(membership, true)
@@ -507,9 +528,21 @@ internal class AmtConnectionPolicy {
         if (memberships.remove(id)?.disputed == true) membershipRevision++
     }
 
-    fun confirmMembership() {
+    fun confirmMembership(user: UserInfo) {
+        recordMembership(user)
+        accountProofVersion++
+        membershipRevision++
         setAccountDisputed(false)
         memberships.values.forEach { setDisputed(it, false) }
+    }
+
+    private fun recordMembership(user: UserInfo) {
+        val latest = AccountMembership(user.userId, user.userGroupIds.toSet(), user.links.filterKeys { it.startsWith("ugrp/") })
+        if (confirmedAccountMembership?.let { it != latest } == true) {
+            membershipVersion++
+            membershipRevision++
+        }
+        confirmedAccountMembership = latest
     }
 
     private fun setAccountDisputed(disputed: Boolean) {
@@ -545,6 +578,7 @@ internal class AmtConnectionRights {
         private set
     private var account: UserInfo? = null
     private val events = linkedMapOf<Pair<String, Boolean>, AmtRightsEvent>()
+    private var accountPreviewProofVersion = 0L
 
     fun serverInfo(info: MeshServerCapabilities) { server = info }
 
@@ -564,12 +598,12 @@ internal class AmtConnectionRights {
                 if (event.committed && event.user.amtRightsValid) {
                     account = event.user
                     events.remove("" to false)
-                }
+                } else accountPreviewProofVersion = policy.accountProofVersion
                 "" to (event.committed && event.user.amtRightsValid)
             }
             is AmtRightsEvent.Group -> {
                 val owner = login?.userId ?: return
-                val member = event.id in account?.userGroupIds.orEmpty() ||
+                val member = event.id in policy.withMembership(account)?.userGroupIds.orEmpty() ||
                     event.id to true in events || event.id to false in events
                 if (!event.concerns(owner, member)) return
                 if ((events[event.id to true] as? AmtRightsEvent.GroupDeleted)?.committed == true) return
@@ -582,7 +616,7 @@ internal class AmtConnectionRights {
                 }
             }
             is AmtRightsEvent.GroupDeleted -> {
-                if (!event.committed && event.id !in account?.userGroupIds.orEmpty() && event.id to true !in events) return
+                if (!event.committed && event.id !in policy.withMembership(account)?.userGroupIds.orEmpty() && event.id to true !in events) return
                 if (event.committed) {
                     events.remove(event.id to false)
                     policy.groupDeleted(event.id)
@@ -599,6 +633,9 @@ internal class AmtConnectionRights {
         target.bind(policy)
         login?.let(target::signedIn)
         server?.let(target::serverInfo)
-        events.values.forEach(target::event)
+        for ((key, event) in events) {
+            if (key == ("" to false) && accountPreviewProofVersion != policy.accountProofVersion) continue
+            target.event(event)
+        }
     }
 }

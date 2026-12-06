@@ -1342,15 +1342,19 @@ The top-level `userid` identifies the actor. A missing or conflicting subject ma
 uncertain. When a preliminary group record agrees with confirmed membership and rights, access
 continues. Membership disagreements and their last reported values are separate facts on the
 control connection. Partial and preliminary records keep an existing disagreement unresolved,
-including after the desktop is closed and reopened. A compatible committed group record or a
-coherent fresh sign-in can resolve it.
+including after the desktop is closed and reopened. A compatible committed record resolves the
+corresponding dispute. A coherent fresh sign-in publishes the confirmed group memberships together
+with resolving the dispute. Current and reopened desktops use that membership for this account and
+control generation. The original login record still binds the primary global policy.
 
 Each `nodes` request shares the control socket's paging state and replaces its device-event scope.
 The client derives target coverage from the correlated raw reply, including regular, queued,
-collected and addressed reads. On a paged connection, Intel AMT suspends display and input while an
-ordinary read may change coverage. A reply still covering the target preserves previously confirmed
-rights. A reply that loses coverage requires a complete recheck before display or input returns.
-Browser rows and navigation stay available. Agent terminal and files keep their normal behavior.
+collected and addressed reads. A singular first-page read for the active node preserves coverage
+when successful. For another node, an effective limit greater than one guarantees a short first
+page. These reads preserve the current desktop while awaiting the reply. A failed or ambiguous
+reply is handled conservatively. Reads that could exclude the target suspend display and input.
+A reply still covering the target preserves the existing decision if no events could have been
+missed. Browser rows and navigation stay available. Agent terminal and files keep their normal behavior.
 See the [MeshCentral 1.3.2 paging callback](https://github.com/Ylianst/MeshCentral/blob/1.3.2/meshuser.js#L887-L922)
 and [event filter](https://github.com/Ylianst/MeshCentral/blob/1.3.2/meshuser.js#L9032-L9042).
 
@@ -1359,13 +1363,16 @@ A short unfiltered first result can restore coverage without changing the displa
 At page size one the addressed read needs a correlated empty first-page reset. A later browser
 request can narrow coverage again, so its reply follows the same rules. The client cannot promise
 continuous desktop coverage while a server keeps replacing or cannot confirm this subscription.
-A cancelled read releases the shared queue, discards late results and restores the requested browser
-query after a late paging side effect. A valid reply that finishes within the deadline can be used.
+A cancelled AMT read releases the shared queue. The client recognizes its own untracked addressed
+replies for the current socket without retaining a history of cancelled IDs. These replies can change
+server coverage, so they invalidate coverage and trigger restoration of the requested browser query.
 
 An unresolved check hides the frame and releases held input. The client tries a direct `nodes` lookup
 at offset zero and a tagged `meshes` read, with a 750 ms pause between attempts and one 18-second
-window. Results belong to the target, control generation and evidence revision. When the check cannot
-confirm access and coverage within that window, the desktop ends and releases its slot. A confirmed
+window. Each observed loss of coverage advances the evidence revision. Both the device and group
+reads in a primary round, and any automatic or manual sign-in proof, belong to the revision at which
+verification started. Confirmation of a subscription reset alone cannot fill that gap. When the check
+cannot confirm access and coverage within the window, the desktop ends and releases its slot. A confirmed
 device removal, deletion of its established group or loss of access ends the session immediately.
 An explicit move destination survives incomplete rows on the same connection. A disconnect clears
 the established group and any pending move before starting verification on the new connection.

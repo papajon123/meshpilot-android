@@ -419,6 +419,77 @@ class AmtAccessLossClientTest {
         f.assertEnded(relay, R.string.device_missing)
     }
 
+
+    @Test fun aCompletePairFromBeforeTheCoverageLossCannotRestoreTheDesktop() = fixture(limit = 1) { f ->
+        val relay = f.stream()
+        f.devices[SECOND] = f.node(SECOND, "Second row")
+        f.client.refreshDevices()
+        await { f.client.clientState.value.devicePage.hasNext }
+        val resets = f.subscriptionResets.get()
+        f.holdProofMeshes = true
+        f.moveDevice()
+        await { f.held.any(f::proofMeshes) && f.subscriptionResets.get() > resets }
+        val stale = f.held.first(f::proofMeshes)
+        f.client.changeDevicePage(forward = true)
+        await { f.client.clientState.value.devicePage.skip == 1 }
+        f.client.changeDevicePage(forward = false)
+        await { f.client.clientState.value.devicePage.skip == 0 }
+        f.deliver(stale)
+        f.devices[NODE] = f.node(NODE, "Current page").put("meshid", OTHER)
+        f.client.refreshDevices()
+        await { f.listed().name == "Current page" && f.held.any(f::proofMeshes) }
+        assertNull(f.client.desktopState.value.framebuffer)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        f.release()
+        await { f.client.desktopState.value.framebuffer != null }
+        assertTrue(f.client.sendMouseMove(4, 5))
+        assertFalse(relay.closed)
+    }
+
+    @Test fun aSafeAddressedReadKeepsTheDesktopAndAnUntrackedCallbackRequiresNewProof() = fixture(limit = 1) { f ->
+        val relay = f.stream()
+        f.holdAddressed = true
+        val lookup = f.scope.async { f.client.resolveDevice(NODE, refresh = true, timeoutMillis = 8_000) }
+        await { f.held.any { it.optString("id") == NODE } }
+        val completedRequest = f.held.first { it.optString("id") == NODE }
+        assertNotNull(f.client.desktopState.value.framebuffer)
+        assertTrue(f.client.sendMouseMove(4, 5))
+        f.release()
+        assertEquals(NODE, runBlocking { lookup.await() }?.nodeId)
+        f.holdProofMeshes = true
+        val resets = f.subscriptionResets.get()
+        f.deliver(completedRequest)
+        await { f.held.any(f::proofMeshes) && f.subscriptionResets.get() > resets }
+        assertNull(f.client.desktopState.value.framebuffer)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        f.release()
+        await { f.client.desktopState.value.framebuffer != null }
+        assertFalse(relay.closed)
+    }
+
+    @Test fun aCoverageLossInvalidatesThePendingManualProof() = fixture(global = true, limit = 1) { f ->
+        f.stream()
+        f.devices[SECOND] = f.node(SECOND, "Second row")
+        f.client.refreshDevices()
+        await { f.client.clientState.value.devicePage.hasNext }
+        f.probeClose = """{"action":"close","cause":"noauth","msg":"tokenrequired"}"""
+        f.expectProbe.set(true)
+        val account = f.accountWithMeshAccess()
+        f.sendAccount(account)
+        await { f.client.amtSignInPrompt.value?.challenge != null }
+        f.probeClose = null
+        f.probeAccount = account
+        f.holdProbeMeshes = true
+        f.expectProbe.set(true)
+        f.client.submitAmtSignIn(null, "123456")
+        await { f.probeAwaitingMeshes.get() && f.client.amtSignInPrompt.value?.busy == true }
+        f.client.changeDevicePage(forward = true)
+        await { f.client.clientState.value.devicePage.skip == 1 && f.client.amtSignInPrompt.value?.busy == false }
+        assertEquals(UiText.Resource(R.string.amt_error_access_unconfirmed), f.client.amtSignInPrompt.value?.reason)
+        assertNull(f.client.amtSignInResult.value)
+        assertEquals(listOf(false, true), f.probeHasCode.toList())
+    }
+
     @Test fun aNewDesktopOnTheSameConnectionRetainsConfirmedViewOnly() = fixture(global = true) { f ->
         val first = f.stream()
         val primary = f.control
@@ -503,6 +574,10 @@ class AmtAccessLossClientTest {
         @Volatile var probeClose: String? = null
         @Volatile var probeAccount: JSONObject? = null
         @Volatile var holdRestoration = false
+        @Volatile var holdProofMeshes = false
+        @Volatile var holdProbeMeshes = false
+        val probeAwaitingMeshes = java.util.concurrent.atomic.AtomicBoolean()
+        val subscriptionResets = java.util.concurrent.atomic.AtomicInteger()
         @Volatile private var visibleNodes: Set<String>? = null
         fun covers(id: String) = visibleNodes?.contains(id) ?: true
         val temporaryProbes = java.util.concurrent.atomic.AtomicInteger()
@@ -566,13 +641,21 @@ class AmtAccessLossClientTest {
 
         fun dropControl() { control!!.close(1000, null) }
 
+        fun proofMeshes(request: JSONObject) = request.optString("action") == "meshes" &&
+            request.optString("tag").startsWith("android-snapshot-rpc-")
+
+        fun deliver(request: JSONObject) {
+            held.remove(request)
+            control!!.send(if (request.optString("action") == "meshes") meshes(request) else answer(request))
+        }
+
         /** Answers the held requests late, in order. */
         fun release() {
             holdNodes = false
             holdAddressed = false
             holdRestoration = false
-            held.forEach { control!!.send(if (it.optString("action") == "meshes") meshes(it) else answer(it)) }
-            held.clear()
+            holdProofMeshes = false
+            held.forEach(::deliver)
         }
 
         private fun answer(request: JSONObject, onPrimary: Boolean = true): String {
@@ -584,7 +667,10 @@ class AmtAccessLossClientTest {
                     (id == null || it.getString("_id") == id) && it.getString("name").contains(filter, ignoreCase = true)
                 }
             val page = all.drop(skip).take(limit)
-            if (onPrimary) visibleNodes = page.map { it.getString("_id") }.toSet().takeUnless { skip == 0 && page.size < limit }
+            if (onPrimary) {
+                visibleNodes = page.map { it.getString("_id") }.toSet().takeUnless { skip == 0 && page.size < limit }
+                if (request.optString("responseid").endsWith("-events")) subscriptionResets.incrementAndGet()
+            }
             return JSONObject().put("action", "nodes").put("responseid", request.optString("responseid")).put("skip", skip)
                 .put("limit", limit).put("filter", filter).put("totalcount", all.size)
                 .put("nodes", JSONObject().apply {
@@ -645,7 +731,11 @@ class AmtAccessLossClientTest {
                                         holdRestoration && message.optString("responseid").endsWith("-events")) held += message
                                     else webSocket.send(answer(message, onPrimary = webSocket === control))
                                 }
-                                "meshes" -> if (holdNodes) held += message else webSocket.send(meshes(message))
+                                "meshes" -> when {
+                                    webSocket !== control && holdProbeMeshes -> probeAwaitingMeshes.set(true)
+                                    holdNodes || holdProofMeshes && proofMeshes(message) -> held += message
+                                    else -> webSocket.send(meshes(message))
+                                }
                             }
                         }
                         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }

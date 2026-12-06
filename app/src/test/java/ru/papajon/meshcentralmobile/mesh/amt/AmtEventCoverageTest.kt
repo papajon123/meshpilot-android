@@ -28,4 +28,17 @@ class AmtEventCoverageTest {
         assertEquals(AmtEventCoverage.Unknown, coverage("""{"nodes":{}}"""))
         assertEquals(AmtEventCoverage.Unrestricted, coverage("""{"nodes":{}}""", advertisedLimit = null))
     }
+    @Test fun aSingularFirstPageCanKeepCoverageWithoutKnowingItsRows() {
+        val target = "node//desk"
+        val request = JSONObject().put("skip", 0).put("id", target).put("filter", "desk")
+        assertTrue(AmtEventCoverage.preservesTarget(request, target, 1, 25))
+        request.put("id", "node//other")
+        assertFalse(AmtEventCoverage.preservesTarget(request, target, 1, 25))
+        assertFalse(AmtEventCoverage.preservesTarget(request, target, null, 25))
+        assertTrue(AmtEventCoverage.preservesTarget(request, target, 2, 25))
+        assertFalse(AmtEventCoverage.preservesTarget(request, target, 2, 1))
+        request.put("id", target).put("skip", 1)
+        assertFalse(AmtEventCoverage.preservesTarget(request, target, 1, 25))
+    }
+
 }
