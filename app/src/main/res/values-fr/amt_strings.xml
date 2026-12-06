@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">Réinitialiser %1$s via Intel AMT. Il s\'agit d\'une réinitialisation forcée : le travail non enregistré est perdu.</string>
     <string name="amt_confirm_reset_bios">Redémarrer %1$s dans la configuration du BIOS via Intel AMT. Il s\'agit d\'une réinitialisation forcée : le travail non enregistré est perdu.</string>
     <string name="amt_error_timeout">Intel AMT n\'a pas démarré le bureau à distance à temps. Réessayez plus tard.</string>
+    <string name="amt_error_access_unconfirmed">La session Intel AMT a pris fin, car l’accès n’a pas pu être confirmé.</string>
     <string name="amt_error_auth_method">Intel AMT ne propose pas la méthode de connexion utilisée par MeshCentral (authentification digest). Vérifiez les paramètres Intel AMT dans le panneau web.</string>
     <string name="amt_error_interrupted">La connexion s\'est fermée pendant que le serveur s\'authentifiait auprès d\'Intel AMT. Réessayez.</string>
     <string name="amt_error_screen_too_large">L\'écran de l\'ordinateur est plus grand que ce que l\'application peut afficher via Intel AMT. Réduisez la résolution ou utilisez le panneau web.</string>

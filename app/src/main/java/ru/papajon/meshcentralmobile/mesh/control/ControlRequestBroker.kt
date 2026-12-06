@@ -43,7 +43,7 @@ class ControlRequestBroker(
         timeoutMillis: Long = 15_000,
         isolatedSnapshot: Boolean = false,
     ): JSONObject {
-        require(!isolatedSnapshot || responseAction == "nodes")
+        require(!isolatedSnapshot || responseAction == "nodes" || responseAction == "meshes")
         require(timeoutMillis in 1..120_000)
         require(command.toString().toByteArray().size <= 65_536)
         val slot = responseAction to nodeId
@@ -103,6 +103,9 @@ class ControlRequestBroker(
                 pending.values.singleOrNull { it.action == action && it.nodeId == nodeId }
             } else null
             if (candidate == null || (nodeId != null && candidate.nodeId != null && candidate.nodeId != nodeId)) return false
+            // MeshCentral echoes tag (not responseid) on a full meshes reply.
+            if (candidate.id.startsWith(SNAPSHOT_PREFIX) && candidate.action == "meshes" &&
+                message.optText("tag") != candidate.id) return false
             val correlated = candidate.id in tags
             val commandReply = action == candidate.commandAction
             val routingReply = action == "msg" && !message.has("type") && message.has("result")
@@ -140,8 +143,12 @@ class ControlRequestBroker(
 
     companion object {
         private const val SNAPSHOT_PREFIX = "android-snapshot-rpc-"
-        fun isIsolatedSnapshot(message: JSONObject): Boolean = message.optText("action") == "nodes" &&
-            message.optText("responseid").startsWith(SNAPSHOT_PREFIX)
+        fun isIsolatedSnapshot(message: JSONObject): Boolean = when (message.optText("action")) {
+            "nodes" -> message.optText("responseid").startsWith(SNAPSHOT_PREFIX)
+            "meshes" -> message.optText("tag").startsWith(SNAPSHOT_PREFIX) ||
+                message.optText("responseid").startsWith(SNAPSHOT_PREFIX)
+            else -> false
+        }
         private val UNTAGGED_READ_ACTIONS = setOf("getnetworkinfo", "lastconnect", "software", "getNotes")
     }
 }

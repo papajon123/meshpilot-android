@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">Intel AMT দিয়ে %1$s রিসেট করুন। এটি জোর করে রিসেট: সংরক্ষণ না করা কাজ হারিয়ে যাবে।</string>
     <string name="amt_confirm_reset_bios">Intel AMT দিয়ে %1$s-কে BIOS সেটআপে রিসেট করুন। এটি জোর করে রিসেট: সংরক্ষণ না করা কাজ হারিয়ে যাবে।</string>
     <string name="amt_error_timeout">Intel AMT সময়মতো রিমোট ডেস্কটপ চালু করেনি। পরে আবার চেষ্টা করুন।</string>
+    <string name="amt_error_access_unconfirmed">অ্যাক্সেস নিশ্চিত করা যায়নি বলে Intel AMT সেশনটি শেষ হয়েছে।</string>
     <string name="amt_error_auth_method">MeshCentral যে সাইন-ইন পদ্ধতি (ডাইজেস্ট প্রমাণীকরণ) ব্যবহার করে, Intel AMT তা দেয় না। ওয়েব প্যানেলে Intel AMT-এর সেটিংস দেখুন।</string>
     <string name="amt_error_interrupted">সার্ভার Intel AMT-এ সাইন ইন করার সময় সংযোগ বন্ধ হয়ে গেছে। আবার চেষ্টা করুন।</string>
     <string name="amt_error_screen_too_large">কম্পিউটারের স্ক্রিন অ্যাপ Intel AMT দিয়ে যত বড় দেখাতে পারে তার চেয়ে বড়। রেজোলিউশন কমান বা ওয়েব প্যানেল ব্যবহার করুন।</string>

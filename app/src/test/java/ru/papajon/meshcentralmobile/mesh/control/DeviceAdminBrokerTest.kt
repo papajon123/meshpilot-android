@@ -6,6 +6,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DeviceAdminBrokerTest {
+    @Test fun isolatedMeshSnapshotsRequireTheEchoedTag() = runBlocking {
+        val sent = CompletableDeferred<JSONObject>()
+        val broker = ControlRequestBroker { sent.complete(it); true }
+        val task = async { broker.request(JSONObject().put("action", "meshes"), "meshes", isolatedSnapshot = true) }
+        val request = sent.await()
+        val wrong = JSONObject().put("action", "meshes").put("responseid", request.getString("responseid"))
+            .put("tag", "previous-request")
+        assertTrue(ControlRequestBroker.isIsolatedSnapshot(wrong))
+        assertFalse(broker.accept(wrong))
+        val reply = JSONObject().put("action", "meshes").put("tag", request.getString("tag"))
+        assertTrue(broker.accept(reply))
+        assertEquals(reply, task.await())
+        assertTrue(ControlRequestBroker.isIsolatedSnapshot(reply))
+        assertFalse(broker.accept(reply))
+    }
+
     @Test fun isolatedSnapshotsKeepCorrelationAndRemainRecognizableAfterCompletion() = runBlocking {
         val sent = CompletableDeferred<JSONObject>()
         val broker = ControlRequestBroker { sent.complete(it); true }

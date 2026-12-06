@@ -4,12 +4,11 @@ import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
 
 /**
- * An explicit signal from the server that access to the computer is gone, which ends an open Intel
- * AMT desktop at once and for good ([AmtDesktopSession.onAccessLost]).
+ * Ends one Intel AMT desktop instance for good ([AmtDesktopSession.onAccessLost]). The reason can be
+ * a server signal, confirmed current rights, or expiration of the access check.
  *
  * MeshCentral checks rights only when the hardware relay opens, so it never closes an open stream
- * when access is lost; the client does, on one of these signals, where it receives it. They never
- * depend on the device list: a stale, loading or refreshed list neither causes nor prevents them.
+ * when access is lost. The client handles these independently of device browser refreshes.
  */
 sealed interface AmtAccessLoss {
     val reason: UiText
@@ -25,7 +24,7 @@ sealed interface AmtAccessLoss {
 
     /**
      * The server's `deletemesh` event for a device group. It covers the device only in its established
-     * group: an ambiguous membership is left to the list, as before.
+     * group. An ambiguous membership requires an addressed check.
      */
     data class GroupDeleted(val meshId: String) : AmtAccessLoss {
         override val reason: UiText get() = UiText.Resource(R.string.device_missing)
@@ -35,6 +34,16 @@ sealed interface AmtAccessLoss {
     /** The control channel explicitly refused authorization and the client requires a new sign-in. */
     data object SignInRefused : AmtAccessLoss {
         override val reason: UiText get() = UiText.Resource(R.string.relay_sign_in_required)
+        override fun covers(nodeId: String, group: String?) = true
+    }
+
+    data object RightsDenied : AmtAccessLoss {
+        override val reason: UiText get() = UiText.Resource(R.string.amt_reason_denied)
+        override fun covers(nodeId: String, group: String?) = true
+    }
+
+    data object Unconfirmed : AmtAccessLoss {
+        override val reason: UiText get() = UiText.Resource(R.string.amt_error_access_unconfirmed)
         override fun covers(nodeId: String, group: String?) = true
     }
 }

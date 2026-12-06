@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">Reset %1$s melalui Intel AMT. Ini adalah reset paksa: pekerjaan yang belum disimpan akan hilang.</string>
     <string name="amt_confirm_reset_bios">Reset %1$s ke pengaturan BIOS melalui Intel AMT. Ini adalah reset paksa: pekerjaan yang belum disimpan akan hilang.</string>
     <string name="amt_error_timeout">Intel AMT tidak memulai desktop jarak jauh tepat waktu. Coba lagi nanti.</string>
+    <string name="amt_error_access_unconfirmed">Sesi Intel AMT berakhir karena akses tidak dapat dikonfirmasi.</string>
     <string name="amt_error_auth_method">Intel AMT tidak menawarkan metode masuk yang digunakan MeshCentral (autentikasi digest). Periksa pengaturan Intel AMT di panel web.</string>
     <string name="amt_error_interrupted">Koneksi tertutup saat server sedang masuk ke Intel AMT. Coba lagi.</string>
     <string name="amt_error_screen_too_large">Layar komputer lebih besar dari yang dapat ditampilkan aplikasi melalui Intel AMT. Turunkan resolusi layar atau gunakan panel web.</string>

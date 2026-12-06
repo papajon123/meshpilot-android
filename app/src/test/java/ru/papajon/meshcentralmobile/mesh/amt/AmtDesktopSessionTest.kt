@@ -71,26 +71,22 @@ class AmtDesktopSessionTest {
     private var device = MeshDevice("node//amt", "mesh//group", "Workstation", conn = 4, rights = MeshRights.FULL, agentId = 3, mtype = 2,
         intelAmt = IntelAmtInfo(state = 2, version = "16.1.25", sku = 16392, tls = 0, user = "admin"))
     private var features2: Long? = 0L
-    /** False while the device list is loading or does not show the device. */
-    private var listed = true
     private val surfaces = mutableListOf<StrictSurface>()
     private var beforeSocket: () -> Unit = {}
-    /** Runs at every device lookup, before it answers. */
-    private var onLookup: () -> Unit = {}
     private val certificateFailures = mutableListOf<ServerCertificateFailure>()
     private val session = AmtDesktopSession(
         socketFactory = { request, listener -> beforeSocket(); factory.newWebSocket(request, listener) },
         state = state,
         authCookie = { "synthetic-cookie" },
-        currentDevice = { id -> onLookup(); device.takeIf { it.nodeId == id && listed } },
-        features2 = { features2 },
         onCertificateFailure = { certificateFailures += it },
         surfaceFactory = { w, h -> StrictSurface(w, h).also { surfaces += it } },
     )
     private val base = "https://meshcentral.example.com/".toHttpUrl()
 
+    private fun allowed() = AmtAccess.Allowed(device, IntelAmtPolicy.inputAllowed(device, features2))
+
     private fun streaming(width: Int = 64, height: Int = 32): FakeSocket {
-        session.connect(base, device)
+        session.connect(base, device, allowed())
         val socket = sockets.last()
         socket.open()
         socket.receive(AmtTestWire.startReply)
@@ -123,8 +119,8 @@ class AmtDesktopSessionTest {
         assertTrue(session.sendRemoteKey(0x41, true, false))
         device = device.copy(rights = MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW)
         val before = socket.sent.size
+        session.updateAccess(allowed(), device.meshId)
         assertFalse(session.sendMouseMove(6, 6))
-        session.refreshPolicy()
         assertTrue(state.value.viewOnly)
         // The held key and button are released; nothing new is pressed.
         val released = socket.sent.drop(before)
@@ -151,6 +147,7 @@ class AmtDesktopSessionTest {
         streaming()
         val socketsBefore = sockets.size
         device = device.copy(intelAmt = device.intelAmt!!.copy(user = null))
+        session.updateAccess(allowed(), device.meshId)
         assertNull(session.reconnect())
         assertEquals(socketsBefore, sockets.size)
         assertEquals(ConnectionState.Failed, state.value.connectionState)
@@ -181,7 +178,7 @@ class AmtDesktopSessionTest {
     }
 
     @Test fun anOversizedScreenEndsTheSessionWithAReasonAndFreesTheSlot() {
-        val generation = session.connect(base, device)
+        val generation = session.connect(base, device, allowed())
         val socket = sockets.last()
         socket.open()
         socket.receive(AmtTestWire.startReply, AmtTestWire.authQueryReply)
@@ -197,7 +194,7 @@ class AmtDesktopSessionTest {
     }
 
     @Test fun aRefusedSessionIsTerminalAndReportsTheAmbiguityHonestly() {
-        val generation = session.connect(base, device)
+        val generation = session.connect(base, device, allowed())
         sockets.last().open()
         sockets.last().listener.onClosed(sockets.last(), 1000, "") // first attempt: nothing from Intel AMT
         assertEquals(2, sockets.size)
@@ -233,7 +230,7 @@ class AmtDesktopSessionTest {
     }
 
     @Test fun closeDuringTheAutomaticRetryLeavesNoSocketBehind() {
-        session.connect(base, device)
+        session.connect(base, device, allowed())
         sockets.last().open()
         // The retry starts on the reader thread; the user closes the session while its socket is created.
         beforeSocket = { beforeSocket = {}; session.disconnect() }
@@ -260,10 +257,9 @@ class AmtDesktopSessionTest {
             val socket = streaming()
             val generation = session.failures.replayCache.firstOrNull()?.generation
             device = device.copy(rights = revoked)
-            // Input stops at once, even before the policy observer runs.
+            session.onAccessLost(AmtAccessLoss.RightsDenied)
             assertFalse(session.sendMouseMove(3, 3))
             assertFalse(session.sendRemoteKey(0x41, true, false))
-            session.refreshPolicy()
             assertTrue(socket.closed || socket.cancelled)
             assertEquals(ConnectionState.Failed, state.value.connectionState)
             assertEquals(UiText.Resource(R.string.amt_reason_denied), state.value.message)
@@ -277,7 +273,7 @@ class AmtDesktopSessionTest {
     @Test fun aChangedCertificateBeforeTheRelayOpensReachesTheTrustHandlerWithoutARetry() {
         val changed = ServerCertificateFailure(ServerCertificateFailureKind.Changed, "a".repeat(64), "CN=meshcentral.example.com",
             0L, 1L, "meshcentral.example.com:443", "b".repeat(64), previousSpkiSha256 = "c".repeat(64))
-        session.connect(base, device)
+        session.connect(base, device, allowed())
         val socket = sockets.single()
         // OkHttp reports the TLS rejection wrapped, before onOpen.
         socket.listener.onFailure(socket, javax.net.ssl.SSLHandshakeException("handshake").apply { initCause(ServerCertificateException(changed)) }, null)
@@ -288,7 +284,7 @@ class AmtDesktopSessionTest {
     }
 
     @Test fun aConnectFailureBeforeTheRelayOpensIsReportedAsSuchAndNotRetried() {
-        session.connect(base, device)
+        session.connect(base, device, allowed())
         sockets.single().listener.onFailure(sockets.single(), java.net.ConnectException("refused"), null)
         assertEquals(1, sockets.size)
         assertTrue(certificateFailures.isEmpty())
@@ -328,13 +324,13 @@ class AmtDesktopSessionTest {
         session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
         assertEnded(socket, 1L, R.string.device_missing)
         // The list still showing the device, a repeated signal and Retry change nothing.
-        session.refreshPolicy()
+        session.updateAccess(allowed(), device.meshId)
         session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
         assertNull(session.reconnect())
         assertEquals(1, sockets.size)
         assertEquals(1, reported.size)
         // Only a new open does.
-        session.connect(base, device)
+        session.connect(base, device, allowed())
         assertEquals(2, sockets.size)
     }
 
@@ -354,7 +350,7 @@ class AmtDesktopSessionTest {
     }
 
     @Test fun aLossDuringTheRelayOpeningEndsItBeforeAnyFrame() {
-        session.connect(base, device)
+        session.connect(base, device, allowed())
         val socket = sockets.single()
         socket.open()
         session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
@@ -380,7 +376,7 @@ class AmtDesktopSessionTest {
         val first = streaming()
         // The new open closes the previous relay outside the lock, after publishing itself: deliver the loss there.
         first.onClose = { first.onClose = {}; session.onAccessLost(AmtAccessLoss.Removed(device.nodeId)) }
-        val generation = session.connect(base, device)
+        val generation = session.connect(base, device, allowed())
         assertEquals(1, sockets.size)
         assertEquals(ConnectionState.Failed, state.value.connectionState)
         assertEquals(listOf(AmtSessionFailure(generation, device.nodeId, UiText.Resource(R.string.device_missing))), reported.toList())
@@ -388,12 +384,13 @@ class AmtDesktopSessionTest {
         assertEquals(1, sockets.size)
     }
 
-    @Test fun aLossBeforeOrDuringRetryCreatesNoSocket() {
+    @Test fun aLossWhileWaitingToRetryCreatesNoSocket() {
         val socket = streaming()
         session.onNetworkLost()
-        // During: Retry has read the session and looks the device up when the loss arrives.
-        onLookup = { onLookup = {}; session.onAccessLost(AmtAccessLoss.Removed(device.nodeId)) }
+        // Pending access blocks Retry and an explicit loss remains terminal.
+        session.updateAccess(AmtAccess.Pending, device.meshId)
         assertNull(session.reconnect())
+        session.onAccessLost(AmtAccessLoss.Removed(device.nodeId))
         assertEquals(1, sockets.size)
         assertEquals(listOf(UiText.Resource(R.string.device_missing)), reported.map { it.reason })
         assertEquals(UiText.Resource(R.string.device_missing), state.value.message)
@@ -404,12 +401,21 @@ class AmtDesktopSessionTest {
         assertTrue(socket.closed || socket.cancelled)
     }
 
+    @Test fun aLossDuringRetryPreventsTheReplacementRelayFromOpening() {
+        val first = streaming()
+        first.onClose = { session.onAccessLost(AmtAccessLoss.Removed(device.nodeId)) }
+        session.reconnect()
+        assertEquals(1, sockets.size)
+        assertEnded(first, 2L, R.string.device_missing)
+        assertNull(session.reconnect())
+    }
+
     @Test fun deletingTheDevicesGroupEndsAnOpenStreamAtOnceAndForGood() {
         val socket = streaming(width = 640, height = 480)
         session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
         assertEnded(socket, 1L, R.string.device_missing)
         // The list still showing the device, a duplicate event and Retry change nothing.
-        session.refreshPolicy()
+        session.updateAccess(allowed(), device.meshId)
         session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
         assertNull(session.reconnect())
         assertEquals(1, sockets.size)
@@ -417,10 +423,9 @@ class AmtDesktopSessionTest {
     }
 
     @Test fun deletingTheGroupWhileTheRelayOpensAndTheListLoadsEndsIt() {
-        session.connect(base, device)
+        session.connect(base, device, allowed())
         val socket = sockets.single()
         socket.open()
-        listed = false
         session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
         assertTrue(socket.closed || socket.cancelled)
         assertEquals(listOf(UiText.Resource(R.string.device_missing)), reported.map { it.reason })
@@ -442,7 +447,6 @@ class AmtDesktopSessionTest {
     @Test fun theFormerGroupOfAMovedDeviceIsNotItsGroup() {
         val socket = streaming()
         // Moved while the list does not show it: only the move event knows the new group.
-        listed = false
         session.onDeviceMoved("node//other", "mesh//elsewhere")
         session.onDeviceMoved(device.nodeId, "mesh//new")
         session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
@@ -452,42 +456,10 @@ class AmtDesktopSessionTest {
         assertEnded(socket, 1L, R.string.device_missing)
     }
 
-    @Test fun aListConfirmingAnotherGroupDoesNotRestoreTheFormerGroupWhenUnavailable() {
-        val socket = streaming()
-        device = device.copy(meshId = "mesh//listed")
-        session.refreshPolicy()
-        assertEquals(ConnectionState.Connected, state.value.connectionState)
-        listed = false
-        session.refreshPolicy()
-        session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
-        assertFalse(socket.closed || socket.cancelled)
-        assertTrue(reported.isEmpty())
-        assertEquals(ConnectionState.Connected, state.value.connectionState)
-
-        // The ordinary session controls still work when the current list returns.
-        listed = true
-        session.refreshPolicy()
-        assertTrue(session.sendMouseMove(3, 3))
-        session.disconnect()
-        assertTrue(socket.closed || socket.cancelled)
-        assertTrue(reported.isEmpty())
-    }
-
-    @Test fun listConfirmationSurvivesAMissedPolicyRefresh() {
-        val socket = streaming()
-        device = device.copy(meshId = "mesh//listed")
-        session.onDeviceListUpdated(listOf(device))
-        listed = false // the policy observer has not seen the intermediate current list
-        session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
-        assertFalse(socket.closed || socket.cancelled)
-        assertTrue(reported.isEmpty())
-        assertEquals(ConnectionState.Connected, state.value.connectionState)
-    }
-
     @Test fun anAmbiguousGroupLeavesTheSessionToTheList() {
         val socket = streaming()
         // The current list places the device in another group than the session knows: neither deletion closes.
-        device = device.copy(meshId = "mesh//listed")
+        session.onDeviceMoved(device.nodeId, null)
         session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//group"))
         session.onAccessLost(AmtAccessLoss.GroupDeleted("mesh//listed"))
         // A move to a group the server did not name leaves no group to match.

@@ -43,18 +43,14 @@ data class AmtSessionFailure(val generation: Long, val nodeId: String, val reaso
  *
  * It writes the shared desktop [state] only while it owns the desktop slot; [MeshCentralClient]
  * gives the slot to one transport at a time. There is no automatic reconnect: Intel AMT allows a
- * single KVM viewer, so a retry is an explicit user action. The input policy is read from the
- * current device list and server features at every input event, never from a connect-time copy.
+ * single KVM viewer, so a retry is an explicit user action. The owner's confirmed access applies
+ * under the same lock as frame publication, socket creation and input.
  * An explicit loss of access ends the session through [onAccessLost]; see [AmtAccessLoss].
  */
-class AmtDesktopSession(
+internal class AmtDesktopSession(
     private val socketFactory: WebSocket.Factory,
     private val state: MutableStateFlow<RemoteDesktopState>,
     private val authCookie: () -> String?,
-    /** The device as the client currently knows it, or null when it is gone. */
-    private val currentDevice: (String) -> MeshDevice?,
-    /** `serverinfo.features2`, or null before it is known. */
-    private val features2: () -> Long?,
     private val onCertificateFailure: (ServerCertificateFailure) -> Unit = {},
     private val surfaceFactory: (Int, Int) -> AmtSurface = ::BitmapSurface,
     private val negotiationTimeoutMillis: Long = AmtKvmConnection.NEGOTIATION_TIMEOUT_MILLIS,
@@ -74,6 +70,8 @@ class AmtDesktopSession(
     private var ended = false
     /** Set by [onAccessLost]: this session never opens a relay again, not even on Retry. */
     private var lostAccess = false
+    private var access: AmtAccess = AmtAccess.Pending
+    private var openNeeded = false
     @Volatile private var backgroundPaused = false
     @Volatile private var appLocked = false
     @Volatile private var inputSuppressed = false
@@ -90,37 +88,40 @@ class AmtDesktopSession(
     val active: Boolean get() = device != null
 
     /** Opens a new session and returns its generation for [failures]. */
-    fun connect(baseUrl: HttpUrl, device: MeshDevice): Long = requireNotNull(start(baseUrl, device, retryOf = null))
+    fun connect(baseUrl: HttpUrl, device: MeshDevice, access: AmtAccess): Long =
+        requireNotNull(start(baseUrl, device, access, retryOf = null))
 
     /**
      * A new session, or with [retryOf] the Retry of the session of that generation: refused (null) when
      * that session lost access or was replaced since Retry read it. A loss between publishing the open
      * and creating the socket changes the generation, so no socket is created.
      */
-    private fun start(baseUrl: HttpUrl, device: MeshDevice, retryOf: Long?): Long? {
+    private fun start(baseUrl: HttpUrl, device: MeshDevice, initialAccess: AmtAccess, retryOf: Long?): Long? {
         val created: Long
         val previous = synchronized(lock) {
-            if (retryOf != null && (lostAccess || generation != retryOf)) return null
+            if (retryOf != null && (lostAccess || ended || generation != retryOf || access != initialAccess)) return null
             val old = detachLocked()
             generation++
             created = generation
             this.baseUrl = baseUrl
             this.device = device
-            group = device.meshId.ifBlank { null }
+            access = initialAccess
+            group = (access as? AmtAccess.Allowed)?.device?.meshId?.ifBlank { null }
             retriedWithTls1 = false
             ended = false
             lostAccess = false
+            openNeeded = true
             state.value = RemoteDesktopState(
                 connectionState = ConnectionState.LoadingRemoteDesktop,
                 device = device,
                 message = UiText.Resource(R.string.amt_status_opening),
-                viewOnly = !IntelAmtPolicy.inputAllowed(currentDevice(device.nodeId) ?: device, features2()),
+                viewOnly = (access as? AmtAccess.Allowed)?.input != true,
                 transport = DesktopTransport.IntelAmt,
             )
             old
         }
         previous?.close()
-        synchronized(lock) { if (generation == created && !lostAccess) open(tls1Only = false) }
+        synchronized(lock) { if (generation == created) openIfAllowedLocked() }
         return created
     }
 
@@ -129,23 +130,23 @@ class AmtDesktopSession(
      * session that lost access stays ended.
      */
     fun reconnect(): Long? {
-        val (server, target, retryOf) = synchronized(lock) {
-            if (lostAccess) return null
-            Triple(baseUrl ?: return null, device ?: return null, generation)
+        val (server, allowed, retryOf) = synchronized(lock) {
+            if (lostAccess || ended || authCookie().isNullOrBlank()) return null
+            Triple(baseUrl ?: return null, access as? AmtAccess.Allowed ?: return null, generation)
         }
-        val now = currentDevice(target.nodeId)
-        val availability = now?.let(IntelAmtPolicy::kvm)
-        if (now == null || availability != AmtKvmAvailability.Available) {
-            val previous = synchronized(lock) { detachLocked() }
-            previous?.close()
-            synchronized(lock) {
-                if (lostAccess) return null
-                generation++
+        val availability = IntelAmtPolicy.kvm(allowed.device)
+        if (availability != AmtKvmAvailability.Available) {
+            val previous = synchronized(lock) {
+                if (lostAccess || generation != retryOf || access != allowed) return null
+                val old = detachLocked()
                 terminalLocked(UiText.Resource(availability?.reason() ?: R.string.amt_reason_not_connected))
+                generation++
+                old
             }
+            previous?.close()
             return null
         }
-        return start(server, now, retryOf)
+        return start(server, allowed.device, allowed, retryOf)
     }
 
     /**
@@ -153,11 +154,13 @@ class AmtDesktopSession(
      * report the reason that releases the desktop slot. Irreversible for this session: later list
      * updates and Retry do not reopen it; only a new [connect] does.
      */
-    fun onAccessLost(loss: AmtAccessLoss) {
+    fun onAccessLost(loss: AmtAccessLoss, confirmedGroup: String? = null) {
         val previous = synchronized(lock) {
             val target = device ?: return
-            if (lostAccess || !loss.covers(target.nodeId, establishedGroupLocked(target.nodeId))) return
+            if (lostAccess || !loss.covers(target.nodeId, confirmedGroup ?: group)) return
             lostAccess = true
+            access = AmtAccess.Denied
+            openNeeded = false
             val old = detachLocked()
             if (ended) {
                 // Already ending for another reason and the slot is being released: show why it cannot come back.
@@ -177,27 +180,9 @@ class AmtDesktopSession(
         synchronized(lock) { if (device?.nodeId == nodeId) group = meshId }
     }
 
-    /** Record contradictory list evidence even if the state-flow observer misses that snapshot. */
-    fun onDeviceListUpdated(devices: List<MeshDevice>) {
-        synchronized(lock) {
-            val target = device ?: return
-            reconcileGroupLocked(devices.firstOrNull { it.nodeId == target.nodeId })
-        }
-    }
-
-    /** A contradicted group stays ambiguous until an explicit move or a new session establishes it. */
-    private fun reconcileGroupLocked(listed: MeshDevice?) {
-        val listedGroup = listed?.meshId?.ifBlank { null }
-        if (listedGroup != null && listedGroup != group) group = null
-    }
-
-    /**
-     * Keep established membership while the list is loading or no longer shows the device, but
-     * never restore a group that a current list has already contradicted.
-     */
-    private fun establishedGroupLocked(nodeId: String): String? {
-        reconcileGroupLocked(currentDevice(nodeId))
-        return group
+    fun isTerminal(failure: AmtSessionFailure): Boolean = synchronized(lock) {
+        ended && device?.nodeId == failure.nodeId &&
+            (generation == failure.generation || generation == failure.generation + 1)
     }
 
     fun disconnect() {
@@ -207,6 +192,8 @@ class AmtDesktopSession(
             generation++
             device = null
             baseUrl = null
+            openNeeded = false
+            access = AmtAccess.Pending
             if (state.value.transport == DesktopTransport.IntelAmt) state.value = RemoteDesktopState()
             old
         }
@@ -227,48 +214,39 @@ class AmtDesktopSession(
         previous?.close()
     }
 
-    /**
-     * Device list or server features changed: apply the current input policy at once. A confirmed
-     * revocation (the device is still listed and its rights now deny remote control, Intel AMT or the
-     * desktop) ends the session, as admission would refuse it.
-     */
-    fun refreshPolicy() {
-        val revoked = synchronized(lock) {
-            val target = device ?: return
-            val now = currentDevice(target.nodeId)
-            reconcileGroupLocked(now)
-            if (now != null && connection != null && IntelAmtPolicy.accessDenied(now)) {
-                val old = detachLocked()
-                terminalLocked(UiText.Resource(R.string.amt_reason_denied))
-                old
-            } else null
-        }
-        if (revoked != null) { revoked.close(); return }
+    fun updateAccess(next: AmtAccess, establishedGroup: String?) {
+        require(next != AmtAccess.Denied)
         synchronized(lock) {
-            val target = device ?: return
-            val allowed = IntelAmtPolicy.inputAllowed(currentDevice(target.nodeId), features2())
-            if (!allowed) releaseInputLocked(connection)
-            if (state.value.transport == DesktopTransport.IntelAmt && state.value.viewOnly == allowed) {
-                state.update { it.copy(viewOnly = !allowed) }
-            }
+            if (device == null || ended || lostAccess) return
+            group = establishedGroup
+            access = next
+            val allowed = next as? AmtAccess.Allowed
+            if (allowed?.input != true) releaseInputLocked(connection)
+            state.update { it.copy(viewOnly = allowed?.input != true, framebuffer = visibleBitmapLocked()) }
+            syncPauseLocked()
+            openIfAllowedLocked()
         }
     }
+
+    private fun visibleBitmapLocked() = surface?.bitmap.takeIf { !appLocked && access is AmtAccess.Allowed }
+
+    private fun syncPauseLocked() = connection?.setPaused(backgroundPaused || appLocked || access !is AmtAccess.Allowed)
 
     fun setPaused(paused: Boolean) = synchronized(lock) {
         backgroundPaused = paused
         if (paused) releaseInputLocked(connection)
-        connection?.setPaused(paused || appLocked)
+        syncPauseLocked()
     }
 
-    fun setAppLocked(locked: Boolean) = synchronized(lock) {
+    fun setAppLocked(locked: Boolean): Unit = synchronized(lock) {
         if (appLocked == locked) return
         appLocked = locked
         if (locked) {
             releaseInputLocked(connection)
             if (device != null) state.update { it.copy(framebuffer = null) }
         }
-        connection?.setPaused(locked || backgroundPaused)
-        if (!locked && device != null) surface?.bitmap?.let { frameBitmap -> state.update { it.copy(framebuffer = frameBitmap) } }
+        syncPauseLocked()
+        if (!locked && device != null) state.update { it.copy(framebuffer = visibleBitmapLocked()) }
     }
 
     fun setInputSuppressed(suppressed: Boolean) = synchronized(lock) {
@@ -276,7 +254,9 @@ class AmtDesktopSession(
         inputSuppressed = suppressed
     }
 
-    fun requestRefresh(): Boolean = !appLocked && connection?.requestFull() == true
+    fun requestRefresh(): Boolean = synchronized(lock) {
+        !appLocked && access is AmtAccess.Allowed && connection?.requestFull() == true
+    }
 
     /** Frees the frame buffers; for tests and diagnostics. */
     internal val retainedPixels: Int get() = frame.pixels.size + (surface?.let { it.width * it.height } ?: 0)
@@ -292,12 +272,15 @@ class AmtDesktopSession(
     }
 
     /** Called with [lock] held. */
-    private fun open(tls1Only: Boolean) {
+    private fun openIfAllowedLocked() {
         val server = baseUrl ?: return
-        val target = device ?: return
-        val cookie = authCookie()
-        if (cookie.isNullOrBlank()) {
-            terminalLocked(UiText.Resource(R.string.amt_error_session))
+        val target = (access as? AmtAccess.Allowed)?.device ?: return
+        if (!openNeeded || ended || lostAccess) return
+        val cookie = authCookie()?.takeIf { it.isNotBlank() } ?: return
+        openNeeded = false
+        val availability = IntelAmtPolicy.kvm(target)
+        if (availability != AmtKvmAvailability.Available) {
+            terminalLocked(UiText.Resource(availability?.reason() ?: R.string.amt_reason_not_connected))
             return
         }
         val (port, tls) = IntelAmtPolicy.redirectionPort(target)
@@ -306,8 +289,8 @@ class AmtDesktopSession(
         val created = AmtKvmConnection(socketFactory, frame, listener, negotiationTimeoutMillis = negotiationTimeoutMillis)
         listener.owner = created
         connection = created
-        created.setPaused(backgroundPaused || appLocked)
-        created.open(AmtKvmConnection.url(server, target.nodeId, port, tls, cookie, tls1Only))
+        syncPauseLocked()
+        created.open(AmtKvmConnection.url(server, target.nodeId, port, tls, cookie, retriedWithTls1))
     }
 
     private inner class Listener(private val generation: Long) : AmtKvmConnection.Listener {
@@ -344,7 +327,8 @@ class AmtDesktopSession(
                 if (end == AmtConnectionEnd.NoRouteOrRefused && !retriedWithTls1 && owner?.receivedData == false) {
                     retriedWithTls1 = true
                     connection = null
-                    open(tls1Only = true)
+                    openNeeded = true
+                    openIfAllowedLocked()
                     return
                 }
                 val error = (end as? AmtConnectionEnd.Lost)?.error ?: (end as? AmtConnectionEnd.Interrupted)?.error
@@ -396,7 +380,7 @@ class AmtDesktopSession(
             state.update {
                 it.copy(
                     connectionState = ConnectionState.Connected,
-                    framebuffer = if (appLocked) null else target.bitmap,
+                    framebuffer = visibleBitmapLocked(),
                     remoteWidth = target.width,
                     remoteHeight = target.height,
                     frameVersion = frameVersion,
@@ -412,16 +396,15 @@ class AmtDesktopSession(
         ended = true
         pressedKeys.clear(); buttonMask = 0; shiftDown = false
         state.update {
-            it.copy(connectionState = ConnectionState.Failed, handshakeComplete = false, framebuffer = null, message = message)
+            it.copy(connectionState = ConnectionState.Failed, handshakeComplete = false, framebuffer = null, viewOnly = true, message = message)
         }
         device?.let { _failures.tryEmit(AmtSessionFailure(generation, it.nodeId, message)) }
     }
 
     private fun inputAllowed(): Boolean {
-        val target = device ?: return false
         return connection?.streaming == true && !appLocked && !backgroundPaused && !inputSuppressed &&
             state.value.transport == DesktopTransport.IntelAmt &&
-            IntelAmtPolicy.inputAllowed(currentDevice(target.nodeId), features2())
+            (access as? AmtAccess.Allowed)?.input == true
     }
 
     private fun send(bytes: ByteArray): Boolean = connection?.send(bytes) == true

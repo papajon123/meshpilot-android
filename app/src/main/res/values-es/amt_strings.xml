@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">Reiniciar %1$s mediante Intel AMT. Es un reinicio forzado: se perderá el trabajo no guardado.</string>
     <string name="amt_confirm_reset_bios">Reiniciar %1$s en la configuración de la BIOS mediante Intel AMT. Es un reinicio forzado: se perderá el trabajo no guardado.</string>
     <string name="amt_error_timeout">Intel AMT no inició el escritorio remoto a tiempo. Vuelve a intentarlo más tarde.</string>
+    <string name="amt_error_access_unconfirmed">La sesión de Intel AMT ha terminado porque no se pudo confirmar el acceso.</string>
     <string name="amt_error_auth_method">Intel AMT no ofrece el método de inicio de sesión que usa MeshCentral (autenticación digest). Revisa la configuración de Intel AMT en el panel web.</string>
     <string name="amt_error_interrupted">La conexión se cerró mientras el servidor iniciaba sesión en Intel AMT. Vuelve a intentarlo.</string>
     <string name="amt_error_screen_too_large">La pantalla del equipo es más grande de lo que la aplicación puede mostrar mediante Intel AMT. Reduce la resolución o usa el panel web.</string>

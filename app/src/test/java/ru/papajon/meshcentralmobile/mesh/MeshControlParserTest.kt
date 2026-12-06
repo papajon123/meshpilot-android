@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
+import ru.papajon.meshcentralmobile.mesh.amt.AmtRightsEvent
 
 /**
  * Control channel parsing tests.
@@ -15,6 +16,29 @@ import ru.papajon.meshcentralmobile.localization.UiText
  * `authcookie`, node events, clipboard replies and authentication `close` frames.
  */
 class MeshControlParserTest {
+    @Test fun amtAccountChangesUseTheSubjectAndTreatAnAbsentLinksFieldAsEmpty() {
+        val update = MeshControlParser.parse(
+            """{"action":"event","event":{"action":"accountchange","userid":"user//initiator",
+                "account":{"_id":"user//operator","siteadmin":4294967295,"removeRights":8},"noact":1}}""",
+        ) as MeshControlEvent.NodeUpdated
+        val account = update.amtRights as AmtRightsEvent.Account
+        assertEquals("user//operator", account.user.userId)
+        assertTrue(account.user.siteAdmin)
+        assertEquals(8, account.user.removeRights)
+        assertTrue(account.user.links.isEmpty())
+        assertFalse(account.committed)
+    }
+
+    @Test fun amtNodeEventsDistinguishTheLastRightsRemovalFromAPartialUpdate() {
+        fun parse(msgId: String): AmtRightsEvent.Node = (MeshControlParser.parse(
+            """{"action":"event","event":{"action":"changenode",$msgId"node":{"_id":"node//work"}}}""",
+        ) as MeshControlEvent.NodeUpdated).amtRights as AmtRightsEvent.Node
+        assertFalse(parse("").completeLinks)
+        val removal = parse(""""msgid":81,""")
+        assertTrue(removal.completeLinks)
+        assertTrue(removal.device.rightsByUser.isEmpty())
+    }
+
     @org.junit.Test fun groupNamesAreResolvedForEveryFreshNodesSnapshot() {
         val device = MeshDevice("node//one", "mesh//team", "Workstation")
         val group = MeshGroup(id = "mesh//team", name = "Team")

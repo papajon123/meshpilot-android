@@ -1,0 +1,188 @@
+package ru.papajon.meshcentralmobile.mesh.amt
+
+import org.junit.Assert.*
+import org.junit.Test
+import ru.papajon.meshcentralmobile.mesh.MeshControlEvent.UserInfo
+import ru.papajon.meshcentralmobile.mesh.MeshDevice
+import ru.papajon.meshcentralmobile.mesh.MeshGroup
+import ru.papajon.meshcentralmobile.mesh.MeshRights
+import ru.papajon.meshcentralmobile.mesh.MeshServerCapabilities
+
+class AmtAccessStateTest {
+    private val owner = "user//operator"
+    private val id = "node//workstation"
+    private val mesh = "mesh//workstations"
+    private val other = "mesh//moved"
+    private val crew = "ugrp//operators"
+    private val reserve = "ugrp//reserve"
+    private val remote = MeshRights.REMOTE_CONTROL
+    private val view = MeshRights.REMOTE_VIEW
+    private val info = MeshServerCapabilities(features2 = 0)
+    private val node = MeshDevice(id, mesh, "Workstation", conn = MeshConnectivity.AMT_LOCAL, mtype = 1,
+        intelAmt = IntelAmtInfo(state = 2, sku = IntelAmtInfo.SKU_KVM, user = "admin"))
+
+    private fun user(links: Map<String, Int> = emptyMap(), admin: Boolean = false, restrict: Int? = null) =
+        UserInfo(owner, "Operator", admin, links.keys.filter { it.startsWith("ugrp/") }.toSet(), restrict, links = links)
+
+    private fun groups(links: Map<String, Int>, group: String = mesh) = listOf(MeshGroup(group, group, rightsByUser = links))
+
+    private fun ready(user: UserInfo, device: MeshDevice, groups: List<MeshGroup>, capabilities: MeshServerCapabilities = info) =
+        AmtAccessState(owner, id).apply { signedIn(user); serverInfo(capabilities); snapshot(device, groups) }
+
+    private fun AmtAccessState.inputAllowed() = (access() as AmtAccess.Allowed).input
+
+    @Test fun allArrivalOrdersRequireAccountServerAndTheCompleteTargetRound() {
+        val parts: List<AmtAccessState.() -> Unit> = listOf(
+            { signedIn(user(mapOf(id to remote))) },
+            { serverInfo(info) },
+            { snapshot(node.copy(rightsByUser = mapOf(owner to remote)), emptyList()) },
+        )
+        for (first in parts.indices) for (second in parts.indices.filter { it != first }) {
+            val access = AmtAccessState(owner, id)
+            parts[first](access)
+            assertEquals(AmtAccess.Pending, access.access())
+            parts[second](access)
+            assertEquals(AmtAccess.Pending, access.access())
+            parts[3 - first - second](access)
+            assertTrue(access.inputAllowed())
+        }
+    }
+
+    @Test fun reconnectNeverCombinesANewDirectLinkWithTheFormerMeshGrant() {
+        val access = ready(user(mapOf(mesh to MeshRights.FULL)), node, groups(mapOf(owner to MeshRights.FULL)))
+        assertTrue(access.inputAllowed())
+        access.disconnected()
+        access.signedIn(user(mapOf(id to view)))
+        access.serverInfo(info)
+        assertEquals(AmtAccess.Pending, access.access())
+        access.snapshot(node.copy(rightsByUser = mapOf(owner to view)), emptyList())
+        assertEquals(AmtAccess.Denied, access.access())
+    }
+
+    @Test fun freshGroupRestrictionsApplyEvenWithDirectRemoteControl() {
+        val access = ready(user(mapOf(id to remote, mesh to view)), node.copy(rightsByUser = mapOf(owner to remote)),
+            groups(mapOf(owner to view)))
+        assertFalse(access.inputAllowed())
+    }
+
+    @Test fun groupFullIsRestrictedBeforeNodeRightsAreAdded() {
+        val access = ready(user(mapOf(mesh to MeshRights.FULL, id to MeshRights.NO_AMT), restrict = 0),
+            node.copy(rightsByUser = mapOf(owner to MeshRights.NO_AMT)), groups(mapOf(owner to MeshRights.FULL)))
+        assertEquals(AmtAccess.Denied, access.access())
+    }
+
+    @Test fun aFullAccountChangeReplacesMissingLinksButAnUnrelatedOrEqualAccountPreservesInput() {
+        val direct = node.copy(rightsByUser = mapOf(owner to remote))
+        val user = user(mapOf(id to remote))
+        val access = ready(user, direct, emptyList())
+        val revision = access.revision
+        access.event(AmtRightsEvent.Account(user.copy(name = "Renamed"), true))
+        access.event(AmtRightsEvent.Account(user.copy(userId = "user//another", links = emptyMap()), true))
+        assertEquals(revision, access.revision)
+        assertTrue(access.inputAllowed())
+        access.event(AmtRightsEvent.Account(user(), true))
+        assertEquals(AmtAccess.Pending, access.access())
+        access.snapshot(node, emptyList())
+        assertEquals(AmtAccess.Denied, access.access())
+    }
+
+    @Test fun meshChangesWithEqualProjectionPreserveAccessAndConflictsDoNotApply() {
+        val account = user(mapOf(mesh to remote, id to remote))
+        val direct = node.copy(rightsByUser = mapOf(owner to remote))
+        val access = ready(account, direct, groups(mapOf(owner to remote)))
+        val revision = access.revision
+        access.event(AmtRightsEvent.Mesh(mesh, mapOf(owner to remote, "user//another" to view), true))
+        access.event(AmtRightsEvent.Mesh(other, null, true))
+        assertEquals(revision, access.revision)
+        assertTrue(access.inputAllowed())
+        access.event(AmtRightsEvent.Mesh(mesh, mapOf(owner to (remote or view)), true))
+        assertEquals(AmtAccess.Pending, access.access())
+        access.snapshot(direct, groups(mapOf(owner to remote))) // a read still showing the older grant
+        assertEquals(AmtAccess.Pending, access.access())
+        access.event(AmtRightsEvent.Account(account.copy(links = mapOf(mesh to (remote or view), id to remote)), true))
+        assertFalse(access.inputAllowed())
+    }
+
+    @Test fun deletingOneMembershipLeavesAnIndependentGrantAndDeletingTheLastEndsAccess() {
+        val access = ready(user(mapOf(crew to 0, reserve to 0)),
+            node.copy(rightsByUser = mapOf(crew to remote, reserve to remote)), emptyList())
+        assertTrue(access.inputAllowed())
+        access.event(AmtRightsEvent.GroupDeleted(crew, true))
+        assertTrue(access.inputAllowed())
+        access.event(AmtRightsEvent.GroupDeleted(reserve, true))
+        assertEquals(AmtAccess.Denied, access.access())
+    }
+
+    @Test fun userGroupChangesRequireTheCurrentLinksFromBothSides() {
+        val access = ready(user(mapOf(crew to 0)), node.copy(rightsByUser = mapOf(crew to remote)), emptyList())
+        val links = mapOf(owner to 0, id to (remote or view))
+        access.event(AmtRightsEvent.Group(crew, links, true))
+        assertEquals(AmtAccess.Pending, access.access())
+        access.snapshot(node.copy(rightsByUser = mapOf(crew to remote)), emptyList())
+        assertEquals(AmtAccess.Pending, access.access())
+        access.snapshot(node.copy(rightsByUser = mapOf(crew to (remote or view))), emptyList())
+        assertFalse(access.inputAllowed())
+    }
+
+    @Test fun aMembershipChangeCanInvalidateGlobalAdminUntilANewSignIn() {
+        val admin = user(mapOf(crew to 0), admin = true)
+        val changed = user(admin = true)
+        val access = ready(admin, node, emptyList(), info.copy(manageAllDeviceGroups = true))
+        assertTrue(access.inputAllowed())
+        access.event(AmtRightsEvent.Account(changed, true))
+        assertTrue(access.needsFreshSignIn())
+        assertEquals(AmtAccess.Pending, access.access())
+        access.freshSignIn(changed, info, node, emptyList())
+        assertEquals(AmtAccess.Denied, access.access())
+    }
+
+    @Test fun explicitRestrictionsApplyEvenWhenTargetEvidenceIsUnavailable() {
+        val access = ready(user(mapOf(crew to 0)), node, groups(mapOf(crew to MeshRights.FULL)))
+        access.event(AmtRightsEvent.Mesh(mesh, null, true))
+        assertEquals(AmtAccess.Pending, access.access())
+        access.event(AmtRightsEvent.Account(user(mapOf(crew to 0), restrict = remote), true))
+        assertEquals(AmtAccess.Denied, access.access())
+    }
+
+    @Test fun aFreshSignInWithOlderAccountRightsCannotUndoANewerChange() {
+        val device = node.copy(rightsByUser = mapOf(owner to remote))
+        val initial = user(mapOf(id to remote))
+        val access = ready(initial, device, emptyList())
+        val restricted = user(restrict = view)
+        access.event(AmtRightsEvent.Account(restricted, true))
+        assertTrue(access.needsFreshSignIn())
+        access.freshSignIn(initial, info, device, emptyList())
+        assertEquals(AmtAccess.Pending, access.access())
+        access.freshSignIn(restricted, info, node, emptyList())
+        assertEquals(AmtAccess.Denied, access.access())
+    }
+
+    @Test fun aMoveRequiresPositiveAddressedEvidenceOfTheDestination() {
+        val access = ready(user(mapOf(crew to 0)), node, groups(mapOf(crew to remote)))
+        access.moved(other)
+        access.meshDeleted(mesh)
+        access.snapshot(node, groups(mapOf(crew to remote)))
+        assertEquals(AmtAccess.Pending, access.access())
+        assertEquals(other, access.establishedGroup)
+        access.snapshot(node.copy(meshId = other), groups(mapOf(crew to (remote or view)), other))
+        assertFalse(access.inputAllowed())
+    }
+
+    @Test fun aContradictingBrowserRowMakesMembershipAmbiguousUntilActivelyResolved() {
+        val access = ready(user(mapOf(crew to 0)), node, groups(mapOf(crew to remote)))
+        access.observeBrowserGroup(other)
+        access.meshDeleted(mesh)
+        assertNull(access.establishedGroup)
+        assertEquals(AmtAccess.Pending, access.access())
+        access.snapshot(node.copy(meshId = other), groups(mapOf(crew to remote), other))
+        assertTrue(access.inputAllowed())
+    }
+
+    @Test fun aPartialNodeEventPreservesLinksAndTheFinalRightsChangeCanRemoveThem() {
+        val access = ready(user(mapOf(crew to 0)), node.copy(rightsByUser = mapOf(crew to remote)), emptyList())
+        access.event(AmtRightsEvent.Node(MeshDevice(id, mesh, "Renamed", connectivityKnown = false), false, true))
+        assertTrue(access.inputAllowed())
+        access.event(AmtRightsEvent.Node(node, true, true))
+        assertEquals(AmtAccess.Denied, access.access())
+    }
+}

@@ -371,7 +371,7 @@ sealed interface MeshControlEvent {
     data class ServerInfo(val name: String?, val domain: String?, val capabilities: MeshServerCapabilities = MeshServerCapabilities()) : MeshControlEvent
     data class UserInfo(val userId: String?, val name: String?, val siteAdmin: Boolean,
         val userGroupIds: Set<String> = emptySet(), val removeRights: Int? = null,
-        val agentInstallAllowed: Boolean = false) : MeshControlEvent
+        val agentInstallAllowed: Boolean = false, val links: Map<String, Int> = emptyMap()) : MeshControlEvent
     data class Meshes(val groups: List<MeshGroup>) : MeshControlEvent
     data class Nodes(val devices: List<MeshDevice>, val responseId: String? = null,
         val skip: Int? = null, val limit: Int? = null, val totalCount: Int? = null,
@@ -380,7 +380,7 @@ sealed interface MeshControlEvent {
     class TwoFactorCookie(val cookie: String?) : MeshControlEvent {
         override fun toString(): String = "TwoFactorCookie(redacted)"
     }
-    data class NodeUpdated(val event: MeshNodeEvent) : MeshControlEvent
+    data class NodeUpdated(val event: MeshNodeEvent, val amtRights: ru.papajon.meshcentralmobile.mesh.amt.AmtRightsEvent? = null) : MeshControlEvent
     data class ClipMessage(
         val type: String,
         val success: Boolean?,

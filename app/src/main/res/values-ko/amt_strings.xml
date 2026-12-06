@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">Intel AMT로 %1$s을(를) 재설정합니다. 강제 재설정이므로 저장하지 않은 작업은 사라집니다.</string>
     <string name="amt_confirm_reset_bios">Intel AMT로 %1$s을(를) 재설정하고 BIOS 설정으로 들어갑니다. 강제 재설정이므로 저장하지 않은 작업은 사라집니다.</string>
     <string name="amt_error_timeout">Intel AMT가 제시간에 원격 데스크톱을 시작하지 않았습니다. 나중에 다시 시도하세요.</string>
+    <string name="amt_error_access_unconfirmed">액세스 권한을 확인할 수 없어 Intel AMT 세션이 종료되었습니다.</string>
     <string name="amt_error_auth_method">Intel AMT가 MeshCentral이 사용하는 로그인 방식(다이제스트 인증)을 지원하지 않습니다. 웹 패널에서 Intel AMT 설정을 확인하세요.</string>
     <string name="amt_error_interrupted">서버가 Intel AMT에 로그인하는 동안 연결이 닫혔습니다. 다시 시도하세요.</string>
     <string name="amt_error_screen_too_large">컴퓨터 화면이 앱에서 Intel AMT로 표시할 수 있는 크기보다 큽니다. 해상도를 낮추거나 웹 패널을 사용하세요.</string>

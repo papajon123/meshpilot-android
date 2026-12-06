@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">Перезагрузить «%1$s» через Intel AMT. Это аппаратный сброс: несохранённые данные будут потеряны.</string>
     <string name="amt_confirm_reset_bios">Перезагрузить «%1$s» в настройки BIOS через Intel AMT. Это аппаратный сброс: несохранённые данные будут потеряны.</string>
     <string name="amt_error_timeout">Intel AMT не запустил удалённый рабочий стол вовремя. Повторите попытку позже.</string>
+    <string name="amt_error_access_unconfirmed">Сеанс Intel AMT завершён, потому что не удалось подтвердить доступ.</string>
     <string name="amt_error_auth_method">Intel AMT не поддерживает способ входа, который использует MeshCentral (дайджест-аутентификацию). Проверьте настройки Intel AMT в веб-панели.</string>
     <string name="amt_error_interrupted">Соединение закрылось, пока сервер выполнял вход в Intel AMT. Повторите попытку.</string>
     <string name="amt_error_screen_too_large">Экран компьютера больше, чем приложение может показать через Intel AMT. Уменьшите разрешение экрана или откройте веб-панель.</string>
