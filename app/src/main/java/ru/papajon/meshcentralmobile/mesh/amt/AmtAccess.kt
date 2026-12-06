@@ -31,6 +31,8 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         private set
     var establishedGroup: String? = null
         private set
+    var verifiedBySeparateSignIn = false
+        private set
     private var login: UserInfo? = null
     private var account: UserInfo? = null
     private var expectedAccount: UserInfo? = null
@@ -54,6 +56,8 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         server = null
         node = null
         mesh = null
+        moveDestination = null
+        verifiedBySeparateSignIn = false
         meshEvents.clear()
         nodeEvent = null
         groupEvents.clear()
@@ -93,8 +97,8 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         revision++
     }
 
-    private fun UserInfo.project() = AccountProjection(
-        siteAdmin, removeRights, establishedGroup?.let(links::get), links[nodeId],
+    private fun UserInfo.project(group: String? = establishedGroup) = AccountProjection(
+        siteAdmin, removeRights, group?.let(links::get), links[nodeId],
         userGroupIds - deletedGroups, if (siteAdmin) links.keys else emptySet(),
     )
 
@@ -185,8 +189,8 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         account?.project() != user.project() || (establishedGroup == null &&
             account?.links?.filterKeys { it.startsWith("mesh/") } != user.links.filterKeys { it.startsWith("mesh/") })
 
-    private fun Map<String, Int>.relevant(): Map<String, Int> =
-        filterKeys { it == owner || it in account?.userGroupIds.orEmpty() && it !in deletedGroups }
+    private fun Map<String, Int>.relevant(user: UserInfo? = account): Map<String, Int> =
+        filterKeys { it == owner || it in user?.userGroupIds.orEmpty() && it !in deletedGroups }
 
     fun needsFreshSignIn(): Boolean {
         val user = account ?: return false
@@ -200,17 +204,20 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
 
     /** A complete addressed record and full mesh listing from one request round. */
     fun snapshot(device: MeshDevice, groups: List<MeshGroup>) {
+        installSnapshot(device, matchingMeshLinks(device, groups, account) ?: return)
+    }
+
+    private fun matchingMeshLinks(device: MeshDevice, groups: List<MeshGroup>, user: UserInfo?): Map<String, Int>? {
         if (device.nodeId != nodeId || !device.meshId.startsWith("mesh/") ||
-            moveDestination?.let { it != device.meshId } == true) return
-        if (device.meshId != establishedGroup) {
-            establishedGroup = device.meshId
-            revision++
-            node = null
-            mesh = null
-        }
+            moveDestination?.let { it != device.meshId } == true) return null
         val links = groups.firstOrNull { it.id == device.meshId }?.rightsByUser.orEmpty()
-        if (nodeEvent?.relevant()?.let { it != device.rightsByUser.relevant() } == true ||
-            meshEvents[device.meshId]?.relevant()?.let { it != links.relevant() } == true) return
+        if (nodeEvent?.relevant(user)?.let { it != device.rightsByUser.relevant(user) } == true ||
+            meshEvents[device.meshId]?.relevant(user)?.let { it != links.relevant(user) } == true) return null
+        return links
+    }
+
+    private fun installSnapshot(device: MeshDevice, links: Map<String, Int>) {
+        establishedGroup = device.meshId
         moveDestination = null
         node = device
         mesh = links
@@ -218,16 +225,28 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     }
 
     fun freshSignIn(user: UserInfo, info: MeshServerCapabilities, device: MeshDevice, groups: List<MeshGroup>) {
-        if (user.userId != owner || (expectedAccount ?: accountEvent)?.project()?.let { it != user.project() } == true) return
+        val group = device.meshId
+        if (user.userId != owner || info.features2 == null ||
+            (expectedAccount ?: accountEvent)?.project(group)?.let { it != user.project(group) } == true ||
+            user.siteAdmin && user.links.keys.any { it in deletedGroups }) return
+        val links = matchingMeshLinks(device, groups, user) ?: return
+        if (device.rightsByUser[owner] != user.links[nodeId] || links[owner] != user.links[group] ||
+            groupEvents.any { (id, value) -> (owner in value) != (id in user.userGroupIds) } ||
+            !groupLinksAgree(user.userGroupIds - deletedGroups, device, links)) return
+
         expectedAccount = null
         accountEvent = null
         login = user
         account = user
         server = info
-        node = null
-        mesh = null
-        snapshot(device, groups)
+        verifiedBySeparateSignIn = true
+        installSnapshot(device, links)
     }
+
+    private fun groupLinksAgree(memberships: Set<String>, device: MeshDevice, links: Map<String, Int>): Boolean =
+        memberships.none { id ->
+            groupEvents[id]?.let { it[device.meshId] != links[id] || it[nodeId] != device.rightsByUser[id] } == true
+        }
 
     fun access(): AmtAccess {
         val user = account ?: return AmtAccess.Pending
@@ -243,8 +262,7 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         if (needsFreshSignIn()) return AmtAccess.Pending
         val features = capabilities.features2 ?: return AmtAccess.Pending
         val memberships = user.userGroupIds - deletedGroups
-        if (memberships.any { id -> groupEvents[id]?.let { it[group] != meshLinks[id] || it[nodeId] != current.rightsByUser[id] } == true })
-            return AmtAccess.Pending
+        if (!groupLinksAgree(memberships, current, meshLinks)) return AmtAccess.Pending
         val global = user.siteAdmin && capabilities.manageAllDeviceGroups &&
             group?.startsWith("mesh/${owner.split('/').getOrNull(1)}/") == true
         // MeshCentral 1.3.2 GetMeshRights applies removeRights before GetNodeRights adds the
@@ -259,8 +277,6 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         }
         val resolved = current.copy(rights = restrictRights(all, user.removeRights))
         if (IntelAmtPolicy.accessDenied(resolved)) return AmtAccess.Denied
-        if (IntelAmtPolicy.kvm(resolved) in setOf(null, AmtKvmAvailability.NotActivated, AmtKvmAvailability.NoKvm))
-            return AmtAccess.Denied
         return AmtAccess.Allowed(resolved, IntelAmtPolicy.inputAllowed(resolved, features))
     }
 }

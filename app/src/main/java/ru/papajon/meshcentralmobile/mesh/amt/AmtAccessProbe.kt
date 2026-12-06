@@ -5,7 +5,6 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import org.json.JSONArray
 import org.json.JSONObject
 import ru.papajon.meshcentralmobile.mesh.MeshControlEvent
 import ru.papajon.meshcentralmobile.mesh.MeshControlMessages
@@ -25,15 +24,21 @@ internal data class AmtSignedInSnapshot(
     val groups: List<MeshGroup>,
 )
 
-internal fun JSONObject.amtMeshes(tag: String? = null): List<MeshGroup>? =
-    (MeshControlParser.parse(this) as? MeshControlEvent.Meshes)?.groups?.takeIf {
-        opt("meshes") is JSONArray && (tag == null || optString("tag") == tag) &&
-            ControlReplyPolicy.failure("meshes", this) == null
-    }
+internal fun JSONObject.amtMeshes(tag: String? = null): List<MeshGroup>? {
+    val array = optJSONArray("meshes") ?: return null
+    if (tag != null && optString("tag") != tag || ControlReplyPolicy.failure("meshes", this) != null) return null
+    val groups = (MeshControlParser.parse(this) as? MeshControlEvent.Meshes)?.groups ?: return null
+    if (groups.size != array.length() || groups.map { it.id }.toSet().size != groups.size) return null
+    if ((0 until array.length()).any { i ->
+            val mesh = array.optJSONObject(i)
+            mesh == null || !mesh.isNull("links") && mesh.optJSONObject("links") == null
+        }) return null
+    return groups
+}
 
 internal fun JSONObject.amtAddressedDevice(nodeId: String): MeshDevice? {
     val nodes = MeshControlParser.parse(this) as? MeshControlEvent.Nodes ?: return null
-    if (nodes.skip?.let { it != 0 } == true || !nodes.filter.isNullOrBlank() ||
+    if (has("skip") && (opt("skip") as? Number)?.toDouble() != 0.0 || !nodes.filter.isNullOrBlank() ||
         ControlReplyPolicy.failure("nodes", this) != null) return null
     return nodes.devices.singleOrNull { it.nodeId == nodeId && it.meshId.startsWith("mesh/") }
 }

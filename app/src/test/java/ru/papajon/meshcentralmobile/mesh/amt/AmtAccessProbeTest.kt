@@ -26,6 +26,15 @@ class AmtAccessProbeTest {
         fun receive(text: String) = listener.onMessage(this, text)
     }
 
+    @Test fun malformedCorrelatedRepliesCannotCountAsAclSnapshots() {
+        assertNull(JSONObject("""{"action":"meshes","meshes":[{"links":{}}]}""").amtMeshes())
+        assertNull(JSONObject("""{"action":"meshes","meshes":[{"_id":"mesh//lab","links":[]}]}""").amtMeshes())
+        assertNull(JSONObject("""{"action":"meshes","meshes":[{"_id":"mesh//lab"},{"_id":"mesh//lab"}]}""").amtMeshes())
+        val badPage = JSONObject("""{"action":"nodes","skip":-1,"nodes":{"mesh//lab":[{"_id":"node//work"}]}}""")
+        assertNull(badPage.amtAddressedDevice("node//work"))
+        assertTrue(JSONObject("""{"action":"meshes","meshes":[]}""").amtMeshes()?.isEmpty() == true)
+    }
+
     @Test fun probeConfirmsACompleteSnapshotFromItsOwnLoginAndOnlyCorrelatedReplies() = runBlocking {
         lateinit var socket: Socket
         val probe = async(start = CoroutineStart.UNDISPATCHED) {

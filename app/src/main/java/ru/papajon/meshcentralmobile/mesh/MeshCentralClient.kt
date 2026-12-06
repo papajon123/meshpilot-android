@@ -1246,9 +1246,11 @@ class MeshCentralClient(
                 delay(AMT_ACCESS_RETRY_MILLIS)
                 val ticket = synchronized(phoneInfoLock) {
                     if (amtAccess !== target || target.access() != AmtAccess.Pending) return@withTimeoutOrNull true
-                    if (!controlConnected || amtLogin == null || amtServer == null) null
+                    if (!controlConnected || amtLogin == null || amtServer == null ||
+                        target.verifiedBySeparateSignIn && attemptedSignIn) null
                     else AmtReadTicket(sessionGeneration.get(), target.revision,
-                        target.needsFreshSignIn() && !attemptedSignIn, target.establishedGroup)
+                        (target.verifiedBySeparateSignIn || target.needsFreshSignIn()) && !attemptedSignIn,
+                        target.establishedGroup)
                 } ?: continue
                 try {
                     withTimeoutOrNull(AMT_ACCESS_READ_MILLIS) read@{

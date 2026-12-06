@@ -157,6 +157,32 @@ class AmtAccessStateTest {
         assertEquals(AmtAccess.Denied, access.access())
     }
 
+    @Test fun aRejectedProofCannotReplaceThePrimarySocketsEvidence() {
+        val account = user(mapOf(mesh to remote))
+        val groups = groups(mapOf(owner to remote))
+        val access = ready(account, node, groups, info.copy(features2 = IntelAmtPolicy.FEATURE2_DESKTOP_VIEW_ONLY))
+        access.event(AmtRightsEvent.Mesh(mesh, null, true))
+        val revision = access.revision
+        access.freshSignIn(account, info, node.copy(rightsByUser = mapOf(owner to view)), groups)
+        assertEquals(revision, access.revision)
+        assertFalse(access.verifiedBySeparateSignIn)
+        access.snapshot(node, groups)
+        assertFalse(access.inputAllowed())
+    }
+
+    @Test fun aNewSocketCanConfirmASecondMoveMissedDuringTheDisconnect() {
+        val account = user(mapOf(crew to 0))
+        val access = ready(account, node, groups(mapOf(crew to remote)))
+        access.moved(other)
+        access.disconnected()
+        access.signedIn(account)
+        access.serverInfo(info)
+        val current = "mesh//after-reconnect"
+        access.snapshot(node.copy(meshId = current), groups(mapOf(crew to remote), current))
+        assertEquals(current, access.establishedGroup)
+        assertTrue(access.inputAllowed())
+    }
+
     @Test fun aMoveRequiresPositiveAddressedEvidenceOfTheDestination() {
         val access = ready(user(mapOf(crew to 0)), node, groups(mapOf(crew to remote)))
         access.moved(other)
