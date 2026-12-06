@@ -151,4 +151,29 @@ class NodesPagerTest {
         assertTrue(events[2] is MeshNodeEvent.NodeAdded)
         assertTrue(events[3] is MeshNodeEvent.NodeRemoved)
     }
+    @Test fun addressedRepliesRemainRecognizableWithoutRetirementHistory() {
+        for (kind in AddressedNodesRequest.entries) {
+            val id = kind.id(6, 1)
+            assertTrue(AddressedNodesRequest.issuedOn(id, 6, 200))
+            assertTrue(AddressedNodesRequest.issuedOn("$id-events", 6, 200))
+            assertFalse(AddressedNodesRequest.issuedOn(id, 7, 200))
+            assertFalse(AddressedNodesRequest.issuedOn(kind.id(6, 201), 6, 200))
+            assertFalse(AddressedNodesRequest.issuedOn("$id-other", 6, 200))
+        }
+        assertFalse(AddressedNodesRequest.issuedOn("android-nodes-6-1", 6, 200))
+    }
+
+    @Test fun anEmptySelectionCanRestoreEventCoverageWithoutAddingRows() {
+        val pager = NodesPager().apply { configureLimit(1) }
+        val reset = requireNotNull(pager.request("", false, ids = emptySet(), restoreEmptyScope = true))
+        assertTrue(reset.optString("id").startsWith("android-events-"))
+        val response = reply(reset, emptyList(), 0, 1)
+        assertTrue(pager.acceptsCurrentIntent(response))
+        assertTrue(pager.restoringEvents)
+        assertEquals(emptyList<MeshDevice>(), pager.accept(response).devices)
+        assertFalse(pager.pending)
+        pager.reset()
+        assertFalse(pager.acceptsCurrentIntent(response))
+    }
+
 }

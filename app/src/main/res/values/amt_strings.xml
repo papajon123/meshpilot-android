@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">Reset %1$s through Intel AMT. This is a hard reset: unsaved work is lost.</string>
     <string name="amt_confirm_reset_bios">Reset %1$s into BIOS setup through Intel AMT. This is a hard reset: unsaved work is lost.</string>
     <string name="amt_error_timeout">Intel AMT did not start the remote desktop in time. Try again later.</string>
+    <string name="amt_error_access_unconfirmed">The Intel AMT session ended because access could not be confirmed.</string>
     <string name="amt_error_auth_method">Intel AMT does not offer the sign-in method MeshCentral uses (digest authentication). Check the Intel AMT settings in the web panel.</string>
     <string name="amt_error_interrupted">The connection closed while the server was signing in to Intel AMT. Try again.</string>
     <string name="amt_error_screen_too_large">The computer\'s screen is larger than the app can show through Intel AMT. Lower the screen resolution or use the web panel.</string>

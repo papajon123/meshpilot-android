@@ -89,7 +89,6 @@ class AmtKvmConnectionTest {
                 // 8 = SetEncodings, 9 = first full FramebufferUpdateRequest.
                 9 -> send(AmtTestWire.updateHeader(2), AmtTestWire.zrleStored(0, 0, 32, 32, bytes(1) + pixel(red)),
                     AmtTestWire.rect(32, 0, 1, 1, 0), pixel(0xFFFF))
-                10 -> send(AmtTestWire.updateHeader(1), AmtTestWire.rect(0, 0, 80, 40, -223))
                 else -> Unit
             }
         }
@@ -119,7 +118,8 @@ class AmtKvmConnectionTest {
         assertEquals(0xFFFFFFFF.toInt(), frame.pixel(32, 0))
         // After a drawn frame the client asks for the next incremental update.
         assertArrayEquals(bytes(3, 1) + be16(0) + be16(0) + be16(64) + be16(32), fake.next())
-        // DesktopSize: a full-screen request at the new size, then the incremental one.
+        // Send DesktopSize after inspecting the first frame, which the resize clears.
+        fake.send(AmtTestWire.updateHeader(1), AmtTestWire.rect(0, 0, 80, 40, -223))
         assertArrayEquals(bytes(3, 0) + be16(0) + be16(0) + be16(80) + be16(40), fake.next())
         assertArrayEquals(bytes(3, 1) + be16(0) + be16(0) + be16(80) + be16(40), fake.next())
         assertEquals(listOf(64 to 32, 80 to 40), recorder.screens.toList())

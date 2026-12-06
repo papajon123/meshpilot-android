@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">透過 Intel AMT 重設 %1$s。這是強制重設：未儲存的工作將會遺失。</string>
     <string name="amt_confirm_reset_bios">透過 Intel AMT 重設 %1$s 並進入 BIOS 設定。這是強制重設：未儲存的工作將會遺失。</string>
     <string name="amt_error_timeout">Intel AMT 未能及時啟動遠端桌面。請稍後再試。</string>
+    <string name="amt_error_access_unconfirmed">無法確認存取權限，Intel AMT 工作階段已結束。</string>
     <string name="amt_error_auth_method">Intel AMT 不提供 MeshCentral 使用的登入方式（摘要驗證）。請在網頁面板中檢查 Intel AMT 設定。</string>
     <string name="amt_error_interrupted">伺服器登入 Intel AMT 時連線已關閉。請再試一次。</string>
     <string name="amt_error_screen_too_large">電腦畫面超出應用程式透過 Intel AMT 可顯示的大小。請降低螢幕解析度或使用網頁面板。</string>

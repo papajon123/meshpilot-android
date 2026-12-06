@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">Khởi động lại %1$s qua Intel AMT. Đây là khởi động lại cưỡng bức: công việc chưa lưu sẽ bị mất.</string>
     <string name="amt_confirm_reset_bios">Khởi động lại %1$s vào phần thiết lập BIOS qua Intel AMT. Đây là khởi động lại cưỡng bức: công việc chưa lưu sẽ bị mất.</string>
     <string name="amt_error_timeout">Intel AMT không khởi động màn hình từ xa kịp thời. Hãy thử lại sau.</string>
+    <string name="amt_error_access_unconfirmed">Phiên Intel AMT đã kết thúc vì không thể xác nhận quyền truy cập.</string>
     <string name="amt_error_auth_method">Intel AMT không hỗ trợ cách đăng nhập mà MeshCentral dùng (xác thực digest). Hãy kiểm tra cài đặt Intel AMT trong bảng web.</string>
     <string name="amt_error_interrupted">Kết nối bị đóng trong khi máy chủ đang đăng nhập vào Intel AMT. Hãy thử lại.</string>
     <string name="amt_error_screen_too_large">Màn hình của máy tính lớn hơn mức ứng dụng có thể hiển thị qua Intel AMT. Hãy giảm độ phân giải hoặc dùng bảng web.</string>

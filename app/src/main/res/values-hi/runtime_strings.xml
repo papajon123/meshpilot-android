@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">सर्वर को पते में एक्सेस कुंजी चाहिए, लेकिन ऐप उसे नहीं भेजता।</string>
     <string name="runtime_auth_banned">यह IP पता सर्वर पर ब्लॉक है।</string>
     <string name="runtime_auth_tools_disabled">इस खाते के लिए API क्लाइंट बंद हैं (notools)।</string>
+    <string name="runtime_auth_session_limit">सर्वर पर एक साथ चलने वाले सत्रों की सीमा पूरी हो गई है।</string>
     <string name="runtime_auth_email_validation">खाते का ईमेल पता सर्वर पर सत्यापित करना होगा।</string>
     <string name="runtime_auth_unknown">MeshCentral ने नियंत्रण चैनल बंद कर दिया।</string>
     <string name="runtime_desktop_requires_agent">नेटिव डेस्कटॉप केवल ऑनलाइन Mesh Agent डिवाइसों के साथ काम करता है जिनके पास रिमोट नियंत्रण की अनुमति है।</string>

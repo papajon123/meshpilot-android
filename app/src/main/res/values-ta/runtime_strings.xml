@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">சேவையகத்திற்கு முகவரியில் அணுகல் விசை தேவை, ஆனால் பயன்பாடு அதை அனுப்புவதில்லை.</string>
     <string name="runtime_auth_banned">இந்த IP முகவரி சேவையகத்தில் தடுக்கப்பட்டுள்ளது.</string>
     <string name="runtime_auth_tools_disabled">இந்தக் கணக்கிற்கு API கிளையண்டுகள் முடக்கப்பட்டுள்ளன (notools).</string>
+    <string name="runtime_auth_session_limit">சேவையகம் ஒரே நேரத்தில் இயங்கும் அமர்வுகளின் வரம்பை எட்டியுள்ளது.</string>
     <string name="runtime_auth_email_validation">கணக்கின் மின்னஞ்சல் முகவரியைச் சேவையகத்தில் உறுதிப்படுத்த வேண்டும்.</string>
     <string name="runtime_auth_unknown">MeshCentral கட்டுப்பாட்டு சேனலை மூடியது.</string>
     <string name="runtime_desktop_requires_agent">நேட்டிவ் டெஸ்க்டாப், தொலைக் கட்டுப்பாட்டு அனுமதி உள்ள ஆன்லைன் Mesh Agent சாதனங்களுடன் மட்டுமே வேலை செய்கிறது.</string>

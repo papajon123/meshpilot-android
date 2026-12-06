@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">Server memerlukan kunci akses di alamat, tetapi aplikasi tidak mengirimkannya.</string>
     <string name="runtime_auth_banned">Alamat IP ini diblokir di server.</string>
     <string name="runtime_auth_tools_disabled">Klien API dinonaktifkan untuk akun ini (notools).</string>
+    <string name="runtime_auth_session_limit">Server telah mencapai batas sesi bersamaan.</string>
     <string name="runtime_auth_email_validation">Alamat email akun harus dikonfirmasi di server.</string>
     <string name="runtime_auth_unknown">MeshCentral menutup kanal kontrol.</string>
     <string name="runtime_desktop_requires_agent">Desktop native hanya berfungsi dengan perangkat Mesh Agent yang online dan memiliki izin kontrol jarak jauh.</string>

@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -16,6 +17,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,6 +32,7 @@ import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.DesktopTransport
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
 import ru.papajon.meshcentralmobile.mesh.MeshDevice
+import ru.papajon.meshcentralmobile.mesh.MeshRights
 import ru.papajon.meshcentralmobile.model.ConnectionState
 import ru.papajon.meshcentralmobile.security.SecureVault
 import java.util.concurrent.CopyOnWriteArrayList
@@ -121,7 +124,7 @@ class AmtAccessLossClientTest {
         f.assertEnded(relay, R.string.device_missing)
     }
 
-    @Test fun deletingTheGroupWhileTheRelayOpensAndTheListIsUnavailableEndsIt() = fixture { f ->
+    @Test fun theFormerGroupAfterReconnectOnlyTriggersVerification() = fixture { f ->
         f.streamOnOpen = false
         assertNotNull(f.client.connectAmtDesktop(f.listed()))
         await { f.relays.size == 1 }
@@ -129,11 +132,16 @@ class AmtAccessLossClientTest {
         f.holdNodes = true
         f.dropControl()
         await { f.controlOpens.get() == 2 && f.held.isNotEmpty() && !f.client.clientState.value.devicesCurrent }
+        f.devices[NODE] = f.node(NODE, "Moved").put("meshid", OTHER)
         f.event("deletemesh")
-        await { relay.closed }
-        await { f.failures.size == 1 }
-        assertEquals(UiText.Resource(R.string.device_missing), f.failures.single().reason)
-        assertEquals(ConnectionState.Failed, f.client.desktopState.value.connectionState)
+        assertFalse(relay.closed)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        f.release()
+        await { f.addressedRequests.get() >= 2 && f.listed().meshId == OTHER }
+        // Deleting the newly established group is still terminal.
+        await { !f.client.desktopState.value.viewOnly }
+        f.event("deletemesh", OTHER)
+        f.assertEnded(relay, R.string.device_missing)
     }
 
     @Test fun deletingAnotherOrTheFormerGroupLeavesTheStream() = fixture { f ->
@@ -144,7 +152,8 @@ class AmtAccessLossClientTest {
         f.event("nodemeshchange")
         await { f.listed().meshId == OTHER }
         f.event("deletemesh", MESH)
-        Thread.sleep(500)
+        // The new group must be confirmed before allowing input again.
+        await { !f.client.desktopState.value.viewOnly && f.client.desktopState.value.framebuffer != null }
         assertFalse(relay.closed)
         assertTrue(f.failures.isEmpty())
         assertFalse(f.client.desktopState.value.viewOnly)
@@ -152,19 +161,664 @@ class AmtAccessLossClientTest {
         f.assertEnded(relay, R.string.device_missing)
     }
 
-    private class Relay(val socket: WebSocket) { @Volatile var closed = false }
+    @Test fun anEqualAccountChangeAndASingleListGapPreserveTheStream() = fixture { f ->
+        val relay = f.stream()
+        f.holdAddressed = true
+        f.sendAccount(f.account().put("name", "Renamed"))
+        f.devices.remove(NODE)
+        f.client.refreshDevices()
+        await { f.client.clientState.value.devicePage.returnedCount == 0 }
+        assertFalse(relay.closed)
+        assertNotNull(f.client.desktopState.value.framebuffer)
+        assertTrue(f.client.sendMouseMove(4, 5))
+        assertTrue(f.held.isEmpty())
+    }
 
-    private class Fixture(val client: MeshCentralClient, val scope: CoroutineScope, val direct: Boolean) {
+    @Test fun anUncertainChangeHidesFramesAndReleasesInputUntilViewOnlyIsConfirmed() = fixture { f ->
+        val relay = f.stream()
+        assertTrue(f.client.sendRemoteKey(0x41, true, false))
+        await { relay.input.any { it[0].toInt() == 4 && it[1].toInt() == 1 } }
+        f.holdAddressed = true
+        f.moveDevice()
+        await { f.client.desktopState.value.framebuffer == null && f.client.desktopState.value.viewOnly }
+        await { relay.input.any { it[0].toInt() == 4 && it[1].toInt() == 0 } }
+        assertFalse(f.client.sendMouseMove(4, 5))
+        assertFalse(f.client.sendRemoteKey(0x42, true, false))
+        assertFalse(f.client.requestRemoteRefresh())
+        f.client.setAppLocked(true)
+        f.client.setAppLocked(false)
+        assertNull(f.client.desktopState.value.framebuffer)
+        await { f.held.any { it.optString("id") == NODE } }
+        val restricted = (MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW).toLong()
+        f.meshGrants[OTHER] = restricted
+        f.sendAccount(f.account())
+        f.release()
+        await { f.client.desktopState.value.framebuffer != null }
+        assertTrue(f.client.desktopState.value.viewOnly)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        assertFalse(relay.closed)
+    }
+
+    @Test fun reconnectWaitsForACorrelatedAddressedAnswerAndRetriesAnEmptyResult() = fixture { f ->
+        val relay = f.stream()
+        f.emptyAddressed.set(1)
+        f.holdAddressed = true
+        f.dropControl()
+        await { f.controlOpens.get() == 2 && f.client.desktopState.value.framebuffer == null }
+        assertFalse(f.client.sendRemoteKey(0x41, true, false))
+        await { f.held.any { it.optString("id") == NODE } }
+        f.release()
+        await { f.addressedRequests.get() >= 3 && f.client.desktopState.value.framebuffer != null }
+        assertTrue(f.client.sendMouseMove(4, 5))
+        assertFalse(relay.closed)
+    }
+
+    @Test fun aConfirmedAccountRestrictionWinsAgainstInFlightPositiveReplies() = fixture { f ->
+        val relay = f.stream()
+        f.holdAddressed = true
+        f.moveDevice()
+        await { f.held.any { it.optString("id") == NODE } }
+        f.sendAccount(f.account().put("removeRights", MeshRights.REMOTE_CONTROL))
+        f.assertEnded(relay, R.string.amt_reason_denied)
+        f.release()
+        f.client.reconnectDesktop()
+        assertFalse(f.client.sendMouseMove(4, 5))
+        assertEquals(1, f.relays.size)
+    }
+
+    @Test fun unresolvedAccessExpiresAndALateReplyDoesNotReopenTheSession() = fixture { f ->
+        val relay = f.stream()
+        f.holdAddressed = true
+        f.moveDevice()
+        await { f.client.desktopState.value.framebuffer == null }
+        await(timeoutMillis = 22_000) { relay.closed }
+        f.assertEnded(relay, R.string.amt_error_access_unconfirmed)
+        f.devices[NODE] = f.node(NODE, "Available to the browser").put("meshid", OTHER)
+        f.client.refreshDevices()
+        await { f.listed().name == "Available to the browser" }
+        assertTrue(f.held.isNotEmpty())
+        f.release()
+        f.client.reconnectDesktop()
+        assertEquals(1, f.relays.size)
+        assertFalse(f.client.sendMouseMove(4, 5))
+    }
+
+    @Test fun aUsableAddressedResponseCanArriveAfterFourSeconds() = fixture { f ->
+        val relay = f.stream()
+        f.holdAddressed = true
+        f.moveDevice()
+        await { f.held.any { it.optString("id") == NODE } && f.client.desktopState.value.framebuffer == null }
+        val requests = f.addressedRequests.get()
+        Thread.sleep(4_300)
+        assertEquals(requests, f.addressedRequests.get())
+        f.release()
+        await { f.client.desktopState.value.framebuffer != null }
+        assertFalse(relay.closed)
+        assertTrue(f.client.sendMouseMove(4, 5))
+    }
+
+    @Test fun updatedServerAndUserInfoChangeAnOpenSession() = fixture { f ->
+        val relay = f.stream()
+        f.control!!.send("""{"action":"serverinfo","serverinfo":{"maxdeviceview":50,"features2":8192}}""")
+        await { f.client.desktopState.value.viewOnly }
+        assertNotNull(f.client.desktopState.value.framebuffer)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        f.control!!.send("""{"action":"serverinfo","serverinfo":{"maxdeviceview":50}}""")
+        await { f.client.clientState.value.serverCapabilities.features2 == null }
+        assertTrue(f.client.desktopState.value.viewOnly)
+        assertNotNull(f.client.desktopState.value.framebuffer)
+        f.control!!.send("""{"action":"serverinfo","serverinfo":{"maxdeviceview":50,"features2":0}}""")
+        await { !f.client.desktopState.value.viewOnly }
+        f.control!!.send(JSONObject().put("action", "userinfo").put("userinfo",
+            f.account().put("removeRights", MeshRights.REMOTE_CONTROL)).toString())
+        f.assertEnded(relay, R.string.amt_reason_denied)
+    }
+
+    @Test fun ordinaryAndAddressedPositiveRowsCanInvalidateAndRefreshNodeRights() = fixture(direct = true) { f ->
+        val relay = f.stream()
+        f.devices[NODE] = f.node(NODE, "Unreadable").put("links",
+            JSONObject().put(USER, JSONObject().put("rights", "invalid")))
+        f.client.refreshDevices()
+        await { f.listed().name == "Unreadable" && f.client.desktopState.value.framebuffer == null }
+        assertFalse(f.client.sendMouseMove(4, 5))
+        f.devices[NODE] = f.node(NODE, "Fresh addressed device")
+        val observed = runBlocking { f.client.resolveDevice(NODE, refresh = true, timeoutMillis = 8_000) }
+        assertEquals("Fresh addressed device", observed?.name)
+        await { f.client.desktopState.value.framebuffer != null }
+        assertTrue(f.client.sendMouseMove(4, 5))
+        assertFalse(relay.closed)
+    }
+
+    @Test fun extraSignInCanAskForTwoFactorAndAcceptOneCodeWithoutReplacingPrimary() = fixture(global = true) { f ->
+        val relay = f.stream()
+        val primary = f.control
+        f.probeClose = """{"action":"close","cause":"noauth","msg":"tokenrequired","email2fa":true}"""
+        f.expectProbe.set(true)
+        val account = f.accountWithMeshAccess()
+        f.sendAccount(account)
+        await { f.client.amtSignInPrompt.value?.challenge?.email == true && relay.closed }
+        assertTrue(f.client.clientState.value.socketConnected)
+        assertTrue(f.control === primary)
+        f.probeClose = null
+        f.probeAccount = account
+        f.expectProbe.set(true)
+        f.client.submitAmtSignIn(null, "123456")
+        await { f.client.amtSignInPrompt.value == null }
+        assertEquals(UiText.Resource(R.string.login_status_authenticated), f.client.amtSignInResult.value?.reason)
+        assertEquals(listOf(false, true), f.probeHasCode.toList())
+        assertEquals(1, f.relays.size)
+        assertNotNull(f.client.connectAmtDesktop(f.listed()))
+        await { f.relays.size == 2 && f.client.desktopState.value.framebuffer != null }
+        assertTrue(f.client.desktopState.value.viewOnly)
+        assertEquals(2, f.probeOpens.get())
+        assertTrue(f.control === primary)
+    }
+
+    @Test fun manualTwoFactorCanReadTheMissingPrimaryPairAfterTheDesktopEnds() = fixture(limit = 1) { f ->
+        f.requestTwoFactorWithChangedMeshRights()
+        f.holdRestoration = true
+        f.client.submitAmtSignIn(null, "123456")
+        await { f.held.any { it.optString("responseid").endsWith("-events") } }
+        assertTrue(f.client.amtSignInPrompt.value?.busy == true)
+        assertNull(f.client.amtSignInResult.value)
+        assertEquals(1, f.relays.size)
+        f.release()
+        await { f.client.amtSignInPrompt.value == null && f.client.amtSignInResult.value != null }
+        assertEquals(UiText.Resource(R.string.login_status_authenticated), f.client.amtSignInResult.value?.reason)
+        assertEquals(listOf(false, true), f.probeHasCode.toList())
+        f.stream(viewOnly = true)
+        assertEquals(2, f.relays.size)
+        assertEquals(1, f.controlOpens.get())
+    }
+
+    @Test fun manualTwoFactorTimesOutWaitingForThePrimaryPairAndReleasesBrowsing() = fixture(limit = 1) { f ->
+        f.requestTwoFactorWithChangedMeshRights()
+        f.holdRestoration = true
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        f.client.submitAmtSignIn(null, "123456")
+        await { f.held.any { it.optString("responseid").endsWith("-events") } }
+        val late = f.held.first { it.optString("responseid").endsWith("-events") }
+        f.devices[NODE] = f.node(NODE, "Browse after verification")
+        f.client.searchDevices("Browse after verification", collectAll = false)
+        await(timeoutMillis = 22_000) {
+            f.client.amtSignInPrompt.value?.let {
+                !it.busy && it.reason == UiText.Resource(R.string.amt_error_access_unconfirmed)
+            } == true
+        }
+        val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
+        assertTrue("The held primary read ended after only ${elapsed} ms", elapsed >= 17_000)
+        await { f.listed().name == "Browse after verification" }
+        f.deliver(late)
+        assertNull(f.client.amtSignInResult.value)
+        assertEquals(listOf(false, true), f.probeHasCode.toList())
+        assertEquals(1, f.relays.size)
+    }
+
+    @Test fun dismissingManualTwoFactorReleasesItsPendingPrimaryRead() = fixture(limit = 1) { f ->
+        f.requestTwoFactorWithChangedMeshRights()
+        f.holdRestoration = true
+        f.client.submitAmtSignIn(null, "123456")
+        await { f.held.any { it.optString("responseid").endsWith("-events") } }
+        val late = f.held.first { it.optString("responseid").endsWith("-events") }
+        f.client.dismissAmtSignIn()
+        f.devices[NODE] = f.node(NODE, "Browse after dismissal")
+        f.client.searchDevices("Browse after dismissal", collectAll = false)
+        await { f.listed().name == "Browse after dismissal" }
+        f.deliver(late)
+        assertNull(f.client.amtSignInPrompt.value)
+        assertNull(f.client.amtSignInResult.value)
+        assertEquals(listOf(false, true), f.probeHasCode.toList())
+        assertEquals(1, f.relays.size)
+    }
+
+    @Test fun terminalManualSignInResultsCloseThePromptAndAreReportedOnce() = fixture(global = true) { f ->
+        f.stream()
+        f.probeClose = """{"action":"close","cause":"noauth","msg":"tokenrequired"}"""
+        f.expectProbe.set(true)
+        f.sendAccount(f.accountWithMeshAccess())
+        await { f.client.amtSignInPrompt.value?.challenge != null }
+        // A bad password can be corrected; the policy refusal on the following request is terminal.
+        f.probeClose = """{"action":"close","cause":"noauth","msg":"noauth-2a"}"""
+        f.expectProbe.set(true)
+        f.client.submitAmtSignIn(null, "123456")
+        await { f.client.amtSignInPrompt.value?.passwordRequired == true && f.client.amtSignInPrompt.value?.busy == false }
+        assertNull(f.client.amtSignInResult.value)
+        f.probeClose = """{"action":"close","cause":"notools"}"""
+        f.expectProbe.set(true)
+        f.client.submitAmtSignIn("synthetic-corrected-password", null)
+        await { f.client.amtSignInResult.value != null }
+        assertNull(f.client.amtSignInPrompt.value)
+        val result = checkNotNull(f.client.amtSignInResult.value)
+        assertEquals(NODE, result.nodeId)
+        assertEquals(UiText.Resource(R.string.runtime_auth_tools_disabled), f.client.consumeAmtSignInResult(result))
+        assertNull(f.client.consumeAmtSignInResult(result))
+        assertTrue(f.client.clientState.value.socketConnected)
+        assertEquals(1, f.relays.size)
+    }
+
+    @Test fun manualSignInAsAnotherAccountCannotAuthorizeReopening() = fixture(global = true) { f ->
+        f.stream()
+        f.probeClose = """{"action":"close","cause":"noauth","msg":"tokenrequired"}"""
+        f.expectProbe.set(true)
+        val account = f.accountWithMeshAccess()
+        f.sendAccount(account)
+        await { f.client.amtSignInPrompt.value?.challenge != null }
+        f.probeClose = null
+        f.probeAccount = account.put("_id", "user//different")
+        f.expectProbe.set(true)
+        f.client.submitAmtSignIn(null, "123456")
+        await { f.client.amtSignInResult.value?.reason == UiText.Resource(R.string.relay_sign_in_required) }
+        assertNull(f.client.amtSignInPrompt.value)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        assertEquals(1, f.relays.size)
+        assertTrue(f.client.clientState.value.socketConnected)
+    }
+
+    @Test fun aTemporaryAdditionalSignInFailureCanRetryWithoutAnOtp() = fixture(global = true) { f ->
+        val relay = f.stream()
+        val primary = f.control
+        val account = f.accountWithMeshAccess()
+        f.probeAccount = account
+        f.temporaryProbes.set(1)
+        f.expectProbe.set(true)
+        f.sendAccount(account)
+        await { f.probeOpens.get() == 2 && f.client.desktopState.value.framebuffer != null && f.client.desktopState.value.viewOnly }
+        assertEquals(listOf(false, false), f.probeHasCode.toList())
+        assertFalse(relay.closed)
+        assertTrue(f.control === primary)
+    }
+
+    @Test fun aDisputedLinkIsReconciledWhenPrimaryMeshesArriveFirst() = reconcilePrimaryAndSignIn(meshesFirst = true)
+
+    @Test fun aDisputedLinkIsReconciledWhenTheAddressedNodeArrivesFirst() = reconcilePrimaryAndSignIn(meshesFirst = false)
+
+    private fun reconcilePrimaryAndSignIn(meshesFirst: Boolean) = fixture { f ->
+        val relay = f.stream()
+        val primary = f.control
+        f.meshGrants[MESH] = (MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW).toLong()
+        val account = f.account()
+        f.probeAccount = account
+        f.expectProbe.set(true)
+        f.holdAddressed = true
+        f.holdProofMeshes = true
+        f.sendEvent(JSONObject().put("action", "accountchange").put("account", account).put("noact", 1))
+        await { f.held.any(f::proofMeshes) && f.held.any { it.optString("id") == NODE } }
+        val mesh = f.held.first(f::proofMeshes)
+        val node = f.held.first { it.optString("id") == NODE }
+        assertNull(f.client.desktopState.value.framebuffer)
+        f.deliver(if (meshesFirst) mesh else node)
+        assertEquals(0, f.probeOpens.get())
+        f.holdAddressed = false
+        f.holdProofMeshes = false
+        f.deliver(if (meshesFirst) node else mesh)
+        await { f.probeOpens.get() == 1 && f.client.desktopState.value.framebuffer != null }
+        assertTrue(f.client.desktopState.value.viewOnly)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        assertFalse(relay.closed)
+        assertTrue(f.control === primary)
+    }
+
+    @Test fun aSignInThatNeedsAControlReadCanBeConfirmedAfterThatRead() = fixture { f ->
+        f.meshGrants[MESH] = (MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW).toLong()
+        val restricted = f.account()
+        f.sendAccount(restricted)
+        f.devices[NODE] = f.node(NODE, "View-only workstation")
+        f.client.refreshDevices()
+        await { f.listed().name == "View-only workstation" }
+        val relay = f.stream(viewOnly = true)
+
+        f.meshGrants[MESH] = MeshRights.REMOTE_CONTROL.toLong()
+        f.probeAccount = f.account()
+        f.expectProbe.set(true)
+        f.expectFollowUpProbe.set(true)
+        f.holdProofMeshes = true
+        f.sendAccount(restricted.put("removeRights", "unknown"))
+        await { f.probeOpens.get() == 1 && f.held.any(f::proofMeshes) }
+        assertNull(f.client.desktopState.value.framebuffer)
+        f.holdProofMeshes = false
+        f.deliver(f.held.first(f::proofMeshes))
+        await { f.probeOpens.get() == 2 && f.client.desktopState.value.framebuffer != null }
+        assertEquals(listOf(false, false), f.probeHasCode.toList())
+        assertEquals(1, f.controlOpens.get())
+        assertTrue(f.client.desktopState.value.viewOnly)
+        assertFalse(relay.closed)
+    }
+
+    @Test fun changedPrimaryEvidenceAllowsTheRemainingSignInAfterAnUnresolvedPair() = fixture { f ->
+        val relay = f.stream()
+        val viewOnly = (MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW).toLong()
+        f.meshGrants[MESH] = viewOnly
+        val account = f.account()
+        f.probeAccount = account
+        f.probeMeshGrants = f.meshGrants.toMap()
+        f.meshGrants[MESH] = MeshRights.REMOTE_VIEW.toLong()
+        f.holdProofMeshes = true
+        f.expectProbe.set(true)
+        f.expectFollowUpProbe.set(true)
+        f.sendEvent(JSONObject().put("action", "accountchange").put("account", account).put("noact", 1))
+
+        await { f.held.any(f::proofMeshes) }
+        f.deliver(f.held.first(f::proofMeshes))
+        await { f.probeOpens.get() == 1 && f.held.any(f::proofMeshes) }
+        f.deliver(f.held.first(f::proofMeshes)) // Re-reading the same permissions does not spend the remaining attempt.
+        await { f.held.any(f::proofMeshes) }
+        assertEquals(1, f.probeOpens.get())
+        assertNull(f.client.desktopState.value.framebuffer)
+        f.meshGrants[MESH] = viewOnly
+        f.holdProofMeshes = false
+        f.deliver(f.held.first(f::proofMeshes))
+
+        await { f.probeOpens.get() == 2 && f.client.desktopState.value.framebuffer != null }
+        assertEquals(listOf(false, false), f.probeHasCode.toList())
+        assertTrue(f.client.desktopState.value.viewOnly)
+        assertFalse(relay.closed)
+    }
+
+    @Test fun addressedReadWaitsForTheEventSubscriptionAtPageSizeOne() = fixture(limit = 1) { f ->
+        val relay = f.stream()
+        f.holdRestoration = true
+        f.moveDevice()
+        await { f.held.any { it.optString("responseid").endsWith("-events") } }
+        assertNull(f.client.desktopState.value.framebuffer)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        f.client.refreshDevices()
+        f.release()
+        await { f.client.desktopState.value.framebuffer != null && f.listed().meshId == OTHER }
+        assertTrue(f.client.sendMouseMove(4, 5))
+        assertFalse(relay.closed)
+    }
+
+    @Test fun closingDuringSubscriptionRestoreReleasesTheBrowserQueue() = fixture(limit = 1) { f ->
+        val relay = f.stream()
+        f.holdRestoration = true
+        f.moveDevice()
+        await { f.held.any { it.optString("responseid").endsWith("-events") } }
+        f.client.disconnectDesktop()
+        f.devices[NODE] = f.node(NODE, "Browser after cancellation").put("meshid", OTHER)
+        f.client.refreshDevices()
+        await { relay.closed && f.listed().name == "Browser after cancellation" }
+        f.release()
+        assertFalse(f.client.sendMouseMove(4, 5))
+        assertEquals(1, f.relays.size)
+    }
+
+
+    @Test fun ordinaryOneRowNavigationRechecksTheOffPageDesktopAndKeepsTheBrowserRequest() = fixture(limit = 1) { f ->
+        val relay = f.stream()
+        f.devices[SECOND] = f.node(SECOND, "Second row")
+        f.client.refreshDevices()
+        await { f.client.clientState.value.devicePage.hasNext }
+        f.holdRestoration = true
+        f.client.changeDevicePage(forward = true)
+        await { f.client.clientState.value.devicePage.skip == 1 && f.held.any { it.optString("responseid").endsWith("-events") } }
+        assertNull(f.client.desktopState.value.framebuffer)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        f.client.refreshDevices() // Queued behind the reset and allowed to replace coverage again.
+        f.release()
+        await { f.client.clientState.value.devicePage.skip == 1 && f.client.desktopState.value.framebuffer != null && f.covers(NODE) }
+        assertTrue(f.client.clientState.value.devicePage.nodeIds.orEmpty().contains(SECOND))
+        assertFalse(relay.closed)
+        f.event("removenode")
+        f.assertEnded(relay, R.string.device_missing)
+    }
+
+
+    @Test fun aCompletePairFromBeforeTheCoverageLossCannotRestoreTheDesktop() = fixture(limit = 1) { f ->
+        val relay = f.stream()
+        f.devices[SECOND] = f.node(SECOND, "Second row")
+        f.client.refreshDevices()
+        await { f.client.clientState.value.devicePage.hasNext }
+        val resets = f.subscriptionResets.get()
+        f.holdProofMeshes = true
+        f.moveDevice()
+        await { f.held.any(f::proofMeshes) && f.subscriptionResets.get() > resets }
+        val stale = f.held.first(f::proofMeshes)
+        f.client.changeDevicePage(forward = true)
+        await { f.client.clientState.value.devicePage.skip == 1 }
+        f.client.changeDevicePage(forward = false)
+        await { f.client.clientState.value.devicePage.skip == 0 }
+        f.deliver(stale)
+        f.devices[NODE] = f.node(NODE, "Current page").put("meshid", OTHER)
+        f.client.refreshDevices()
+        await { f.listed().name == "Current page" && f.held.any(f::proofMeshes) }
+        assertNull(f.client.desktopState.value.framebuffer)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        f.release()
+        await { f.client.desktopState.value.framebuffer != null }
+        assertTrue(f.client.sendMouseMove(4, 5))
+        assertFalse(relay.closed)
+    }
+
+    @Test fun aSafeAddressedReadKeepsTheDesktopAndAnUntrackedCallbackRequiresNewProof() = fixture(limit = 1) { f ->
+        val relay = f.stream()
+        f.holdAddressed = true
+        val lookup = f.scope.async { f.client.resolveDevice(NODE, refresh = true, timeoutMillis = 8_000) }
+        await { f.held.any { it.optString("id") == NODE } }
+        val completedRequest = f.held.first { it.optString("id") == NODE }
+        assertNotNull(f.client.desktopState.value.framebuffer)
+        assertTrue(f.client.sendMouseMove(4, 5))
+        f.release()
+        assertEquals(NODE, runBlocking { lookup.await() }?.nodeId)
+        f.holdProofMeshes = true
+        val resets = f.subscriptionResets.get()
+        f.deliver(completedRequest)
+        await { f.held.any(f::proofMeshes) && f.subscriptionResets.get() > resets }
+        assertNull(f.client.desktopState.value.framebuffer)
+        assertFalse(f.client.sendMouseMove(4, 5))
+        f.release()
+        await { f.client.desktopState.value.framebuffer != null }
+        assertFalse(relay.closed)
+    }
+
+    @Test fun aCoverageLossInvalidatesThePendingManualProof() = fixture(global = true, limit = 1) { f ->
+        f.stream()
+        f.devices[SECOND] = f.node(SECOND, "Second row")
+        f.client.refreshDevices()
+        await { f.client.clientState.value.devicePage.hasNext }
+        f.probeClose = """{"action":"close","cause":"noauth","msg":"tokenrequired"}"""
+        f.expectProbe.set(true)
+        val account = f.accountWithMeshAccess()
+        f.sendAccount(account)
+        await { f.client.amtSignInPrompt.value?.challenge != null }
+        f.probeClose = null
+        f.probeAccount = account
+        f.holdProbeMeshes = true
+        f.expectProbe.set(true)
+        f.client.submitAmtSignIn(null, "123456")
+        await { f.probeAwaitingMeshes.get() && f.client.amtSignInPrompt.value?.busy == true }
+        f.client.changeDevicePage(forward = true)
+        await { f.client.clientState.value.devicePage.skip == 1 && f.client.amtSignInPrompt.value?.busy == false }
+        assertEquals(UiText.Resource(R.string.amt_error_access_unconfirmed), f.client.amtSignInPrompt.value?.reason)
+        assertNull(f.client.amtSignInResult.value)
+        assertEquals(listOf(false, true), f.probeHasCode.toList())
+    }
+
+
+    @Test fun delayedAddressedCallbacksQueueOnePageRepairForTheLatestIntent() = fixture(limit = 1) { f ->
+        val relay = f.stream()
+        f.holdAddressed = true
+        val lookup = f.scope.async { f.client.resolveDevice(NODE, refresh = true, timeoutMillis = 8_000) }
+        await { f.held.any { it.optString("id") == NODE } }
+        val addressed = f.held.first { it.optString("id") == NODE }
+        f.release()
+        assertEquals(NODE, runBlocking { lookup.await() }?.nodeId)
+        f.holdBrowserPage = true
+        f.client.refreshDevices()
+        await { f.held.any(f::browserPage) }
+        val firstPage = f.held.first(f::browserPage)
+        f.deliver(addressed)
+        f.deliver(addressed)
+        f.deliver(firstPage)
+        await { f.held.any(f::browserPage) }
+        val repair = f.held.first(f::browserPage)
+        assertTrue(repair.optString("responseid") != firstPage.optString("responseid"))
+        assertEquals(firstPage.optInt("skip"), repair.optInt("skip"))
+        assertEquals(firstPage.optString("filter"), repair.optString("filter"))
+        f.client.searchDevices("Workstation", collectAll = false)
+        f.deliver(addressed)
+        f.deliver(addressed)
+        f.deliver(repair)
+        await { f.held.any(f::browserPage) }
+        val latest = f.held.single(f::browserPage)
+        assertEquals("workstation", latest.optString("filter"))
+        assertTrue(latest.optString("responseid") != repair.optString("responseid"))
+        assertNull(f.client.desktopState.value.framebuffer)
+        f.release()
+        await { f.client.clientState.value.devicePage.filter == "workstation" && f.client.desktopState.value.framebuffer != null }
+        assertTrue(f.client.sendMouseMove(4, 5))
+        assertFalse(relay.closed)
+    }
+
+    @Test fun aConfirmedAccountRefusalStillAppliesToTheNextDesktopOnTheSameSocket() = fixture { f ->
+        val relay = f.stream()
+        val primary = f.control
+        f.probeAccount = f.account().put("removeRights", MeshRights.REMOTE_CONTROL)
+        f.expectProbe.set(true)
+        f.sendAccount(f.account().put("removeRights", "unknown"))
+        f.assertEnded(relay, R.string.amt_reason_denied)
+        assertEquals(1, f.probeOpens.get())
+        assertNotNull(f.client.connectAmtDesktop(f.listed()))
+        await { f.client.desktopState.value.connectionState == ConnectionState.Failed }
+        assertNull(f.client.desktopState.value.framebuffer)
+        assertEquals(1, f.relays.size)
+        assertTrue(f.control === primary)
+        f.sendAccount(f.account())
+        f.devices[NODE] = f.node(NODE, "Current account")
+        f.client.refreshDevices()
+        await { f.listed().name == "Current account" }
+        f.stream()
+        assertEquals(2, f.relays.size)
+    }
+
+    @Test fun aConfirmedZeroMaskKeepsTheDesktopViewOnlyOnTheSameConnection() = fixture { f ->
+        val view = JSONObject().put("rights", MeshRights.REMOTE_VIEW)
+        val account = f.account().apply { getJSONObject("links").put(NODE, view) }
+        f.devices[NODE] = f.node(NODE, "View-only workstation")
+            .put("links", JSONObject().put(USER, view))
+        f.sendAccount(account)
+        f.client.refreshDevices()
+        await { f.listed().name == "View-only workstation" }
+        val first = f.stream()
+
+        f.probeAccount = f.account().apply { getJSONObject("links").put(NODE, view) }.put("removeRights", 0)
+        f.expectProbe.set(true)
+        f.sendAccount(account.put("removeRights", "unknown"))
+        await { f.probeOpens.get() == 1 && f.client.desktopState.value.framebuffer != null && f.client.desktopState.value.viewOnly }
+        assertFalse(f.client.sendMouseMove(4, 5))
+        assertFalse(first.closed)
+        f.client.disconnectDesktop()
+        await { first.closed }
+        assertTrue(f.stream(viewOnly = true) !== first)
+        assertEquals(1, f.controlOpens.get())
+        assertEquals(1, f.probeOpens.get())
+    }
+
+    @Test fun aNewDesktopOnTheSameConnectionRetainsConfirmedViewOnly() = fixture(global = true) { f ->
+        val first = f.stream()
+        val primary = f.control
+        val account = f.accountWithMeshAccess(MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW)
+        f.probeAccount = account
+        f.expectProbe.set(true)
+        f.sendAccount(account)
+        await { f.probeOpens.get() == 1 && f.client.desktopState.value.framebuffer != null && f.client.desktopState.value.viewOnly }
+        f.client.disconnectDesktop()
+        await { first.closed }
+        assertTrue(f.stream(viewOnly = true) !== first)
+        assertEquals(2, f.relays.size)
+        assertEquals(1, f.probeOpens.get())
+        assertTrue(f.control === primary)
+    }
+
+    @Test fun sessionLimitIsAFinalProofRefusalWithItsOwnReason() = fixture(global = true) { f ->
+        val relay = f.stream()
+        f.probeClose = """{"action":"stopped","msg":"Session count exceed"}"""
+        f.expectProbe.set(true)
+        f.sendAccount(f.accountWithMeshAccess())
+        f.assertEnded(relay, R.string.runtime_auth_session_limit)
+        assertEquals(1, f.probeOpens.get())
+        assertNull(f.client.amtSignInPrompt.value)
+        assertTrue(f.client.clientState.value.socketConnected)
+    }
+
+    @Test fun committedPrimaryAccountRestrictionClosesAManualPrompt() = fixture(global = true) { f ->
+        f.stream()
+        f.probeClose = """{"action":"close","cause":"noauth","msg":"tokenrequired"}"""
+        f.expectProbe.set(true)
+        val account = f.accountWithMeshAccess()
+        f.sendAccount(account)
+        await { f.client.amtSignInPrompt.value?.challenge != null }
+        f.control!!.send(JSONObject().put("action", "userinfo").put("userinfo",
+            account.put("removeRights", MeshRights.REMOTE_CONTROL)).toString())
+        await { f.client.amtSignInResult.value != null }
+        assertEquals(UiText.Resource(R.string.amt_reason_denied), f.client.amtSignInResult.value?.reason)
+        assertNull(f.client.amtSignInPrompt.value)
+        assertEquals(1, f.probeOpens.get())
+    }
+
+    @Test fun changedGlobalAdminMembershipIsCheckedOnAFreshSignIn() = fixture(global = true) { f ->
+        val relay = f.stream()
+        val primary = f.control
+        f.expectProbe.set(true)
+        f.sendAccount(f.account().put("links", JSONObject()))
+        await { f.client.desktopState.value.framebuffer == null }
+        f.assertEnded(relay, R.string.amt_reason_denied)
+        assertEquals(1, f.probeOpens.get())
+        assertTrue(f.control === primary)
+        assertTrue(f.client.clientState.value.socketConnected)
+    }
+
+    @Test fun switchingAccountsClearsAPendingCheckAndItsLateAnswers() = fixture { f ->
+        val relay = f.stream()
+        f.holdAddressed = true
+        f.moveDevice()
+        await { f.held.any { it.optString("id") == NODE } }
+        f.client.login(f.server.url("/").toString(), "another", "synthetic-password")
+        await { relay.closed && f.client.desktopState.value.transport != DesktopTransport.IntelAmt }
+        await { f.controlOpens.get() == 2 }
+        f.release()
+        assertTrue(f.failures.isEmpty())
+        assertFalse(f.client.sendMouseMove(4, 5))
+    }
+
+    private class Relay(val socket: WebSocket) {
+        @Volatile var closed = false
+        val input = CopyOnWriteArrayList<ByteString>()
+    }
+
+    private class Fixture(val client: MeshCentralClient, val scope: CoroutineScope, val direct: Boolean,
+        val global: Boolean, val limit: Int) {
         val server = MockWebServer()
         @Volatile var control: WebSocket? = null
         val controlOpens = java.util.concurrent.atomic.AtomicInteger()
+        val probeOpens = java.util.concurrent.atomic.AtomicInteger()
+        val expectProbe = java.util.concurrent.atomic.AtomicBoolean()
+        val expectFollowUpProbe = java.util.concurrent.atomic.AtomicBoolean()
         @Volatile var holdNodes = false
+        @Volatile var holdAddressed = false
+        @Volatile var probeClose: String? = null
+        @Volatile var probeAccount: JSONObject? = null
+        @Volatile var probeMeshGrants: Map<String, Long>? = null
+        @Volatile var holdRestoration = false
+        @Volatile var holdBrowserPage = false
+        @Volatile var holdProofMeshes = false
+        @Volatile var holdProbeMeshes = false
+        val probeAwaitingMeshes = java.util.concurrent.atomic.AtomicBoolean()
+        val subscriptionResets = java.util.concurrent.atomic.AtomicInteger()
+        @Volatile private var visibleNodes: Set<String>? = null
+        fun covers(id: String) = visibleNodes?.contains(id) ?: true
+        val temporaryProbes = java.util.concurrent.atomic.AtomicInteger()
+        val probeHasCode = CopyOnWriteArrayList<Boolean>()
+        val emptyAddressed = java.util.concurrent.atomic.AtomicInteger()
+        val addressedRequests = java.util.concurrent.atomic.AtomicInteger()
         @Volatile var streamOnOpen = true
         val held = CopyOnWriteArrayList<JSONObject>()
         val relays = CopyOnWriteArrayList<Relay>()
         val failures = CopyOnWriteArrayList<AmtSessionFailure>()
         /** The server's devices, in its order. */
         val devices = java.util.Collections.synchronizedMap(LinkedHashMap<String, JSONObject>())
+        val meshGrants = java.util.concurrent.ConcurrentHashMap(
+            if (global) emptyMap() else mapOf(MESH to 0xFFFFFFFFL, OTHER to 0xFFFFFFFFL),
+        )
 
         private fun links() = JSONObject().put(USER, JSONObject().put("rights", 0xFFFFFFFFL))
         /** With [direct], the account's rights are on the device itself and its groups grant nothing. */
@@ -172,12 +826,52 @@ class AmtAccessLossClientTest {
             .put("mtype", 2).put("agent", JSONObject().put("id", 3).put("caps", 15))
             .put("intelamt", JSONObject().put("state", 2).put("ver", "16.1.25").put("sku", 16392).put("tls", 0).put("user", "admin"))
             .apply { if (direct) put("links", links()) }
-        private fun meshes(request: JSONObject? = null) = JSONObject().put("action", "meshes").put("meshes", JSONArray().apply {
-            listOf(MESH, OTHER).forEach { put(JSONObject().put("_id", it).put("name", it).put("mtype", 2).put("links", if (direct) JSONObject() else links())) }
-        }).apply {
-            // The control broker correlates requested mesh snapshots; only the startup message is unsolicited.
-            request?.optString("responseid")?.takeIf { it.isNotBlank() }?.let { put("responseid", it) }
-        }.toString()
+        private fun meshes(request: JSONObject? = null, probe: Boolean = false) =
+            JSONObject().put("action", "meshes").put("meshes", JSONArray().apply {
+                val grants = if (probe) probeMeshGrants ?: meshGrants else meshGrants
+                if (!direct) grants.forEach { (id, rights) ->
+                    put(JSONObject().put("_id", id).put("name", id).put("mtype", 2)
+                        .put("links", JSONObject().put(USER, JSONObject().put("rights", rights))))
+                }
+            }).apply {
+                request?.optString("tag")?.takeIf { it.isNotBlank() }?.let { put("tag", it) }
+            }.toString()
+
+        fun account() = JSONObject().put("_id", USER).put("name", "lab").put("links", JSONObject().apply {
+            if (direct) put(NODE, JSONObject().put("rights", 0xFFFFFFFFL))
+            else if (global) put("ugrp//administrators", JSONObject().put("rights", 0))
+            else meshGrants.forEach { (id, rights) -> put(id, JSONObject().put("rights", rights)) }
+        }).apply { if (global) put("siteadmin", 0xFFFFFFFFL) }
+
+        fun sendAccount(account: JSONObject) = sendEvent(JSONObject().put("action", "accountchange")
+            .put("userid", "user//administrator").put("account", account))
+
+        fun requestTwoFactorWithChangedMeshRights() {
+            meshGrants[MESH] = (MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW).toLong()
+            val restricted = account()
+            sendAccount(restricted)
+            devices[NODE] = node(NODE, "View-only workstation")
+            client.refreshDevices()
+            await { listed().name == "View-only workstation" }
+            val first = stream(viewOnly = true)
+            meshGrants[MESH] = MeshRights.REMOTE_CONTROL.toLong()
+            probeClose = """{"action":"close","cause":"noauth","msg":"tokenrequired","email2fa":true}"""
+            expectProbe.set(true)
+            sendAccount(restricted.put("removeRights", "unknown"))
+            await { client.amtSignInPrompt.value?.challenge?.email == true && first.closed }
+            control!!.send("""{"action":"serverinfo","serverinfo":{"maxdeviceview":$limit,"features2":8192}}""")
+            await { client.clientState.value.serverCapabilities.features2 == 8192L }
+            probeClose = null
+            probeAccount = account()
+            expectProbe.set(true)
+        }
+
+        fun accountWithMeshAccess(rights: Int = MeshRights.REMOTE_CONTROL): JSONObject {
+            meshGrants[MESH] = rights.toLong()
+            return account().put("links", JSONObject().put(MESH, JSONObject().put("rights", rights)))
+        }
+
+        fun sendEvent(event: JSONObject) = control!!.send(JSONObject().put("action", "event").put("event", event).toString())
 
         fun listed(): MeshDevice = client.clientState.value.devices.first { it.nodeId == NODE }
         fun event(action: String, mesh: String = MESH) = control!!.send(JSONObject().put("action", "event").put("event", when (action) {
@@ -188,22 +882,51 @@ class AmtAccessLossClientTest {
             else -> JSONObject().put("action", action).put("node", node(NODE, "Workstation"))
         }).toString())
 
+        fun moveDevice() {
+            devices[NODE] = node(NODE, "Moved").put("meshid", OTHER)
+            event("nodemeshchange")
+        }
+
         fun dropControl() { control!!.close(1000, null) }
+
+        fun browserPage(request: JSONObject) = request.optString("action") == "nodes" &&
+            request.optString("responseid").startsWith("android-nodes-")
+
+        fun proofMeshes(request: JSONObject) = request.optString("action") == "meshes" &&
+            request.optString("tag").startsWith("android-snapshot-rpc-")
+
+        fun deliver(request: JSONObject) {
+            held.remove(request)
+            control!!.send(if (request.optString("action") == "meshes") meshes(request) else answer(request))
+        }
 
         /** Answers the held requests late, in order. */
         fun release() {
             holdNodes = false
-            held.forEach { control!!.send(if (it.optString("action") == "meshes") meshes(it) else answer(it)) }
-            held.clear()
+            holdAddressed = false
+            holdRestoration = false
+            holdBrowserPage = false
+            holdProofMeshes = false
+            held.forEach(::deliver)
         }
 
-        private fun answer(request: JSONObject): String {
+        private fun answer(request: JSONObject, onPrimary: Boolean = true): String {
             val id = request.optString("id").takeIf { it.isNotEmpty() }
-            val all = synchronized(devices) { devices.values.toList() }.filter { id == null || it.getString("_id") == id }
-            return JSONObject().put("action", "nodes").put("responseid", request.optString("responseid")).put("skip", 0)
-                .put("limit", LIMIT).put("filter", request.optString("filter")).put("totalcount", all.size)
+            val skip = request.optInt("skip")
+            val filter = request.optString("filter")
+            val all = if (id == NODE && emptyAddressed.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0) emptyList()
+                else synchronized(devices) { devices.values.toList() }.filter {
+                    (id == null || it.getString("_id") == id) && it.getString("name").contains(filter, ignoreCase = true)
+                }
+            val page = all.drop(skip).take(limit)
+            if (onPrimary) {
+                visibleNodes = page.map { it.getString("_id") }.toSet().takeUnless { skip == 0 && page.size < limit }
+                if (request.optString("responseid").endsWith("-events")) subscriptionResets.incrementAndGet()
+            }
+            return JSONObject().put("action", "nodes").put("responseid", request.optString("responseid")).put("skip", skip)
+                .put("limit", limit).put("filter", filter).put("totalcount", all.size)
                 .put("nodes", JSONObject().apply {
-                    all.take(LIMIT).groupBy { it.getString("meshid") }.forEach { (mesh, nodes) -> put(mesh, JSONArray(nodes)) }
+                    page.groupBy { it.getString("meshid") }.forEach { (mesh, nodes) -> put(mesh, JSONArray(nodes)) }
                 }).toString()
         }
 
@@ -219,6 +942,9 @@ class AmtAccessLossClientTest {
                                 relay = Relay(webSocket).also { relays += it }
                                 if (streamOnOpen) handshake.forEach { webSocket.send(it.toByteString()) }
                             }
+                            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                                if (bytes.size == 8 && bytes[0].toInt() == 4 || bytes.size == 6 && bytes[0].toInt() == 5) relay.input += bytes
+                            }
                             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { relay.closed = true; webSocket.close(1000, null) }
                             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { relay.closed = true }
                             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { relay.closed = true }
@@ -226,19 +952,44 @@ class AmtAccessLossClientTest {
                     }
                     return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
                         override fun onOpen(webSocket: WebSocket, response: Response) {
-                            control = webSocket
-                            controlOpens.incrementAndGet()
-                            webSocket.send("""{"action":"serverinfo","serverinfo":{"maxdeviceview":$LIMIT,"features2":0}}""")
-                            webSocket.send("""{"action":"userinfo","userinfo":{"_id":"$USER","name":"lab"}}""")
-                            webSocket.send(meshes())
+                            val probe = expectProbe.compareAndSet(true, false)
+                            if (probe) {
+                                probeOpens.incrementAndGet()
+                                if (expectFollowUpProbe.compareAndSet(true, false)) expectProbe.set(true)
+                                probeHasCode += request.getHeader("x-meshauth").orEmpty().count { it == ',' } == 2
+                                if (temporaryProbes.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0) {
+                                    expectProbe.set(true)
+                                    webSocket.close(1000, null)
+                                    return
+                                }
+                                probeClose?.let { webSocket.send(it); return }
+                            } else {
+                                control = webSocket
+                                controlOpens.incrementAndGet()
+                            }
+                            webSocket.send("""{"action":"serverinfo","serverinfo":{"maxdeviceview":$limit,
+                                "features2":0,"manageAllDeviceGroups":${global && !probe}}}""")
+                            val user = if (probe) probeAccount ?: account().apply { remove("links") } else account()
+                            webSocket.send(JSONObject().put("action", "userinfo").put("userinfo", user).toString())
+                            webSocket.send(meshes(probe = probe))
                             webSocket.send("""{"action":"authcookie","cookie":"synthetic-cookie"}""")
                         }
                         override fun onMessage(webSocket: WebSocket, text: String) {
                             val message = JSONObject(text)
                             when (message.optString("action")) {
-                                "nodes" -> if (holdNodes && !message.optString("id").startsWith("android-events-")) held += message
-                                    else webSocket.send(answer(message))
-                                "meshes" -> if (holdNodes) held += message else webSocket.send(meshes(message))
+                                "nodes" -> {
+                                    val id = message.optString("id")
+                                    if (id == NODE) addressedRequests.incrementAndGet()
+                                    if (holdNodes && !id.startsWith("android-events-") || holdAddressed && id == NODE ||
+                                        holdRestoration && message.optString("responseid").endsWith("-events") ||
+                                        holdBrowserPage && browserPage(message)) held += message
+                                    else webSocket.send(answer(message, onPrimary = webSocket === control))
+                                }
+                                "meshes" -> when {
+                                    webSocket !== control && holdProbeMeshes -> probeAwaitingMeshes.set(true)
+                                    holdNodes || holdProofMeshes && proofMeshes(message) -> held += message
+                                    else -> webSocket.send(meshes(message, probe = webSocket !== control))
+                                }
                             }
                         }
                         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
@@ -248,12 +999,12 @@ class AmtAccessLossClientTest {
         }
 
         /** Opens the Intel AMT desktop and waits for a drawn frame in a real bitmap. */
-        fun stream(): Relay {
+        fun stream(viewOnly: Boolean = false): Relay {
             assertNotNull(client.connectAmtDesktop(listed()))
             await { client.desktopState.value.connectionState == ConnectionState.Connected && client.desktopState.value.framebuffer != null }
             assertEquals(DesktopTransport.IntelAmt, client.desktopState.value.transport)
-            assertFalse(client.desktopState.value.viewOnly)
-            return relays.single()
+            assertEquals(viewOnly, client.desktopState.value.viewOnly)
+            return relays.last()
         }
 
         /**
@@ -276,7 +1027,7 @@ class AmtAccessLossClientTest {
         }
     }
 
-    private fun fixture(direct: Boolean = false, block: (Fixture) -> Unit) {
+    private fun fixture(direct: Boolean = false, global: Boolean = false, limit: Int = LIMIT, block: (Fixture) -> Unit) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val isolated = object : ContextWrapper(context) {
             override fun getApplicationContext(): Context = this
@@ -285,7 +1036,7 @@ class AmtAccessLossClientTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val vault = SecureVault(isolated)
         val client = MeshCentralClient(vault, scope)
-        val f = Fixture(client, scope, direct)
+        val f = Fixture(client, scope, direct, global, limit)
         f.devices[NODE] = f.node(NODE, "Workstation")
         scope.launch(Dispatchers.Unconfined) { client.amtFailures.collect { f.failures += it } }
         f.server.start()
@@ -299,6 +1050,7 @@ class AmtAccessLossClientTest {
 
     companion object {
         private const val NODE = "node//amt"
+        private const val SECOND = "node//second"
         private const val MESH = "mesh//lab"
         private const val OTHER = "mesh//other"
         private const val USER = "user//lab"

@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">서버가 주소에 액세스 키를 요구하지만 앱은 이를 보내지 않습니다.</string>
     <string name="runtime_auth_banned">이 IP 주소는 서버에서 차단되어 있습니다.</string>
     <string name="runtime_auth_tools_disabled">이 계정에서는 API 클라이언트가 비활성화되어 있습니다(notools).</string>
+    <string name="runtime_auth_session_limit">서버의 동시 세션 수가 한도에 도달했습니다.</string>
     <string name="runtime_auth_email_validation">계정 이메일 주소를 서버에서 확인해야 합니다.</string>
     <string name="runtime_auth_unknown">MeshCentral이 제어 채널을 닫았습니다.</string>
     <string name="runtime_desktop_requires_agent">네이티브 데스크톱은 원격 제어 권한이 있는 온라인 Mesh Agent 기기에서만 사용할 수 있습니다.</string>

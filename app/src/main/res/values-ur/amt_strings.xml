@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">Intel AMT کے ذریعے %1$s ری سیٹ کریں۔ یہ زبردستی ری سیٹ ہے: غیر محفوظ کام ضائع ہو جائے گا۔</string>
     <string name="amt_confirm_reset_bios">Intel AMT کے ذریعے %1$s کو BIOS سیٹ اپ میں ری سیٹ کریں۔ یہ زبردستی ری سیٹ ہے: غیر محفوظ کام ضائع ہو جائے گا۔</string>
     <string name="amt_error_timeout">Intel AMT نے وقت پر ریموٹ ڈیسک ٹاپ شروع نہیں کیا۔ بعد میں دوبارہ کوشش کریں۔</string>
+    <string name="amt_error_access_unconfirmed">رسائی کی تصدیق نہیں ہو سکی، اس لیے Intel AMT سیشن ختم ہو گیا۔</string>
     <string name="amt_error_auth_method">Intel AMT وہ سائن اِن طریقہ (ڈائجسٹ تصدیق) پیش نہیں کرتا جو MeshCentral استعمال کرتا ہے۔ ویب پینل میں Intel AMT کی ترتیبات دیکھیں۔</string>
     <string name="amt_error_interrupted">سرور کے Intel AMT میں سائن اِن کرتے وقت کنکشن بند ہو گیا۔ دوبارہ کوشش کریں۔</string>
     <string name="amt_error_screen_too_large">کمپیوٹر کی اسکرین اس سے بڑی ہے جو ایپ Intel AMT کے ذریعے دکھا سکتی ہے۔ ریزولوشن کم کریں یا ویب پینل استعمال کریں۔</string>

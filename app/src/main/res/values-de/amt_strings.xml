@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">%1$s über Intel AMT zurücksetzen. Dies ist ein harter Reset: Nicht gespeicherte Arbeit geht verloren.</string>
     <string name="amt_confirm_reset_bios">%1$s über Intel AMT in das BIOS-Setup neu starten. Dies ist ein harter Reset: Nicht gespeicherte Arbeit geht verloren.</string>
     <string name="amt_error_timeout">Intel AMT hat den Remotedesktop nicht rechtzeitig gestartet. Versuchen Sie es später erneut.</string>
+    <string name="amt_error_access_unconfirmed">Die Intel AMT-Sitzung wurde beendet, weil der Zugriff nicht bestätigt werden konnte.</string>
     <string name="amt_error_auth_method">Intel AMT bietet die Anmeldemethode von MeshCentral (Digest-Authentifizierung) nicht an. Prüfen Sie die Intel-AMT-Einstellungen im Webportal.</string>
     <string name="amt_error_interrupted">Die Verbindung wurde geschlossen, während sich der Server bei Intel AMT anmeldete. Versuchen Sie es erneut.</string>
     <string name="amt_error_screen_too_large">Der Bildschirm des Computers ist größer, als die App über Intel AMT anzeigen kann. Verringern Sie die Auflösung oder verwenden Sie das Webportal.</string>

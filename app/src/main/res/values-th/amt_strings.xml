@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">รีเซ็ต %1$s ผ่าน Intel AMT นี่คือการรีเซ็ตแบบบังคับ งานที่ยังไม่บันทึกจะสูญหาย</string>
     <string name="amt_confirm_reset_bios">รีเซ็ต %1$s เข้าสู่การตั้งค่า BIOS ผ่าน Intel AMT นี่คือการรีเซ็ตแบบบังคับ งานที่ยังไม่บันทึกจะสูญหาย</string>
     <string name="amt_error_timeout">Intel AMT ไม่ได้เริ่มเดสก์ท็อประยะไกลภายในเวลาที่กำหนด ลองอีกครั้งภายหลัง</string>
+    <string name="amt_error_access_unconfirmed">เซสชัน Intel AMT สิ้นสุดลงเนื่องจากไม่สามารถยืนยันสิทธิ์การเข้าถึงได้</string>
     <string name="amt_error_auth_method">Intel AMT ไม่รองรับวิธีลงชื่อเข้าใช้ที่ MeshCentral ใช้ (การยืนยันตัวตนแบบไดเจสต์) ตรวจสอบการตั้งค่า Intel AMT ในเว็บพาเนล</string>
     <string name="amt_error_interrupted">การเชื่อมต่อถูกปิดระหว่างที่เซิร์ฟเวอร์กำลังลงชื่อเข้าใช้ Intel AMT ลองอีกครั้ง</string>
     <string name="amt_error_screen_too_large">หน้าจอของคอมพิวเตอร์ใหญ่เกินกว่าที่แอปจะแสดงผ่าน Intel AMT ได้ ลดความละเอียดหน้าจอหรือใช้เว็บพาเนล</string>

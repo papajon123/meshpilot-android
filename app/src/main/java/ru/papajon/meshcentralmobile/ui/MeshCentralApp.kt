@@ -58,6 +58,7 @@ import ru.papajon.meshcentralmobile.ui.screens.DeviceScreen
 import ru.papajon.meshcentralmobile.ui.screens.TerminalScreen
 import ru.papajon.meshcentralmobile.ui.screens.FilesScreen
 import ru.papajon.meshcentralmobile.ui.screens.LoginScreen
+import ru.papajon.meshcentralmobile.ui.screens.AmtSignInDialog
 import ru.papajon.meshcentralmobile.ui.screens.LockScreen
 import ru.papajon.meshcentralmobile.ui.screens.OnboardingScreen
 import ru.papajon.meshcentralmobile.ui.screens.RemoteDesktopScreen
@@ -131,6 +132,11 @@ fun MeshCentralApp(
     val transfers by workspace.transfers.state.collectAsState()
     val profileVault = sessionViewModel.credentialVault
     val clientState by meshClient.clientState.collectAsState()
+    val amtSignIn by meshClient.amtSignInPrompt.collectAsState()
+    val amtSignInResult by meshClient.amtSignInResult.collectAsState()
+    LaunchedEffect(meshClient, amtSignInResult) {
+        amtSignInResult?.let(meshClient::consumeAmtSignInResult)?.let { workspace.message = it }
+    }
     val context = LocalContext.current
     val forwardNotificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
@@ -565,6 +571,10 @@ fun MeshCentralApp(
             },
         ) }
         return
+    }
+
+    if (lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+        amtSignIn?.let { AmtSignInDialog(it, meshClient::submitAmtSignIn, meshClient::dismissAmtSignIn) }
     }
 
     pendingFileClose?.let { action ->

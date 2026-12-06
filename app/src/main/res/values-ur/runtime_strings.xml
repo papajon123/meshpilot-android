@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">سرور کو پتے میں رسائی کلید درکار ہے، مگر ایپ اسے نہیں بھیجتی۔</string>
     <string name="runtime_auth_banned">یہ IP پتہ سرور پر مسدود ہے۔</string>
     <string name="runtime_auth_tools_disabled">اس اکاؤنٹ کے لیے API کلائنٹس غیر فعال ہیں (notools)۔</string>
+    <string name="runtime_auth_session_limit">سرور پر بیک وقت سیشنز کی حد پوری ہو گئی ہے۔</string>
     <string name="runtime_auth_email_validation">اکاؤنٹ کا ای میل پتہ سرور پر تصدیق کرنا ضروری ہے۔</string>
     <string name="runtime_auth_unknown">MeshCentral نے کنٹرول چینل بند کر دیا۔</string>
     <string name="runtime_desktop_requires_agent">اصل ڈیسک ٹاپ صرف آن لائن Mesh Agent ڈیوائسز کے ساتھ کام کرتا ہے جن کے پاس ریموٹ کنٹرول کی اجازت ہو۔</string>

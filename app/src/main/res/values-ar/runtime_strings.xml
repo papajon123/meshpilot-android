@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">يحتاج الخادم إلى مفتاح وصول في العنوان، لكن التطبيق لا يرسله.</string>
     <string name="runtime_auth_banned">عنوان IP هذا محظور على الخادم.</string>
     <string name="runtime_auth_tools_disabled">عملاء API معطّلون لهذا الحساب (notools).</string>
+    <string name="runtime_auth_session_limit">بلغ الخادم الحد الأقصى للجلسات المتزامنة.</string>
     <string name="runtime_auth_email_validation">يجب تأكيد البريد الإلكتروني للحساب على الخادم.</string>
     <string name="runtime_auth_unknown">أغلق MeshCentral قناة التحكم.</string>
     <string name="runtime_desktop_requires_agent">يعمل سطح المكتب الأصلي فقط مع أجهزة Mesh Agent المتصلة بالشبكة والتي لديها صلاحية التحكم عن بُعد.</string>

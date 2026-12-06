@@ -27,7 +27,7 @@ data class DevicePage(
 
 /** All reads on one socket are sequential: the server mutates skip/filter and visibleDevices. */
 internal class NodesPager {
-    private data class Intent(val generation: Long, val query: DeviceListQuery, val skip: Int)
+    private data class Intent(val generation: Long, val query: DeviceListQuery, val skip: Int, val restoreEmptyScope: Boolean = false)
     private data class Flight(val intent: Intent, val skip: Int, val id: String, val nodeId: String?, val restoringEvents: Boolean = false)
     data class Result(val devices: List<MeshDevice>? = null, val page: DevicePage? = null,
         val next: JSONObject? = null, val failed: Boolean = false)
@@ -41,20 +41,46 @@ internal class NodesPager {
     private var completedSnapshot: Result? = null
     val pending: Boolean get() = flight != null
 
+    fun acceptsWireResponse(event: MeshControlEvent.Nodes): Boolean =
+        (flight?.id?.let { it == event.responseId } == true) ||
+            (event.responseId == null && event.limit == null && pageLimit == null)
+
+    fun acceptsCurrentIntent(event: MeshControlEvent.Nodes): Boolean {
+        val current = flight ?: return false
+        return current.id == event.responseId && current.intent.generation == desired.generation &&
+            (event.skip == null || event.skip == current.skip)
+    }
+
+    val restoringEvents: Boolean get() = flight?.restoringEvents == true
+
+    fun acceptsCorrelatedRows(event: MeshControlEvent.Nodes, nodeId: String): Boolean {
+        val current = flight ?: return false
+        return current.id == event.responseId && current.intent.generation == desired.generation &&
+            !current.restoringEvents && (current.nodeId == null || current.nodeId == nodeId) &&
+            (event.skip == null || event.skip == current.skip) &&
+            (event.result == null || event.result.equals("ok", true))
+    }
+
     fun reset() { flight = null; collected.clear(); pageLimit = null; localSearch = false; completedSnapshot = null }
     fun configureLimit(limit: Int?) { pageLimit = limit?.takeIf { it > 0 } ?: pageLimit }
-    fun request(filter: String, collect: Boolean, skip: Int = 0, ids: Set<String>? = null): JSONObject? {
+    fun request(filter: String, collect: Boolean, skip: Int = 0, ids: Set<String>? = null,
+                restoreEmptyScope: Boolean = false): JSONObject? {
         val query = DeviceListQuery(filter, collect, ids).normalized()
         val offset = skip.coerceAtLeast(0)
         if (pending && desired.query == query && desired.skip == offset) return null
-        desired = Intent(++serial, query, offset)
+        desired = Intent(++serial, query, offset, restoreEmptyScope)
         completedSnapshot = null
         collected.clear(); targetIndex = 0; localSearch = false
-        return if (flight == null && ids?.isEmpty() != true) start(desired.skip) else null
+        return if (flight == null) startDesired().next else null
     }
     fun emptyResult(): Result? = if (!pending && desired.query.ids?.isEmpty() == true)
         Result(emptyList(), DevicePage(limit = pageLimit, totalCount = 0, filter = desired.query.filter,
             requestedIds = emptySet(), nodeIds = emptySet())) else null
+
+    private fun startDesired(): Result {
+        val empty = emptyResult() ?: return Result(next = start(desired.skip))
+        return if (desired.restoreEmptyScope) restoreEvents(empty) else empty
+    }
 
     private fun start(skip: Int): JSONObject {
         val id = "android-nodes-${++serial}"
@@ -71,7 +97,7 @@ internal class NodesPager {
         flight = null
         if (active.intent.generation != desired.generation) {
             configureLimit(event.limit)
-            return emptyResult() ?: Result(next = start(desired.skip))
+            return startDesired()
         }
         if (event.result != null && !event.result.equals("ok", true)) return Result(failed = true)
         if (active.restoringEvents) return requireNotNull(completedSnapshot).also { completedSnapshot = null }
@@ -113,6 +139,10 @@ internal class NodesPager {
             totalCount = if (filterLocally) devices.size else page.totalCount,
             nodeIds = devices.map { it.nodeId }.toSet()))
         if (!page.serverLimited) return result
+        return restoreEvents(result)
+    }
+
+    private fun restoreEvents(result: Result): Result {
         // meshuser.js:889 clears visibleDevices only for skip=0 and count<limit. A deliberately
         // absent ID works even for limit=1 or an empty snapshot, unlike a known device ID.
         // Keep this read in the same flight: external reads/new queries cannot race its callback.

@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">Máy chủ yêu cầu khóa truy cập trong địa chỉ, nhưng ứng dụng không gửi khóa.</string>
     <string name="runtime_auth_banned">Địa chỉ IP này đã bị chặn trên máy chủ.</string>
     <string name="runtime_auth_tools_disabled">Các ứng dụng khách API bị tắt cho tài khoản này (notools).</string>
+    <string name="runtime_auth_session_limit">Máy chủ đã đạt giới hạn phiên đồng thời.</string>
     <string name="runtime_auth_email_validation">Địa chỉ email của tài khoản phải được xác nhận trên máy chủ.</string>
     <string name="runtime_auth_unknown">MeshCentral đã đóng kênh điều khiển.</string>
     <string name="runtime_desktop_requires_agent">Màn hình máy tính tích hợp chỉ hoạt động với thiết bị Mesh Agent đang trực tuyến và có quyền điều khiển từ xa.</string>

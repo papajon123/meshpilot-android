@@ -71,7 +71,8 @@ while visible, foreground, connected and idle; a short first page receives globa
 Delivered visible-device events apply immediately. Metadata-only updates and removals outside
 page membership do not reload it; a relevant rename or addition can reconcile its boundaries.
 This does not open another control connection. Counts and off-page state are snapshots between
-reconciliations, and are not described as globally live.
+reconciliations, and are not described as globally live. An open Intel AMT desktop also uses the
+coverage of each serialized `nodes` reply for its access decision, described in the Intel AMT section.
 
 Server-filtered page membership is authoritative: database collations can match `Café` for `cafe`.
 The UI does not apply a second Kotlin substring check. For a server-filtered collected snapshot,
@@ -1328,12 +1329,91 @@ the total size before allocating anything and refuses screens above 3840x2160 pi
 DesktopSize change drops the old buffer first and restarts the changed region at the new size, and the
 bitmap is always recreated at the decoded size before pixels are copied.
 
-Input policy: the server's Intel AMT relay checks only remote control and "no Intel AMT"; it does not
-enforce view-only. The web panel's `inputAllowed` is applied at every input event: no input when
-`features2 & 0x2000` (domain `desktop.viewonly`), otherwise full rights or remote control without
-256 (view only) and 4096 (limited input). Unknown rights or features allow no input. The admission
-refusal (no remote control, "no Intel AMT", "no desktop") is the same check, so it also denies input,
-and a confirmed revocation for a listed device ends the running session. Upstream's single `tls1only`
+The hardware relay checks remote control and "no Intel AMT" when it opens. The client also enforces
+"no desktop", `features2 & 0x2000` (domain `desktop.viewonly`), 256 (view only) and 4096 (limited
+input). It applies a single access decision to relay admission, Retry, the frame and input. When
+device viewing is confirmed and the input policy is unknown, the picture stays visible in view-only.
+
+The client uses current `userinfo` and `serverinfo`, account and user-group events, full tagged
+`meshes` replies, and positive device records from correlated `nodes` replies. A missing row on a
+page carries no ACL information. Full records can explicitly contain no links. The account ID in
+`account._id` or an explicit affected-user `nodeListChange` identifies the subject of `accountchange`.
+The top-level `userid` identifies the actor. A missing or conflicting subject makes account rights
+uncertain. When a preliminary group record agrees with confirmed membership and rights, access
+continues. Membership disagreements and their last reported values are separate facts on the
+control connection. Partial and preliminary records keep an existing disagreement unresolved,
+including after the desktop is closed and reopened. A compatible committed record resolves the
+corresponding dispute. A coherent fresh sign-in can update account-wide membership, administrator
+status and `removeRights`, even when it confirms a refusal. Account-wide restrictions apply to
+current and reopened desktops in the same control generation. Isolated sign-in combines masks
+with a bitwise OR while preserving presence. Two absent masks stay absent. An explicit zero on
+either connection still normalizes `FULL` before node grants and restrictions are added.
+
+A complete primary account update can replace the full account record and its direct links. An
+isolated sign-in checks direct links and user-group grants only for the specified node and its
+current mesh. Its direct-link confirmation is scoped to that pair even when another node shares
+the mesh. A current primary node and mesh round takes precedence over saved links. When both
+connections provide current target evidence, viewing and input each require agreement to resume.
+A confirmed viewing grant with conflicting input permissions remains view-only. A restriction
+confirmed by either connection applies to the target. Other targets keep their own disputes.
+An unreadable account link remains unresolved for the affected scope. A later preliminary
+record can repeat the last value while a dispute remains open. Global eligibility still depends
+on the original sign-in and current primary account, and a new connection starts with fresh policy.
+
+Each `nodes` request shares the control socket's paging state and replaces its device-event scope.
+The client derives target coverage from the correlated raw reply, including regular, queued,
+collected and addressed reads. A singular first-page read for the active node preserves coverage
+when successful. For another node, an effective limit greater than one guarantees a short first
+page. These reads preserve the current desktop while awaiting the reply. A failed or ambiguous
+reply is handled conservatively. Reads that could exclude the target suspend display and input.
+A reply still covering the target preserves the existing decision if no events could have been
+missed. Browser rows and navigation stay available. Agent terminal and files keep their normal behavior.
+See the [MeshCentral 1.3.2 paging callback](https://github.com/Ylianst/MeshCentral/blob/1.3.2/meshuser.js#L887-L922)
+and [event filter](https://github.com/Ylianst/MeshCentral/blob/1.3.2/meshuser.js#L9032-L9042).
+
+The 1.3.2 request has no independent event-subscription selector or durable acknowledgment.
+A short unfiltered first result can restore coverage without changing the displayed browser page.
+At page size one the addressed read needs a correlated empty first-page reset. A later browser
+request can narrow coverage again, so its reply follows the same rules. The client cannot promise
+continuous desktop coverage while a server keeps replacing or cannot confirm this subscription.
+A cancelled AMT read releases the shared queue. The client recognizes its own untracked addressed
+replies for the current socket without retaining a history of cancelled IDs. These replies can change
+server coverage, so they invalidate coverage and trigger restoration of the requested browser query.
+When an ordinary page is already in flight, its reply cannot confirm restored coverage. The client
+coalesces repeated requests to restore coverage and sends the latest browser intent after the prior
+read has finished. The reply used to confirm browser coverage is correlated to that intent and the
+current control socket. An empty selection restores the event scope without adding visible rows.
+
+An unresolved check hides the frame and releases held input. The client tries a direct `nodes` lookup
+at offset zero and a tagged `meshes` read, with a 750 ms pause between attempts and one 18-second
+window. It reads both primary records before an isolated sign-in when direct links are disputed.
+If an isolated sign-in still needs corroboration, a newly available or materially changed primary
+node and mesh snapshot can trigger the remaining attempt. Re-reading identical permissions without
+an intervening change leaves that attempt available. This shares the two-attempt limit per primary
+connection with retries for temporary sign-in failures. Each observed loss of coverage advances the
+evidence revision. Both the device
+and group reads in a primary round, and any automatic or manual sign-in proof, belong to the revision
+at which verification started. Confirmation of a subscription reset alone cannot fill that gap. When the check
+cannot confirm access and coverage within the window, the desktop ends and releases its slot. A confirmed
+device removal, deletion of its established group or loss of access ends the session immediately.
+An explicit move destination survives incomplete rows on the same connection. A disconnect clears
+the established group and any pending move before starting verification on the new connection.
+
+When fresh sign-in is needed, a short-lived control connection reads all proof data together. Global
+viewing and input require corroboration from the primary control connection. Restrictions confirmed
+on the separate connection survive desktop closure for that primary generation. Domain restrictions
+apply across targets, and device input restrictions apply to their device. A complete verification
+on a new primary connection uses its current policy. The standard concurrent-session refusal has its own reason and
+ends the attempt. A challenge or correctable password error offers isolated AMT sign-in, and a
+submitted one-time code is used once. After the desktop ends, a manual submission can obtain its
+own primary node and mesh snapshot through the shared queue if its isolated proof needs corroboration.
+Both steps share a separate 18-second window for that submission. The client reconciles them only
+for the same target, control generation and evidence revision with current event coverage. Reopening
+requires an accepted proof. If the check ends without confirmation, the prompt reports unconfirmed
+access. An accepted terminal refusal, revocation, different account or trust error closes the prompt
+with a reason.
+
+Upstream's single `tls1only`
 retry is reserved for an established relay that closed without Intel AMT data; a WebSocket that never
 opened, such as a rejected server certificate, keeps its typed error for the app's trust handling.
 

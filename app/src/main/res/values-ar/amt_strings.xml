@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">إعادة ضبط %1$s عبر Intel AMT. هذه إعادة ضبط قسرية: سيُفقد العمل غير المحفوظ.</string>
     <string name="amt_confirm_reset_bios">إعادة ضبط %1$s إلى إعداد BIOS عبر Intel AMT. هذه إعادة ضبط قسرية: سيُفقد العمل غير المحفوظ.</string>
     <string name="amt_error_timeout">لم يبدأ Intel AMT سطح المكتب البعيد في الوقت المحدد. أعد المحاولة لاحقًا.</string>
+    <string name="amt_error_access_unconfirmed">انتهت جلسة Intel AMT لتعذّر تأكيد الوصول.</string>
     <string name="amt_error_auth_method">لا يوفّر Intel AMT طريقة تسجيل الدخول التي يستخدمها MeshCentral (مصادقة digest). تحقّق من إعدادات Intel AMT في لوحة الويب.</string>
     <string name="amt_error_interrupted">أُغلق الاتصال أثناء تسجيل الخادم الدخول إلى Intel AMT. أعد المحاولة.</string>
     <string name="amt_error_screen_too_large">شاشة الكمبيوتر أكبر مما يستطيع التطبيق عرضه عبر Intel AMT. خفّض دقة الشاشة أو استخدم لوحة الويب.</string>

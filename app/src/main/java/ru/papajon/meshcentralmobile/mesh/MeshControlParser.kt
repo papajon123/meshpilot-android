@@ -4,6 +4,7 @@ import ru.papajon.meshcentralmobile.json.optText
 
 import org.json.JSONArray
 import org.json.JSONObject
+import ru.papajon.meshcentralmobile.mesh.amt.AmtRightsEvent
 
 /**
  * Parser for MeshCentral `control.ashx` JSON frames.
@@ -34,27 +35,18 @@ object MeshControlParser {
                         advertisedPort = info?.optIntOrNull("port")?.takeIf { it in 1..65535 },
                         advertisedHttps = info?.opt("https") as? Boolean,
                         maxDeviceView = info?.optIntOrNull("maxdeviceview")?.takeIf { it > 0 },
-                        features2 = (info?.opt("features2") as? Number)?.toLong(),
+                        features2 = (info?.opt("features2") as? Number)?.let(::readAmtMask)?.toLong()?.and(0xffffffffL),
                         consent = info?.optIntOrNull("consent"),
                         linuxShell = info?.optText("linuxshell")?.takeIf { it.isNotBlank() },
                         domainSuffix = info?.optText("domainsuffix")?.takeIf { it.isNotBlank() },
                         manageAllDeviceGroups = info?.optBoolean("manageAllDeviceGroups", false) == true,
+                        amtGlobalPolicyKnown = info != null && (!info.has("manageAllDeviceGroups") ||
+                            info.opt("manageAllDeviceGroups") is Boolean),
                     ),
                 )
             }
 
-            "userinfo" -> {
-                val info = json.optJSONObject("userinfo")
-                MeshControlEvent.UserInfo(
-                    userId = info?.optText("_id")?.takeIf { it.isNotBlank() },
-                    name = info?.optText("name")?.takeIf { it.isNotBlank() },
-                    siteAdmin = readSiteAdmin(info?.opt("siteadmin")),
-                    userGroupIds = parseLinks(info?.optJSONObject("links")).keys.filter { it.startsWith("ugrp/") }.toSet(),
-                    removeRights = readRights(info?.opt("removeRights")),
-                    agentInstallAllowed = info != null && (readSiteAdmin(info.opt("siteadmin")) ||
-                        ((readRights(info.opt("siteadmin")) ?: 0) and 4096 == 0)),
-                )
-            }
+            "userinfo" -> parseUser(json.optJSONObject("userinfo"))
 
             "meshes" -> MeshControlEvent.Meshes(parseMeshes(json.opt("meshes")))
             "nodes" -> MeshControlEvent.Nodes(
@@ -83,7 +75,8 @@ object MeshControlParser {
                 if (event == null) {
                     MeshControlEvent.Unknown(action, rawLength)
                 } else {
-                    MeshControlEvent.NodeUpdated(parseNodeEvent(event))
+                    val node = parseNodeEvent(event)
+                    MeshControlEvent.NodeUpdated(node, parseAmtRightsEvent(event, node))
                 }
             }
 
@@ -94,7 +87,60 @@ object MeshControlParser {
                 twoFactorChallenge = parseTwoFactor(json),
             )
 
+            "stopped" -> if (json.optText("msg") == "Session count exceed")
+                MeshControlEvent.Close("sessionlimit", null, null)
+            else MeshControlEvent.Unknown(action, rawLength)
+
             else -> MeshControlEvent.Unknown(action = action, rawLength = rawLength)
+        }
+    }
+
+    private fun parseUser(info: JSONObject?): MeshControlEvent.UserInfo {
+        val links = parseLinks(info?.optJSONObject("links"))
+        val malformedLinks = info?.let(::malformedAmtLinks)
+        val siteAdmin = readSiteAdmin(info?.opt("siteadmin"))
+        return MeshControlEvent.UserInfo(
+            userId = info?.optText("_id")?.takeIf { it.isNotBlank() },
+            name = info?.optText("name")?.takeIf { it.isNotBlank() },
+            siteAdmin = siteAdmin,
+            userGroupIds = links.keys.filter { it.startsWith("ugrp/") }.toSet(),
+            removeRights = readRights(info?.opt("removeRights")),
+            agentInstallAllowed = info != null && (siteAdmin || ((readRights(info.opt("siteadmin")) ?: 0) and 4096 == 0)),
+            links = links,
+            amtRightsValid = info != null && malformedLinks?.isEmpty() == true &&
+                (!info.has("siteadmin") || info.opt("siteadmin") is Boolean || readAmtMask(info.opt("siteadmin")) != null) &&
+                (!info.has("removeRights") || readAmtMask(info.opt("removeRights")) != null),
+            amtMalformedLinks = malformedLinks,
+        )
+    }
+
+    private fun parseAmtRightsEvent(event: JSONObject, node: MeshNodeEvent): AmtRightsEvent? {
+        val links = event.optJSONObject("links")?.let(::parseLinks)
+        val committed = !event.has("noact") || (event.opt("noact") as? Number)?.toDouble() == 0.0
+        return when (event.optText("action")) {
+            "accountchange" -> {
+                val user = parseUser(event.optJSONObject("account"))
+                // userid is the actor. MeshCentral names the affected user in account._id or nodeListChange.
+                val accountId = user.userId?.takeIf { it.startsWith("user/") }
+                val affectedId = event.optText("nodeListChange").takeIf { it.startsWith("user/") }
+                val target = accountId?.takeIf { affectedId == null || it == affectedId } ?: affectedId.takeIf { accountId == null }
+                val complete = target != null && target == accountId && user.amtRightsValid
+                AmtRightsEvent.Account(user.copy(userId = target, amtRightsValid = complete), committed && complete)
+            }
+            "meshchange" -> (node as? MeshNodeEvent.MeshChanged)?.meshId
+                ?.let { AmtRightsEvent.Mesh(it, links, committed, malformedAmtLinks(event)) }
+            "usergroupchange", "deleteusergroup" -> event.optText("ugrpid").takeIf { it.startsWith("ugrp/") }?.let {
+                if (event.optText("action") == "deleteusergroup") AmtRightsEvent.GroupDeleted(it, committed)
+                else AmtRightsEvent.Group(it, links, committed, malformedAmtLinks(event))
+            }
+            "changenode" -> (node as? MeshNodeEvent.NodeChanged)?.let {
+                // Rights-change notifications carry a CloneSafeNode. After the last link is removed,
+                // the server omits links entirely; a generic partial node event may omit it too.
+                val completeLinks = event.optJSONObject("node")?.has("links") == true ||
+                    event.optInt("msgid") in setOf(60, 61, 81, 82)
+                AmtRightsEvent.Node(it.device, completeLinks, committed)
+            }
+            else -> null
         }
     }
 
@@ -186,6 +232,7 @@ object MeshControlParser {
                         rightsByUser = parseLinks(item.optJSONObject("links")),
                         relayNodeId = item.optText("relayid").takeIf { it.isNotBlank() },
                         mtype = item.optInt("mtype", 0),
+                        amtMalformedLinks = malformedAmtLinks(item),
                     ),
                 )
             }
@@ -273,7 +320,27 @@ object MeshControlParser {
                 ?.takeIf { it.isFinite() && it > 0 && it <= 4_102_444_800_000.0 && it % 1 == 0.0 }?.toLong(),
             lastBootKnown = item.has("lastbootuptime"),
             intelAmt = ru.papajon.meshcentralmobile.mesh.amt.IntelAmtInfo.parse(item.optJSONObject("intelamt")),
+            amtMalformedLinks = malformedAmtLinks(item),
         )
+    }
+
+    private fun malformedAmtLinks(record: JSONObject): Set<String>? {
+        if (!record.has("links")) return emptySet()
+        val links = record.optJSONObject("links") ?: return null
+        return links.keys().asSequence().filterTo(mutableSetOf()) { id ->
+            val link = links.opt(id)
+            readAmtMask(if (link is JSONObject) link.opt("rights") else link) == null
+        }
+    }
+
+    private fun readAmtMask(value: Any?): Int? {
+        val number = when (value) {
+            is Number -> value.toDouble().takeIf { it.isFinite() && it % 1.0 == 0.0 }?.toLong()
+            is String -> if (value.startsWith("0x", ignoreCase = true)) value.substring(2).toLongOrNull(16)
+                else value.toLongOrNull()
+            else -> null
+        }
+        return number?.takeIf { it in Int.MIN_VALUE.toLong()..0xffffffffL }?.toInt()
     }
 
     /**
@@ -307,8 +374,8 @@ object MeshControlParser {
         }
     }
 
-    /** MeshCentral 1.3.1 webserver.js removeUserRights, including FULL with an explicit mask of zero. */
-    private fun restrictRights(rights: Int, removeRights: Int?): Int {
+    /** MeshCentral 1.3.2 webserver.js removeUserRights, including FULL with an explicit mask of zero. */
+    internal fun restrictRights(rights: Int, removeRights: Int?): Int {
         if (removeRights == null) return rights
         val add = removeRights and (0x10000 or 0x100 or 0x200 or 0x400 or 0x400000 or 0x800000)
         val subtract = removeRights and (0x8 or 0x10 or 0x8000 or 0x20000 or 0x40 or 0x40000)

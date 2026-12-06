@@ -56,6 +56,8 @@ data class MeshGroup(
     val mtype: Int = 0,
     /** Effective group grant, excluding direct device grants. */
     val rights: Int? = null,
+    /** Null identifies a malformed links container, keys identify malformed individual grants. */
+    val amtMalformedLinks: Set<String>? = emptySet(),
 ) {
     fun rightsFor(userId: String?): Int? {
         if (userId.isNullOrBlank()) return null
@@ -99,6 +101,7 @@ data class MeshDevice(
     val tags: List<String> = emptyList(),
     /** `node.intelamt`; null when the server reports no Intel AMT. Holds no credentials. */
     val intelAmt: ru.papajon.meshcentralmobile.mesh.amt.IntelAmtInfo? = null,
+    val amtMalformedLinks: Set<String>? = emptySet(),
 ) {
     fun sessionAvailability(protocol: RelayProtocol, serverCapabilities: MeshServerCapabilities = MeshServerCapabilities()): SessionAvailability =
         availabilityFor(this, protocol, serverCapabilities)
@@ -248,6 +251,7 @@ data class MeshServerCapabilities(
     val advertisedPort: Int? = null,
     val advertisedHttps: Boolean? = null,
     val maxDeviceView: Int? = null,
+    val amtGlobalPolicyKnown: Boolean = true,
 ) {
     val sshEnabled: Boolean? get() = features2?.let { it and 0x200L != 0L }
     val sftpEnabled: Boolean? get() = features2?.let { it and 0x200L != 0L && it and 0x800000L == 0L }
@@ -371,7 +375,8 @@ sealed interface MeshControlEvent {
     data class ServerInfo(val name: String?, val domain: String?, val capabilities: MeshServerCapabilities = MeshServerCapabilities()) : MeshControlEvent
     data class UserInfo(val userId: String?, val name: String?, val siteAdmin: Boolean,
         val userGroupIds: Set<String> = emptySet(), val removeRights: Int? = null,
-        val agentInstallAllowed: Boolean = false) : MeshControlEvent
+        val agentInstallAllowed: Boolean = false, val links: Map<String, Int> = emptyMap(),
+        val amtRightsValid: Boolean = true, val amtMalformedLinks: Set<String>? = emptySet()) : MeshControlEvent
     data class Meshes(val groups: List<MeshGroup>) : MeshControlEvent
     data class Nodes(val devices: List<MeshDevice>, val responseId: String? = null,
         val skip: Int? = null, val limit: Int? = null, val totalCount: Int? = null,
@@ -380,7 +385,7 @@ sealed interface MeshControlEvent {
     class TwoFactorCookie(val cookie: String?) : MeshControlEvent {
         override fun toString(): String = "TwoFactorCookie(redacted)"
     }
-    data class NodeUpdated(val event: MeshNodeEvent) : MeshControlEvent
+    data class NodeUpdated(val event: MeshNodeEvent, val amtRights: ru.papajon.meshcentralmobile.mesh.amt.AmtRightsEvent? = null) : MeshControlEvent
     data class ClipMessage(
         val type: String,
         val success: Boolean?,

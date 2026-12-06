@@ -104,12 +104,34 @@ internal class NodesWatchdog {
     fun mayReconnect(explicitRetry: Boolean) = timedOut && explicitRetry
 }
 
+/** Correlates callbacks from this socket without a history of cancelled address reads. */
+internal enum class AddressedNodesRequest(private val prefix: String) {
+    Amt("android-snapshot-rpc-amt-"),
+    Snapshot("android-snapshot-rpc-"),
+    Ordinary("android-node-read-");
+
+    fun id(generation: Long, serial: Long) = "$prefix$generation-$serial"
+
+    companion object {
+        fun issuedOn(id: String, generation: Long, lastIssued: Long): Boolean = entries.any { kind ->
+            val prefix = "${kind.prefix}$generation-"
+            id.startsWith(prefix) &&
+                id.removePrefix(prefix).removeSuffix("-events").toLongOrNull()?.let { it in 1..lastIssued } == true
+        }
+    }
+}
+
 /** Transport failure is a result, not cancellation of the inspector's observation coroutine. */
 internal class PendingNodesRead(val id: String, private val onReply: (JSONObject) -> Unit = {}) {
     val answer = CompletableDeferred<JSONObject>()
+    val eventsRestored = CompletableDeferred<Unit>()
     fun received(frame: JSONObject) {
         try { onReply(frame); answer.complete(frame) }
         catch (error: Exception) { answer.completeExceptionally(error) }
     }
-    fun disconnected() { answer.completeExceptionally(ControlRequestException("disconnected")) }
+    fun disconnected() {
+        val error = ControlRequestException("disconnected")
+        answer.completeExceptionally(error)
+        eventsRestored.completeExceptionally(error)
+    }
 }

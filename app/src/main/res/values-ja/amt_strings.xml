@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">Intel AMT で %1$s をリセットします。強制リセットのため、保存されていない作業は失われます。</string>
     <string name="amt_confirm_reset_bios">Intel AMT で %1$s をリセットして BIOS セットアップを開きます。強制リセットのため、保存されていない作業は失われます。</string>
     <string name="amt_error_timeout">Intel AMT が時間内にリモートデスクトップを開始しませんでした。しばらくしてからもう一度お試しください。</string>
+    <string name="amt_error_access_unconfirmed">アクセス権を確認できなかったため、Intel AMT セッションを終了しました。</string>
     <string name="amt_error_auth_method">Intel AMT は MeshCentral が使うサインイン方式（ダイジェスト認証）に対応していません。Web パネルで Intel AMT の設定を確認してください。</string>
     <string name="amt_error_interrupted">サーバーが Intel AMT にサインインしている間に接続が閉じられました。もう一度お試しください。</string>
     <string name="amt_error_screen_too_large">コンピューターの画面が、アプリが Intel AMT で表示できるサイズを超えています。解像度を下げるか、Web パネルを使用してください。</string>

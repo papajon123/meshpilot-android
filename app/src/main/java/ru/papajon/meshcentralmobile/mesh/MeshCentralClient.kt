@@ -11,9 +11,13 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +25,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -43,6 +48,20 @@ import ru.papajon.meshcentralmobile.mesh.MeshControlEvent.Nodes
 import ru.papajon.meshcentralmobile.mesh.MeshControlEvent.RoutingResult
 import ru.papajon.meshcentralmobile.mesh.MeshControlEvent.ServerInfo
 import ru.papajon.meshcentralmobile.mesh.MeshControlEvent.UserInfo
+import ru.papajon.meshcentralmobile.mesh.amt.AmtAccess
+import ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss
+import ru.papajon.meshcentralmobile.mesh.amt.AmtAccessState
+import ru.papajon.meshcentralmobile.mesh.amt.AmtConnectionRights
+import ru.papajon.meshcentralmobile.mesh.amt.AmtEventCoverage
+import ru.papajon.meshcentralmobile.mesh.amt.AmtDesktopSession
+import ru.papajon.meshcentralmobile.mesh.amt.AmtRightsEvent
+import ru.papajon.meshcentralmobile.mesh.amt.AmtProofOutcome
+import ru.papajon.meshcentralmobile.mesh.amt.AmtSignInPrompt
+import ru.papajon.meshcentralmobile.mesh.amt.AmtSignInResult
+import ru.papajon.meshcentralmobile.mesh.amt.amtAddressedDevice
+import ru.papajon.meshcentralmobile.mesh.amt.amtMeshes
+import ru.papajon.meshcentralmobile.mesh.amt.amtNode
+import ru.papajon.meshcentralmobile.mesh.amt.readAmtSignedInSnapshot
 import ru.papajon.meshcentralmobile.model.ConnectionState
 import ru.papajon.meshcentralmobile.security.SecureVault
 import ru.papajon.meshcentralmobile.security.RememberedDeviceTrust
@@ -70,7 +89,7 @@ class MeshCentralClient(
     private val requestUserConsent: () -> Boolean = { false },
 ) : Closeable, NativeRemoteInputSink {
     private val cookieJar = MeshCookieJar()
-    private class ControlCookieScope(val serverUrl: String, val username: String)
+    private class ControlCookieScope(val serverUrl: String, val username: String, val isolated: Boolean)
     private var baseUrl: HttpUrl? = null
     private var pinnedSpkiSha256: String? = null
     private var expectedSpkiSha256: String? = null
@@ -114,8 +133,9 @@ class MeshCentralClient(
             // A queued request retains its own identity even if the user switches accounts before
             // OkHttp asks for cookies. Relays have no control identity tag and use the ordinary jar.
             val requestTransport = transportFor(request, transport.client) {
+                val controlCookies = if (identity?.isolated == true) MeshCookieJar() else cookieJar
                 if (identity == null) transport.client else transport.client.newBuilder()
-                .cookieJar(cookieJar.forControlRequest { url ->
+                .cookieJar(controlCookies.forControlRequest { url ->
                     secureVault.rememberedDevice.cookieForRequest(identity.serverUrl, identity.username, url,
                         BuildConfig.DEBUG, transport.rememberedTrust)
                 }).build()
@@ -229,15 +249,35 @@ class MeshCentralClient(
             if (phoneInfo) phoneInfoRevision.incrementAndGet().also { phoneInfoRequests[nodeId!!] = it } else 0L
         }
         val generation = sessionGeneration.get()
+        val meshRead = if (responseAction == "meshes" && !isolatedSnapshot) synchronized(phoneInfoLock) {
+            observedAmtTarget()?.let { AmtBrowserRead("", it, it.revision) }
+        } else null
         val reply = if (command.optString("action") == "nodes") {
             requestNodesControl(command, timeoutMillis, isolatedSnapshot)
         } else controlRequests.request(command, responseAction, nodeId, timeoutMillis, isolatedSnapshot)
         synchronized(phoneInfoLock) {
+            if (generation == sessionGeneration.get()) observeAmtMeshes(meshRead, reply)
             if (phoneInfo && controlConnected && generation == sessionGeneration.get() && phoneInfoRequests[nodeId] == revision) {
                 updatePhoneInput(nodeId!!, PhoneRemoteInput.fromSystemInfo(reply))
             }
         }
         return reply
+    }
+
+    private fun sendAmtObservedMeshes() = synchronized(phoneInfoLock) {
+        val id = "android-amt-mesh-list-${++amtMeshSerial}"
+        if (sendControlJson(MeshControlMessages.meshes().put("tag", id))) {
+            observedAmtTarget()?.let { amtMeshReads[id] = AmtBrowserRead(id, it, it.revision) }
+            while (amtMeshReads.size > 8) amtMeshReads.remove(amtMeshReads.keys.first())
+        }
+    }
+
+    private fun observeAmtMeshes(read: AmtBrowserRead?, frame: JSONObject) {
+        val tag = frame.optText("tag")
+        if (read == null || read.target !== observedAmtTarget() || read.target.revision != read.revision ||
+            tag.isBlank() || frame.optText("responseid").let { it.isNotBlank() && it != tag }) return
+        read.target.observeMeshes(frame.amtMeshes())
+        amtEvidenceChanged(read.target, read.revision)
     }
 
     suspend fun createDeviceInvitation(groupId: String, hours: Int): ru.papajon.meshcentralmobile.management.DeviceInvitation {
@@ -363,15 +403,35 @@ class MeshCentralClient(
         },
     )
 
-    private val amtDesktop = ru.papajon.meshcentralmobile.mesh.amt.AmtDesktopSession(
+    private val amtDesktop = AmtDesktopSession(
         socketFactory = socketFactory,
         state = sharedDesktopState,
-        authCookie = { authCookie },
-        // The current, rights-resolved device; null when it left the list or the list is stale.
-        currentDevice = { nodeId -> _clientState.value.takeIf { it.devicesCurrent }?.devices?.firstOrNull { it.nodeId == nodeId } },
-        features2 = { _clientState.value.serverCapabilities.features2 },
+        authCookie = { amtAuthCookie },
         onCertificateFailure = ::reportRelayCertificateFailure,
     )
+    // Access evidence and check jobs share the control read lock. The relay uses only its local
+    // decision under its own lock, so input, frame publication and policy changes cannot interleave.
+    private var amtAccess: AmtAccessState? = null
+    private var amtConnection = AmtConnectionRights()
+    private var amtEventCoverage: AmtEventCoverage = AmtEventCoverage.Unknown
+    private var amtEventCoveragePending = false
+    private var currentNodesLimit: Int? = null
+    @Volatile private var amtAuthCookie: String? = null
+    private var amtCheck: Job? = null
+    private var amtRound: Job? = null
+    private var amtRoundTicket: AmtReadTicket? = null
+    private data class AmtBrowserRead(val id: String, val target: AmtAccessState, val revision: Long)
+    private var amtBrowserRead: AmtBrowserRead? = null
+    private val amtMeshReads = linkedMapOf<String, AmtBrowserRead>()
+    private var amtMeshSerial = 0L
+    private val _amtSignInPrompt = MutableStateFlow<AmtSignInPrompt?>(null)
+    val amtSignInPrompt: StateFlow<AmtSignInPrompt?> = _amtSignInPrompt
+    private val _amtSignInResult = MutableStateFlow<AmtSignInResult?>(null)
+    val amtSignInResult: StateFlow<AmtSignInResult?> = _amtSignInResult
+    private var amtPromptTarget: AmtAccessState? = null
+    private var amtUserSignIn: Job? = null
+    private data class AmtEntry(val target: AmtAccessState, val generation: Long, val revision: Long, val expiresAt: Long)
+    private var amtEntry: AmtEntry? = null
 
     /** Intel AMT sessions that ended for good; the workspace releases their desktop slot. */
     val amtFailures: kotlinx.coroutines.flow.SharedFlow<ru.papajon.meshcentralmobile.mesh.amt.AmtSessionFailure> get() = amtDesktop.failures
@@ -396,6 +456,11 @@ class MeshCentralClient(
     }
     private var deferredNodes: DeferredNodes? = null
     private var requestedNodes: DeferredNodes? = null
+    // A reply from a page sent before a late callback cannot prove the browser's event scope.
+    private var browserCoverageRevision = 0L
+    private var browserCoverageRequestRevision = 0L
+    private var browserCoverageNeedsRepair = false
+    private var addressedCoverageRequestRevision = 0L
     private val nodesWatchdog = NodesWatchdog()
     private val nodesTimedOut get() = nodesWatchdog.timedOut
     private var deviceListVisible = false
@@ -479,18 +544,21 @@ class MeshCentralClient(
         }
     }
     private var externalNodes: PendingNodesRead? = null
+    private var externalNodesRestoreEvents = false
+    private var externalAmtObservation: AmtBrowserRead? = null
     private var externalEventsResponseId: String? = null
     private var externalNodesSerial = 0L
 
     /** Inspector verification shares the socket's paging state, so it must join the same queue. */
     private suspend fun requestNodesControl(command: JSONObject, timeout: Long, isolatedSnapshot: Boolean = false,
         expectedGeneration: Long = sessionGeneration.get(),
-        stillWanted: () -> Boolean = { true }, onReply: (JSONObject) -> Unit = {}): JSONObject = kotlinx.coroutines.withTimeout(timeout) {
+        stillWanted: () -> Boolean = { true }, restoreGlobalEvents: Boolean = false,
+        onReply: (JSONObject) -> Unit = {}): JSONObject = kotlinx.coroutines.withTimeout(timeout) {
         val generation = expectedGeneration
         val owner = coroutineContext[Job]
         nodesControlMutex.lock()
         var claimed = false
-        var sent = false
+        var sent: PendingNodesRead? = null
         try {
             run {
                 while (synchronized(phoneInfoLock) { nodesExternalBusy }) delay(20)
@@ -503,31 +571,74 @@ class MeshCentralClient(
                 val pending = synchronized(phoneInfoLock) {
                     if (!controlConnected || generation != sessionGeneration.get()) throw ru.papajon.meshcentralmobile.mesh.control.ControlRequestException("disconnected")
                     if (!stillWanted()) throw kotlinx.coroutines.CancellationException("superseded_nodes_read")
-                    val prefix = if (isolatedSnapshot) "android-snapshot-rpc-" else "android-node-read-"
-                    val pending = PendingNodesRead("$prefix${++externalNodesSerial}") { frame ->
+                    val kind = when {
+                        restoreGlobalEvents -> AddressedNodesRequest.Amt
+                        isolatedSnapshot -> AddressedNodesRequest.Snapshot
+                        else -> AddressedNodesRequest.Ordinary
+                    }
+                    val pending = PendingNodesRead(kind.id(generation, ++externalNodesSerial)) { frame ->
                         if (owner?.isActive == true && stillWanted()) onReply(frame)
                     }
                     externalNodes = pending
+                    externalAmtObservation = observedAmtTarget()?.takeIf {
+                        !restoreGlobalEvents && command.optText("id") == it.nodeId
+                    }?.let { AmtBrowserRead(pending.id, it, it.revision) }
+                    externalNodesRestoreEvents = restoreGlobalEvents
                     val payload = JSONObject(command.toString()).put("responseid", pending.id)
+                    addressedCoverageRequestRevision = browserCoverageRevision
                     if (!sendControlJson(payload)) {
                         externalNodes = null
                         throw ru.papajon.meshcentralmobile.mesh.control.ControlRequestException("send_failed")
                     }
-                    sent = true
+                    sent = pending
+                    if (!restoreGlobalEvents) trackAmtEventCoverageRequest(command)
                     nodesSubscriptionDirty = true
                     scheduleNodesTimeout()
                     pending
                 }
-                pending.answer.await()
+                val answer = pending.answer.await()
+                if (restoreGlobalEvents) pending.eventsRestored.await()
+                answer
             }
         } finally {
-            // Cancelling the caller does not cancel MeshCentral's DB callback. Keep the wire slot
-            // occupied until its response arrives (or the socket closes), including after timeout.
-            if (claimed && !sent) synchronized(phoneInfoLock) {
-                if (generation == sessionGeneration.get()) releaseNodesControl()
+            // AMT can abandon a read and repair paging when the DB callback arrives. The other
+            // readers keep their existing ordering until the server answers or disconnects.
+            if (claimed) synchronized(phoneInfoLock) {
+                if (generation == sessionGeneration.get()) {
+                    if (sent == null) releaseNodesControl()
+                    else if (restoreGlobalEvents && externalNodes === sent) abandonAmtNodes(requireNotNull(sent))
+                }
             }
             nodesControlMutex.unlock()
         }
+    }
+
+    private fun abandonAmtNodes(read: PendingNodesRead) {
+        read.disconnected()
+        clearExternalNodes()
+        restoreBrowserAfterAmtRead()
+        releaseNodesControl()
+    }
+
+    private fun restoreBrowserAfterAmtRead() {
+        browserCoverageRevision++
+        browserCoverageNeedsRepair = true
+        repairBrowserCoverageWhenIdle()
+    }
+
+    private fun repairBrowserCoverageWhenIdle() {
+        if (!browserCoverageNeedsRepair || nodesExternalBusy || nodesPager.pending) return
+        val intent = deferredNodes ?: requestedNodes ?: return
+        requestNodes(intent.filter, intent.collect, intent.skip, silent = true, ids = intent.ids)
+    }
+
+    private fun clearExternalNodes() {
+        externalNodes = null
+        externalNodesRestoreEvents = false
+        externalAmtObservation = null
+        externalEventsResponseId = null
+        nodesTimeout?.cancel()
+        nodesWatchdog.complete()
     }
 
     private fun releaseNodesControl() {
@@ -535,33 +646,71 @@ class MeshCentralClient(
         val next = deferredNodes
         deferredNodes = null
         if (next != null) requestNodes(next.filter, next.collect, next.skip, ids = next.ids)
+        else repairBrowserCoverageWhenIdle()
     }
 
     private fun acceptNodesControl(frame: JSONObject): Boolean = synchronized(phoneInfoLock) {
-        val pending = externalNodes ?: return@synchronized false
-        if (frame.optString("action") != "nodes" || frame.optString("responseid") != (externalEventsResponseId ?: pending.id)) return@synchronized false
-        if (externalEventsResponseId == null) pending.received(frame)
-        if (externalEventsResponseId == null && frame.optInt("limit",clientState.value.devicePage.limit ?: 0) == 1 && clientState.value.devicePage.completeSnapshot) {
-            // Apply the response now; only the wire slot waits for restoring global events.
-            // With limit>1 an addressed first page already resets visibleDevices on the server.
+        if (frame.optText("action") != "nodes") return@synchronized false
+        val id = frame.optText("responseid")
+        val pending = externalNodes
+        if (pending == null || id != (externalEventsResponseId ?: pending.id)) {
+            if (!AddressedNodesRequest.issuedOn(id, sessionGeneration.get(), externalNodesSerial)) return@synchronized false
+            // Even when the original request is gone, its callback can replace the server's event filter.
+            currentNodesLimit = null
+            updateAmtEventCoverage(AmtEventCoverage.Unknown)
+            restoreBrowserAfterAmtRead()
+            return@synchronized true
+        }
+        val restoring = externalEventsResponseId != null
+        val amtRead = externalNodesRestoreEvents
+        val parsed = MeshControlParser.parse(frame) as? Nodes
+        val coverage = if (addressedCoverageRequestRevision == browserCoverageRevision)
+            readAmtEventCoverage(frame, parsed) else AmtEventCoverage.Unknown
+        if (addressedCoverageRequestRevision == browserCoverageRevision) updateAmtEventCoverage(coverage, reconcile = false)
+        if (!restoring) {
+            externalAmtObservation?.let { read ->
+                if (read.target === observedAmtTarget() && read.revision == read.target.revision) {
+                    if (parsed != null) observeAmtNode(read.target, frame, parsed, addressed = true)
+                }
+            }
+            pending.received(frame)
+        }
+        if (!amtRead) amtAccess?.let(::applyAmtAccess)
+        val state = clientState.value
+        val needsRestore = !restoring && frame.optInt("limit", state.devicePage.limit ?: state.serverCapabilities.maxDeviceView ?: 0) == 1 &&
+            (amtRead || state.devicePage.completeSnapshot)
+        if (needsRestore) {
+            // With limit>1 a single addressed record already resets visibleDevices on the server.
             externalEventsResponseId = pending.id + "-events"
+            addressedCoverageRequestRevision = browserCoverageRevision
             if (sendControlJson(MeshControlMessages.nodes(externalEventsResponseId, 0, null, "")
                     .put("id", "android-events-${java.util.UUID.randomUUID()}"))) {
                 scheduleNodesTimeout()
                 return@synchronized true
             }
         }
-        val resetFailed = externalEventsResponseId != null && frame.optString("responseid") != externalEventsResponseId ||
-            externalEventsResponseId != null && frame.has("result") && !frame.optString("result").equals("ok", true)
-        externalNodes = null
-        externalEventsResponseId = null
-        nodesTimeout?.cancel()
-        nodesWatchdog.complete()
+        val resetFailed = needsRestore || restoring && if (amtRead) !restoredAmtEvents(frame, coverage)
+            else frame.has("result") && !frame.optString("result").equals("ok", true)
+        clearExternalNodes()
         if (resetFailed) {
             _clientState.update { it.copy(lastError = UiText.Resource(R.string.devices_page_failed)) }
+            if (amtRead) restoreBrowserAfterAmtRead()
         }
         releaseNodesControl()
+        if (amtRead && resetFailed) pending.eventsRestored.completeExceptionally(
+            ru.papajon.meshcentralmobile.mesh.control.ControlRequestException("amt_events_restore_failed"),
+        ) else pending.eventsRestored.complete(Unit)
         true
+    }
+
+    private fun restoredAmtEvents(frame: JSONObject, coverage: AmtEventCoverage): Boolean {
+        val nodes = frame.opt("nodes")
+        val empty = when (nodes) {
+            is org.json.JSONArray -> nodes.length() == 0
+            is JSONObject -> nodes.keys().asSequence().all { nodes.optJSONArray(it)?.length() == 0 }
+            else -> false
+        }
+        return empty && coverage == AmtEventCoverage.Unrestricted && frame.optText("filter").isBlank()
     }
     val clientState: StateFlow<MeshClientState> = _clientState
     val certificateTrustRequired: Boolean get() = certificateRejected
@@ -592,8 +741,11 @@ class MeshCentralClient(
 
     private val forwardSessionWatch = scope.launch { clientState.collect { portForwards.validateSession() } }
 
-    /** Rights, the device list and the domain's view-only flag apply to a running Intel AMT desktop at once. */
-    private val amtPolicyWatch = scope.launch { clientState.collect { amtDesktop.refreshPolicy() } }
+    private val amtPolicyWatch = scope.launch {
+        amtFailures.collect { failure ->
+            synchronized(phoneInfoLock) { if (amtDesktop.isTerminal(failure)) clearAmtAccess() }
+        }
+    }
 
     private val _clipboardState = MutableStateFlow<ClipboardTransfer?>(null)
     val clipboardState: StateFlow<ClipboardTransfer?> = _clipboardState
@@ -668,7 +820,7 @@ class MeshCentralClient(
         closeChats()
         disconnectControl(manual = true)
         relay.disconnect()
-        amtDesktop.disconnect()
+        disconnectAmtDesktop()
         pendingDesktopResume = false
         cookieJar.clear()
         authCookie = null
@@ -733,7 +885,7 @@ class MeshCentralClient(
         }
         disconnectControl(manual = true)
         relay.disconnect()
-        amtDesktop.disconnect()
+        disconnectAmtDesktop()
         cookieJar.clear()
         sessionUsername = null
         sessionPassword = null
@@ -789,7 +941,7 @@ class MeshCentralClient(
             if (previousUser != null && previousUser != username.trim()) forgetRememberedDevice()
             rememberCookieDays = 30
             relay.disconnect()
-            amtDesktop.disconnect()
+            disconnectAmtDesktop()
             isSiteAdmin = false
             userRemoveRights = null
             userGroupIds = emptySet()
@@ -908,7 +1060,8 @@ class MeshCentralClient(
             lastError = if (nodesTimedOut) state.lastError else null) }
         if (nodesTimedOut) scheduleNodesTimeout() // Keep the actionable error, but give the queued intent a deadline.
         if (nodesExternalBusy) { deferredNodes = requestedNodes; return@synchronized }
-        nodesPager.request(query.filter, collectAll, skip, query.ids)?.let(::sendNodesRequest)
+        nodesPager.request(query.filter, collectAll, skip, query.ids,
+            restoreEmptyScope = browserCoverageNeedsRepair)?.let(::sendNodesRequest)
         nodesPager.emptyResult()?.let { result ->
             val retained = mergeNodes(emptyList(), replaceAll = true)
             _clientState.update { state -> state.copy(devicePage = requireNotNull(result.page), devices = retained, devicesCurrent = true) }
@@ -916,12 +1069,15 @@ class MeshCentralClient(
     }
 
     private fun sendNodesRequest(request: JSONObject) {
+        browserCoverageRequestRevision = browserCoverageRevision
+        amtBrowserRead = observedAmtTarget()?.let { AmtBrowserRead(request.optString("responseid"), it, it.revision) }
         nodesTimeout?.cancel()
         if (!sendControlJson(request)) {
             ru.papajon.meshcentralmobile.model.FailureLog.record(TAG, "Device page request send")
             finishNodesFailure()
             return
         }
+        trackAmtEventCoverageRequest(request)
         scheduleNodesTimeout()
     }
 
@@ -932,6 +1088,7 @@ class MeshCentralClient(
             delay(30_000)
             synchronized(phoneInfoLock) {
                 if (!nodesWatchdog.expire(ticket)) return@synchronized
+                if (amtConnection.server?.maxDeviceView != null) updateAmtEventCoverage(AmtEventCoverage.Unknown)
                 // Do not free the wire slot. Explicit Retry can replace a genuinely stuck socket.
                 ru.papajon.meshcentralmobile.model.FailureLog.record(TAG, "Device page response (timeout)")
                 finishNodesFailure(keepFlight = true, invalidateSnapshot = externalNodes == null)
@@ -1041,6 +1198,7 @@ class MeshCentralClient(
         networkAvailable = false
         concurrentSnapshot(chats).forEach { it.onNetworkLost() }
         relay.onNetworkLost()
+        amtControlDisconnected()
         amtDesktop.onNetworkLost()
         if (manualClose || authRejected || certificateRejected || controlRetry.exhausted || sessionUsername == null) return
         val previous = controlSocket
@@ -1089,7 +1247,7 @@ class MeshCentralClient(
             return
         }
         val target = _clientState.value.devices.firstOrNull { it.nodeId == device.nodeId } ?: device
-        amtDesktop.disconnect()
+        disconnectAmtDesktop()
         relay.connect(url, if (target.isAndroidAgent) target.copy(remoteInput = PhoneRemoteInput.Unknown) else target,
             requestConsent = requestUserConsent())
         if (target.isAndroidAgent) refreshPhoneInput(target.nodeId)
@@ -1106,26 +1264,511 @@ class MeshCentralClient(
      * Opens the Intel AMT remote desktop through the server (`webrelay.ashx?p=2`), as the web panel's
      * hardware KVM does. Returns false without a session or when [IntelAmtPolicy] rules it out.
      */
-    fun connectAmtDesktop(device: MeshDevice): Long? {
+    fun connectAmtDesktop(device: MeshDevice): Long? = synchronized(phoneInfoLock) {
         val url = baseUrl ?: return null
-        if (!controlConnected || !_clientState.value.devicesCurrent || authCookie.isNullOrBlank()) {
+        val state = _clientState.value
+        val owner = state.userId
+        if (!controlConnected || !state.devicesCurrent || amtAuthCookie.isNullOrBlank() || owner == null) {
             _clientState.update {
                 it.copy(connectionState = ConnectionState.Failed, message = UiText.Resource(R.string.runtime_sign_in_before_desktop))
             }
             return null
         }
-        val target = _clientState.value.devices.firstOrNull { it.nodeId == device.nodeId } ?: device
-        if (ru.papajon.meshcentralmobile.mesh.amt.IntelAmtPolicy.kvm(target)?.canConnect != true) return null
+        val target = state.devices.firstOrNull { it.nodeId == device.nodeId } ?: return null
+        if (target.intelAmt == null) return null
         pendingDesktopResume = false
         relay.disconnect()
-        val generation = amtDesktop.connect(url, target)
+        clearAmtAccess()
+        val verified = amtEntry?.takeIf { it.target.owner == owner && it.target.nodeId == target.nodeId &&
+            it.generation == sessionGeneration.get() && it.revision == it.target.revision &&
+            android.os.SystemClock.elapsedRealtime() < it.expiresAt }
+        amtEntry = null
+        dismissAmtSignIn()
+        val evidence = verified?.target ?: AmtAccessState(owner, target.nodeId).also(amtConnection::seed)
+        evidence.eventCoverage(amtEventCoverage.covers(target.nodeId))
+        if (amtEventCoveragePending) evidence.eventCoveragePending()
+        amtAccess = evidence
+        val generation = amtDesktop.connect(url, target, AmtAccess.Pending)
         _clientState.update {
             it.copy(
                 connectionState = ConnectionState.LoadingRemoteDesktop,
                 message = UiText.resource(R.string.runtime_opening_device, target.name),
             )
         }
-        return generation
+        applyAmtAccess(evidence)
+        generation
+    }
+
+    private fun clearAmtAccess() {
+        amtAccess = null
+        amtBrowserRead = null
+        amtMeshReads.clear()
+        amtRound?.cancel()
+        amtRound = null
+        amtRoundTicket = null
+        amtCheck?.cancel()
+        amtCheck = null
+    }
+
+    private fun disconnectAmtDesktop() = synchronized(phoneInfoLock) {
+        clearAmtAccess()
+        amtDesktop.disconnect()
+    }
+
+    private fun amtControlDisconnected() = synchronized(phoneInfoLock) {
+        amtConnection = AmtConnectionRights()
+        amtEventCoverage = AmtEventCoverage.Unknown
+        amtEventCoveragePending = false
+        currentNodesLimit = null
+        browserCoverageRevision = 0L
+        browserCoverageRequestRevision = 0L
+        addressedCoverageRequestRevision = 0L
+        browserCoverageNeedsRepair = false
+        amtMeshReads.clear()
+        amtRound?.cancel()
+        if (externalNodesRestoreEvents) {
+            externalNodes?.disconnected()
+            clearExternalNodes()
+            nodesExternalBusy = false
+        }
+        amtEntry = null
+        dismissAmtSignIn()
+        if (!authRejected) _amtSignInResult.value = null
+        amtAuthCookie = null
+        amtAccess?.let {
+            it.disconnected()
+            it.eventCoverage(false)
+            applyAmtAccess(it)
+        }
+    }
+
+    private fun endAmtAccess(loss: AmtAccessLoss) {
+        val target = amtAccess
+        if (target != null && !loss.covers(target.nodeId, target.establishedGroup)) return
+        amtDesktop.onAccessLost(loss, target?.establishedGroup)
+        clearAmtAccess()
+    }
+
+    private fun applyAmtAccess(target: AmtAccessState) {
+        amtRoundTicket?.let { if (!it.current(target)) amtRound?.cancel() }
+        when (val decision = target.access()) {
+            AmtAccess.Denied -> endAmtAccess(
+                if (target.groupWasDeleted) AmtAccessLoss.GroupDeleted(requireNotNull(target.establishedGroup))
+                else AmtAccessLoss.RightsDenied
+            )
+            is AmtAccess.Allowed -> {
+                target.appliedAccess(decision)
+                amtDesktop.updateAccess(decision, target.establishedGroup)
+                amtCheck?.cancel()
+                amtCheck = null
+            }
+            AmtAccess.Pending -> {
+                amtDesktop.updateAccess(decision, target.establishedGroup)
+                if (amtCheck == null) {
+                    amtCheck = scope.launch(start = CoroutineStart.LAZY) { recheckAmtAccess(target) }
+                    amtCheck?.start()
+                }
+            }
+        }
+    }
+
+    private fun observeAmtNode(target: AmtAccessState, frame: JSONObject, result: Nodes, addressed: Boolean) {
+        val revision = target.revision
+        val device = frame.amtNode(result, target.nodeId)
+        if (device != null) target.observeNode(device, addressed)
+        else if (result.devices.any { it.nodeId == target.nodeId } && result.result?.equals("ok", true) != false) {
+            target.uncertainNode()
+        } else return
+        amtEvidenceChanged(target, revision)
+    }
+
+    private fun observedAmtTarget(): AmtAccessState? = amtAccess ?: amtPromptTarget ?: amtEntry?.target
+
+    private fun trackAmtEventCoverageRequest(request: JSONObject) {
+        val serverLimit = amtConnection.server?.maxDeviceView
+        if (serverLimit == null && currentNodesLimit == null && amtEventCoverage !is AmtEventCoverage.Page) return
+        // A newly opened desktop still needs to know that the in-flight selection may narrow coverage.
+        amtEventCoveragePending = true
+        observedAmtTarget()?.let { target ->
+            if (!AmtEventCoverage.preservesTarget(request, target.nodeId, currentNodesLimit, serverLimit)) {
+                target.eventCoveragePending()
+                if (target === amtAccess) applyAmtAccess(target)
+            }
+        }
+    }
+
+    private fun readAmtEventCoverage(frame: JSONObject, nodes: Nodes?): AmtEventCoverage {
+        if (nodes == null) {
+            currentNodesLimit = null
+            return AmtEventCoverage.Unknown
+        }
+        val coverage = AmtEventCoverage.read(frame, nodes, amtConnection.server?.maxDeviceView)
+        currentNodesLimit = nodes.limit.takeUnless { coverage == AmtEventCoverage.Unknown }
+        return coverage
+    }
+
+    private fun updateAmtEventCoverage(coverage: AmtEventCoverage, reconcile: Boolean = true) {
+        amtEventCoverage = coverage
+        amtEventCoveragePending = false
+        observedAmtTarget()?.let { target ->
+            val covered = coverage.covers(target.nodeId)
+            if (covered && target.eventsCovered && !target.eventsCoveragePending) return
+            val previous = target.revision
+            target.eventCoverage(covered)
+            if (reconcile || target !== amtAccess) amtEvidenceChanged(target, previous)
+        }
+    }
+
+    private fun closeAmtPrompt(target: AmtAccessState, reason: UiText) {
+        amtEntry = null
+        if (amtPromptTarget !== target) return
+        dismissAmtSignIn()
+        _amtSignInResult.value = AmtSignInResult(target.nodeId, reason)
+    }
+
+    private fun amtEvidenceChanged(target: AmtAccessState, previous: Long) {
+        if (target === amtAccess) applyAmtAccess(target)
+        else if (target.access() == AmtAccess.Denied) closeAmtPrompt(target,
+            if (target.groupWasDeleted) AmtAccessLoss.GroupDeleted(requireNotNull(target.establishedGroup)).reason
+            else AmtAccessLoss.RightsDenied.reason)
+        else if (target.revision != previous) {
+            if (amtEntry?.target === target) amtEntry = null
+            if (amtPromptTarget === target && _amtSignInPrompt.value?.busy == true) {
+                amtUserSignIn?.cancel()
+                amtUserSignIn = null
+                _amtSignInPrompt.update { it?.copy(busy = false, reason = AmtAccessLoss.Unconfirmed.reason) }
+            }
+        }
+    }
+
+    private fun handleAmtEvent(event: MeshNodeEvent, rights: AmtRightsEvent?) {
+        val targetBefore = observedAmtTarget()
+        val previous = targetBefore?.revision
+        rights?.let(amtConnection::event)
+        (amtPromptTarget ?: amtEntry?.target)?.let { pending ->
+            val revision = if (pending === targetBefore) requireNotNull(previous) else pending.revision
+            rights?.let(pending::event)
+            val changed = when (event) {
+                is MeshNodeEvent.NodeRemoved -> event.nodeId == pending.nodeId
+                is MeshNodeEvent.MeshDeleted -> {
+                    pending.meshDeleted(event.meshId)
+                    pending.revision != revision || event.meshId == pending.establishedGroup
+                }
+                is MeshNodeEvent.MeshChanged -> {
+                    if (event.nodeId == pending.nodeId) pending.moved(event.meshId)
+                    pending.revision != revision
+                }
+                else -> pending.revision != revision
+            }
+            if (changed) {
+                val reason = when (event) {
+                    is MeshNodeEvent.NodeRemoved -> AmtAccessLoss.Removed(event.nodeId).reason
+                    is MeshNodeEvent.MeshDeleted -> pending.establishedGroup?.takeIf { it == event.meshId }
+                        ?.let { AmtAccessLoss.GroupDeleted(it).reason }
+                    else -> (AmtAccessLoss.RightsDenied.reason).takeIf { pending.access() == AmtAccess.Denied }
+                }
+                amtEntry = null
+                if (reason != null) closeAmtPrompt(pending, reason)
+                else if (amtPromptTarget === pending) {
+                    amtEvidenceChanged(pending, revision)
+                }
+            }
+        }
+        val target = amtAccess ?: return
+        when (event) {
+            is MeshNodeEvent.NodeRemoved -> { endAmtAccess(AmtAccessLoss.Removed(event.nodeId)); return }
+            is MeshNodeEvent.MeshDeleted -> {
+                if (target.establishedGroup == event.meshId) {
+                    endAmtAccess(AmtAccessLoss.GroupDeleted(event.meshId))
+                    return
+                }
+                target.meshDeleted(event.meshId)
+            }
+            is MeshNodeEvent.MeshChanged -> if (event.nodeId == target.nodeId) target.moved(event.meshId)
+            is MeshNodeEvent.NodeConnected -> if (event.nodeId == target.nodeId) target.connected(event.conn)
+            else -> Unit
+        }
+        rights?.let(target::event)
+        applyAmtAccess(target)
+    }
+
+    private suspend fun recheckAmtAccess(target: AmtAccessState) {
+        var signInGeneration: Long? = null
+        var signInAllowed = true
+        var signInAttempts = 0
+        var afterPrimaryVersion: Long? = null
+        val finished = withTimeoutOrNull(AMT_ACCESS_DEADLINE_MILLIS) {
+            while (true) {
+                delay(AMT_ACCESS_RETRY_MILLIS)
+                val ticket = synchronized(phoneInfoLock) {
+                    if (amtAccess !== target || target.access() != AmtAccess.Pending) return@withTimeoutOrNull true
+                    val generation = sessionGeneration.get()
+                    if (signInGeneration != generation) {
+                        signInGeneration = generation
+                        signInAllowed = true
+                        signInAttempts = 0
+                        afterPrimaryVersion = null
+                    }
+                    val primaryVersion = target.currentPrimaryReadVersion()
+                    val primaryReady = afterPrimaryVersion == null || primaryVersion != null && primaryVersion != afterPrimaryVersion
+                    if (!controlConnected || amtConnection.login == null || amtConnection.server == null) null
+                    else AmtReadTicket(generation, target.revision,
+                        target.eventsCovered && !target.eventsCoveragePending && target.needsFreshSignIn() &&
+                            signInAllowed && signInAttempts < 2 && !target.needsPrimaryReadBeforeSignIn() &&
+                            primaryReady,
+                        target.establishedGroup)
+                } ?: continue
+                try {
+                    supervisorScope {
+                        val attempt = async(start = CoroutineStart.LAZY) read@{
+                            if (ticket.signIn) {
+                                val request = synchronized(phoneInfoLock) {
+                                    if (ticket.current(target)) controlRequest(token = null, isolated = true)
+                                        ?.also { signInAttempts++ } else null
+                                } ?: return@read
+                                val outcome = readAmtSignedInSnapshot(socketFactory, request, target.owner, target.nodeId, ticket.group)
+                                synchronized(phoneInfoLock) {
+                                    if (ticket.current(target) && (outcome !is AmtProofOutcome.Confirmed || !target.eventsCoveragePending)) {
+                                        val primaryVersion = target.currentPrimaryReadVersion()
+                                        val unresolved = handleAmtProof(target, outcome)
+                                        // Zero represents a login made before any current primary pair.
+                                        if (unresolved) afterPrimaryVersion = primaryVersion ?: 0L
+                                        signInAllowed = outcome == AmtProofOutcome.Unavailable || unresolved
+                                    }
+                                }
+                            } else checkAmtOnControl(target, ticket)
+                        }
+                        synchronized(phoneInfoLock) {
+                            if (ticket.current(target)) {
+                                amtRoundTicket = ticket
+                                amtRound = attempt
+                                attempt.start()
+                            } else attempt.cancel()
+                        }
+                        try { attempt.await() } finally {
+                            synchronized(phoneInfoLock) {
+                                if (amtRound === attempt) { amtRound = null; amtRoundTicket = null }
+                            }
+                        }
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    // The shared addressed queue can reject a superseded ticket while this job
+                    // still owns the deadline. Keep checking its current revision in that case.
+                    if (kotlin.coroutines.coroutineContext[Job]?.isActive != true) throw cancelled
+                } catch (_: ru.papajon.meshcentralmobile.mesh.control.ControlRequestException) {
+                    // The server may reject a read or a replaced socket may drop it. Retry within the original deadline.
+                }
+            }
+            @Suppress("UNREACHABLE_CODE")
+            true
+        }
+        if (finished == null) synchronized(phoneInfoLock) {
+            if (amtAccess === target && target.access() == AmtAccess.Pending) endAmtAccess(AmtAccessLoss.Unconfirmed)
+        }
+    }
+
+    /** Returns true when the authenticated snapshot still needs corroboration. */
+    private fun handleAmtProof(target: AmtAccessState, outcome: AmtProofOutcome): Boolean {
+        when (outcome) {
+            is AmtProofOutcome.Confirmed -> {
+                val proof = outcome.snapshot
+                when (target.freshSignIn(proof.user, proof.server, proof.device, proof.groups)) {
+                    AmtAccess.Denied -> endAmtAccess(if (target.groupWasDeleted)
+                        AmtAccessLoss.GroupDeleted(requireNotNull(target.establishedGroup)) else AmtAccessLoss.RightsDenied)
+                    is AmtAccess.Allowed -> applyAmtAccess(target)
+                    AmtAccess.Pending -> return true
+                }
+            }
+            is AmtProofOutcome.Revoked -> {
+                // The proof socket has already authenticated and established the event's target.
+                endAmtAccess(AmtAccessLoss.VerificationFailed(outcome.loss.reason))
+            }
+            is AmtProofOutcome.Challenge -> {
+                val reason = MeshAuthDiagnostics.describe(MeshAuthFailure.TwoFactorRequired)
+                amtPromptTarget = target
+                _amtSignInPrompt.value = AmtSignInPrompt(target.nodeId, reason, outcome.challenge)
+                endAmtAccess(AmtAccessLoss.VerificationFailed(reason))
+            }
+            is AmtProofOutcome.Rejected -> {
+                val reason = MeshAuthDiagnostics.describe(outcome.failure)
+                if (outcome.retryable) {
+                    amtPromptTarget = target
+                    _amtSignInPrompt.value = AmtSignInPrompt(target.nodeId, reason, passwordRequired = true)
+                }
+                endAmtAccess(AmtAccessLoss.VerificationFailed(reason))
+            }
+            is AmtProofOutcome.Trust -> endAmtAccess(AmtAccessLoss.VerificationFailed(
+                MeshConnectionError.describeCertificate(outcome.failure),
+            ))
+            AmtProofOutcome.IdentityChanged -> endAmtAccess(AmtAccessLoss.SignInRefused)
+            AmtProofOutcome.Unavailable -> Unit
+        }
+        return false
+    }
+
+    fun dismissAmtSignIn() = synchronized(phoneInfoLock) {
+        amtUserSignIn?.cancel()
+        amtUserSignIn = null
+        amtPromptTarget = null
+        _amtSignInPrompt.value = null
+    }
+
+    fun consumeAmtSignInResult(result: AmtSignInResult): UiText? = synchronized(phoneInfoLock) {
+        if (_amtSignInResult.value !== result) return@synchronized null
+        _amtSignInResult.value = null
+        result.reason
+    }
+
+    private fun finishAmtSignIn(target: AmtAccessState, reason: UiText) {
+        amtUserSignIn = null
+        amtPromptTarget = null
+        _amtSignInPrompt.value = null
+        _amtSignInResult.value = AmtSignInResult(target.nodeId, reason)
+    }
+
+    /** A user-supplied password or one-time code is scoped to this AMT verification. */
+    fun submitAmtSignIn(password: String?, token: String?) = synchronized(phoneInfoLock) {
+        val prompt = _amtSignInPrompt.value ?: return@synchronized
+        val target = amtPromptTarget ?: return@synchronized
+        if (prompt.busy || !controlConnected || prompt.passwordRequired && password.isNullOrBlank() ||
+            prompt.challenge != null && token.isNullOrBlank()) return@synchronized
+        val request = controlRequest(token?.takeIf(String::isNotBlank), isolated = true, passwordOverride = password)
+            ?: return@synchronized
+        val generation = sessionGeneration.get()
+        val revision = target.revision
+        val group = target.establishedGroup
+        _amtSignInPrompt.value = prompt.copy(busy = true)
+        val attempt = scope.launch(start = CoroutineStart.LAZY) {
+            val job = coroutineContext[Job]
+            fun ownsPrompt() = amtUserSignIn === job && amtPromptTarget === target && controlConnected &&
+                generation == sessionGeneration.get()
+            val outcome = withTimeoutOrNull(AMT_ACCESS_DEADLINE_MILLIS) {
+                val timedJob = coroutineContext[Job]
+                fun wanted() = synchronized(phoneInfoLock) {
+                    timedJob?.isActive == true && ownsPrompt() && revision == target.revision
+                }
+                val result = readAmtSignedInSnapshot(socketFactory, request, target.owner, target.nodeId, group)
+                if (result is AmtProofOutcome.Confirmed) {
+                    // Keep the proof from this one submission. Use the same control generation and
+                    // evidence revision for the primary read, then reconcile both under the lock.
+                    val needsPrimary = synchronized(phoneInfoLock) {
+                        wanted() && !finishConfirmedAmtSignIn(target, generation, result)
+                    }
+                    if (needsPrimary) {
+                        val primary = try {
+                            readAmtOnControl(target, generation, ::wanted)
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            if (timedJob?.isActive != true) throw cancelled
+                            null
+                        } catch (_: ru.papajon.meshcentralmobile.mesh.control.ControlRequestException) {
+                            null
+                        }
+                        if (primary != null) synchronized(phoneInfoLock) {
+                            if (wanted() && target.snapshot(primary.device, primary.groups)) {
+                                finishConfirmedAmtSignIn(target, generation, result)
+                            }
+                        }
+                    }
+                }
+                result
+            } ?: AmtProofOutcome.Unavailable
+            synchronized(phoneInfoLock) completion@{
+                if (!ownsPrompt()) return@completion
+                amtUserSignIn = null
+                if (revision != target.revision) {
+                    _amtSignInPrompt.value = prompt.copy(reason = AmtAccessLoss.Unconfirmed.reason)
+                    return@completion
+                }
+                val updated = when (outcome) {
+                    is AmtProofOutcome.Confirmed, AmtProofOutcome.Unavailable ->
+                        prompt.copy(reason = AmtAccessLoss.Unconfirmed.reason)
+                    is AmtProofOutcome.Challenge -> prompt.copy(challenge = outcome.challenge,
+                        reason = MeshAuthDiagnostics.describe(MeshAuthFailure.TwoFactorRequired))
+                    is AmtProofOutcome.Rejected -> {
+                        val reason = MeshAuthDiagnostics.describe(outcome.failure)
+                        if (!outcome.retryable) {
+                            finishAmtSignIn(target, reason)
+                            return@completion
+                        }
+                        prompt.copy(challenge = null, passwordRequired = true, reason = reason)
+                    }
+                    is AmtProofOutcome.Trust -> {
+                        finishAmtSignIn(target, MeshConnectionError.describeCertificate(outcome.failure))
+                        return@completion
+                    }
+                    is AmtProofOutcome.Revoked -> {
+                        finishAmtSignIn(target, outcome.loss.reason)
+                        return@completion
+                    }
+                    AmtProofOutcome.IdentityChanged -> {
+                        finishAmtSignIn(target, AmtAccessLoss.SignInRefused.reason)
+                        return@completion
+                    }
+                }
+                _amtSignInPrompt.value = updated
+            }
+        }
+        amtUserSignIn = attempt
+        attempt.start()
+    }
+
+    private fun finishConfirmedAmtSignIn(target: AmtAccessState, generation: Long, outcome: AmtProofOutcome.Confirmed): Boolean {
+        val primaryDenied = target.access() == AmtAccess.Denied
+        if (!primaryDenied && (!target.eventsCovered || target.eventsCoveragePending)) return false
+        val proof = outcome.snapshot
+        val decision = if (primaryDenied) AmtAccess.Denied
+            else target.freshSignIn(proof.user, proof.server, proof.device, proof.groups)
+        when (decision) {
+            is AmtAccess.Allowed -> {
+                if (target.access() !is AmtAccess.Allowed) return false
+                amtEntry = AmtEntry(target, generation, target.revision,
+                    android.os.SystemClock.elapsedRealtime() + AMT_ACCESS_DEADLINE_MILLIS)
+                finishAmtSignIn(target, UiText.Resource(R.string.login_status_authenticated))
+            }
+            AmtAccess.Denied -> finishAmtSignIn(target, if (target.groupWasDeleted)
+                AmtAccessLoss.GroupDeleted(requireNotNull(target.establishedGroup)).reason else AmtAccessLoss.RightsDenied.reason)
+            AmtAccess.Pending -> return false
+        }
+        return true
+    }
+
+    private inner class AmtReadTicket(val generation: Long, val revision: Long, val signIn: Boolean, val group: String?) {
+        fun current(target: AmtAccessState): Boolean = controlConnected && amtAccess === target &&
+            generation == sessionGeneration.get() && revision == target.revision
+    }
+
+    private suspend fun checkAmtOnControl(target: AmtAccessState, ticket: AmtReadTicket) {
+        fun wanted() = synchronized(phoneInfoLock) { ticket.current(target) }
+        val primary = readAmtOnControl(target, ticket.generation, ::wanted) ?: return
+        synchronized(phoneInfoLock) {
+            if (ticket.current(target)) {
+                target.snapshot(primary.device, primary.groups)
+                applyAmtAccess(target)
+            }
+        }
+    }
+
+    private data class AmtPrimarySnapshot(val device: MeshDevice, val groups: List<MeshGroup>)
+
+    private suspend fun readAmtOnControl(
+        target: AmtAccessState, generation: Long, wanted: () -> Boolean,
+    ): AmtPrimarySnapshot? = coroutineScope {
+        if (!wanted()) return@coroutineScope null
+        val meshes = async {
+            requestControl(MeshControlMessages.meshes(), "meshes", nodeId = target.nodeId, timeoutMillis = AMT_ACCESS_DEADLINE_MILLIS,
+                isolatedSnapshot = true).amtMeshes()
+                ?: throw ru.papajon.meshcentralmobile.mesh.control.ControlRequestException("invalid_amt_meshes")
+        }
+        val node = async {
+            val reply = requestNodesControl(
+                MeshControlMessages.nodes(skip = 0, filter = "").put("id", target.nodeId),
+                AMT_ACCESS_DEADLINE_MILLIS, isolatedSnapshot = true, expectedGeneration = generation,
+                stillWanted = wanted, restoreGlobalEvents = true,
+            )
+            reply.amtAddressedDevice(target.nodeId)
+                ?: throw ru.papajon.meshcentralmobile.mesh.control.ControlRequestException("unconfirmed_amt_node")
+        }
+        AmtPrimarySnapshot(node.await(), meshes.await())
     }
 
     /** Creates a single-use connection. Unknown metadata leaves the decision to the server. */
@@ -1173,6 +1816,7 @@ class MeshCentralClient(
         // Invalidate before walking the registry so a concurrent creation cannot start in the gap.
         controlConnected = false
         sessionGeneration.incrementAndGet()
+        amtControlDisconnected()
         portForwards.stopAll()
         concurrentSnapshot(additionalRelays).forEach { it.close() }
         chatCookieGeneration = -1L
@@ -1269,7 +1913,7 @@ class MeshCentralClient(
     fun disconnectDesktop() {
         pendingDesktopResume = false
         relay.disconnect()
-        amtDesktop.disconnect()
+        disconnectAmtDesktop()
         _clientState.update {
             it.copy(connectionState = if (controlConnected) ConnectionState.Authenticated else ConnectionState.Offline)
         }
@@ -1286,7 +1930,7 @@ class MeshCentralClient(
         userRemoveRights = null
         userGroupIds = emptySet()
         relay.disconnect()
-        amtDesktop.disconnect()
+        disconnectAmtDesktop()
         disconnectControl(manual = true)
         cookieJar.clear()
         sessionUsername = null
@@ -1324,7 +1968,7 @@ class MeshCentralClient(
         deviceListPollJob?.cancel()
         phoneDesktopSyncJob.cancel()
         relay.disconnect()
-        amtDesktop.disconnect()
+        disconnectAmtDesktop()
         disconnectControl(manual = true)
         concurrentSnapshot(transportSockets).forEach { it.cancel() }
         transportSockets.clear()
@@ -1526,9 +2170,7 @@ class MeshCentralClient(
     }
 
     private fun openControlSocket() {
-        val url = baseUrl ?: return
-        val username = sessionUsername ?: return
-        val password = sessionPassword ?: return
+        val request = controlRequest(sessionToken) ?: return
         disconnectControl(manual = true)
         manualClose = false
         if (!networkAvailable) { waitForNetwork(); return }
@@ -1537,12 +2179,18 @@ class MeshCentralClient(
         _clientState.update {
             it.copy(connectionState = ConnectionState.Connecting, message = UiText.Resource(R.string.runtime_opening_control_channel))
         }
-        val request = Request.Builder()
-            .url(MeshControlEndpoint.url(url, secureVault.getLoginKey(url.toString())))
-            .header(HEADER_MESH_AUTH, MeshAuth.headerValue(username, password, sessionToken))
-            .tag(ControlCookieScope::class.java, ControlCookieScope(url.toString(), username))
-            .build()
         controlSocket = socketFactory.newWebSocket(request, controlListenerForCurrentSession())
+    }
+
+    private fun controlRequest(token: String?, isolated: Boolean = false, passwordOverride: String? = null): Request? {
+        val url = baseUrl ?: return null
+        val username = sessionUsername ?: return null
+        val password = passwordOverride ?: sessionPassword ?: return null
+        return Request.Builder()
+            .url(MeshControlEndpoint.url(url, secureVault.getLoginKey(url.toString())))
+            .header(HEADER_MESH_AUTH, MeshAuth.headerValue(username, password, token))
+            .tag(ControlCookieScope::class.java, ControlCookieScope(url.toString(), username, isolated))
+            .build()
     }
 
     /** Control callbacks and profile/trust changes share the owner's Main scope. A late TLS result
@@ -1580,6 +2228,8 @@ class MeshCentralClient(
             nodesPager.reset()
             externalNodes?.disconnected()
             externalNodes = null
+            externalNodesRestoreEvents = false
+            externalAmtObservation = null
             externalEventsResponseId = null
             nodesExternalBusy = false
             deferredNodes = null
@@ -1603,7 +2253,7 @@ class MeshCentralClient(
 
     private fun requestControlSnapshot() {
         sendControlJson(MeshControlMessages.serverInfo())
-        sendControlJson(MeshControlMessages.meshes())
+        sendAmtObservedMeshes()
         requestNodes()
         sendControlJson(MeshControlMessages.authCookie())
     }
@@ -1829,10 +2479,10 @@ class MeshCentralClient(
     }
 
     private fun upsertDevice(device: MeshDevice, addressed: Boolean = false) {
-        val current = _clientState.updateAndGet { state ->
+        _clientState.update { state ->
             val existing = state.devices.firstOrNull { it.nodeId == device.nodeId }
             if (!addressed && existing == null && state.devicePage.serverLimited &&
-                (!state.devicePage.completeSnapshot || !DeviceListPolicy.admits(state.devicePage, device))) return@updateAndGet state
+                (!state.devicePage.completeSnapshot || !DeviceListPolicy.admits(state.devicePage, device))) return@update state
             val merged = if (existing != null) mergeDevice(existing, device) else device
             val withRights = MeshControlParser.resolveRights(
                 devices = listOf(merged),
@@ -1848,7 +2498,6 @@ class MeshCentralClient(
             state.copy(devices = DeviceListUpdates.upsert(state.devices, withRights),
                 devicePage = if (addressed) state.devicePage else DeviceListPolicy.snapshotMembership(state.devicePage, withRights))
         }
-        if (current.devicesCurrent) amtDesktop.onDeviceListUpdated(current.devices)
     }
 
     private fun sortDevices(devices: List<MeshDevice>): List<MeshDevice> {
@@ -1857,6 +2506,7 @@ class MeshCentralClient(
 
     private inner class ControlListener(private val rememberedTrust: RememberedDeviceTrust?) : WebSocketListener() {
         private var opened = false
+        private var closing = false
         override fun onOpen(webSocket: WebSocket, response: Response) {
             if (controlSocket !== webSocket) return
             opened = true
@@ -1875,24 +2525,64 @@ class MeshCentralClient(
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
-            if (controlSocket !== webSocket) return
+            if (controlSocket !== webSocket || closing) return
             val frame = ru.papajon.meshcentralmobile.mesh.control.ControlFrameDecoder.decode(text) ?: return
             if (acceptNodesControl(frame)) return
             val change = frame.takeIf { it.optText("action") == "event" }?.optJSONObject("event")
             if (change?.optText("action") == "sysinfohash") refreshPhoneInput(change.optText("nodeid"))
             taskToolsBroker.accept(frame)
             val consumed = controlRequests.accept(frame)
-            // Verification reads only update their target through verifyAdminDevice. Late replies
-            // must not replace the device list or reset unrelated phone capability state either.
+            // Targeted verification replies have their own consumers, including after a timeout.
             if (ru.papajon.meshcentralmobile.mesh.control.ControlRequestBroker.isIsolatedSnapshot(frame)) return
             when (val event = MeshControlParser.parse(frame, text.length)) {
                 is ServerInfo -> {
+                    synchronized(phoneInfoLock) {
+                        amtConnection.serverInfo(event.capabilities)
+                        observedAmtTarget()?.let {
+                            val revision = it.revision
+                            it.serverInfo(event.capabilities)
+                            amtEvidenceChanged(it, revision)
+                        }
+                    }
                     nodesPager.configureLimit(event.capabilities.maxDeviceView)
                     _clientState.update { it.copy(serverName = event.name ?: it.serverName, serverCapabilities = event.capabilities) }
                     applyGroups(_clientState.value.groups)
                 }
 
                 is UserInfo -> {
+                    if (event.userId != null) synchronized(phoneInfoLock) {
+                        val first = amtConnection.login == null
+                        val owner = amtConnection.login?.userId
+                        if (owner == null || owner == event.userId) amtConnection.userInfo(event)
+                        observedAmtTarget()?.let { target ->
+                            if (target.owner != event.userId) {
+                                if (target === amtAccess) endAmtAccess(AmtAccessLoss.SignInRefused)
+                                else {
+                                    val prompted = amtPromptTarget === target
+                                    amtEntry = null
+                                    dismissAmtSignIn()
+                                    if (prompted) _amtSignInResult.value = AmtSignInResult(target.nodeId, AmtAccessLoss.SignInRefused.reason)
+                                }
+                            }
+                            else {
+                                val revision = target.revision
+                                if (first) amtConnection.seed(target)
+                                else target.event(AmtRightsEvent.Account(event, committed = true))
+                                amtEvidenceChanged(target, revision)
+                            }
+                        }
+                    }
+                    else synchronized(phoneInfoLock) {
+                        amtConnection.login?.let { authenticated ->
+                            val invalid = AmtRightsEvent.Account(authenticated.copy(amtRightsValid = false), committed = true)
+                            amtConnection.event(invalid)
+                            observedAmtTarget()?.let {
+                                val revision = it.revision
+                                it.event(invalid)
+                                amtEvidenceChanged(it, revision)
+                            }
+                        }
+                    }
                     controlRetry.reset()
                     waitingForNetwork = false
                     isSiteAdmin = event.siteAdmin
@@ -1921,18 +2611,44 @@ class MeshCentralClient(
                     }
                     // A one-time code must never be reused by a later automatic reconnect.
                     sessionToken = null
-                    sendControlJson(MeshControlMessages.meshes())
+                    sendAmtObservedMeshes()
                     if (DeviceListPolicy.needsInitialSnapshot(nodesPager.pending, _clientState.value.devicesCurrent)) requestNodes()
                 }
 
-                is Meshes -> applyGroups(event.groups)
+                is Meshes -> {
+                    synchronized(phoneInfoLock) { observeAmtMeshes(amtMeshReads.remove(frame.optText("tag")), frame) }
+                    applyGroups(event.groups)
+                }
 
                 is Nodes -> synchronized(phoneInfoLock) {
+                    val wireResponse = nodesPager.acceptsWireResponse(event)
+                    val olderThanRepair = browserCoverageNeedsRepair && browserCoverageRequestRevision != browserCoverageRevision
+                    val checksRepair = browserCoverageNeedsRepair && !olderThanRepair && nodesPager.acceptsCurrentIntent(event)
+                    val changesCoverage = wireResponse && (!browserCoverageNeedsRepair || checksRepair)
+                    val coverage = if (changesCoverage) {
+                        val observed = readAmtEventCoverage(frame, event)
+                        if (checksRepair && nodesPager.restoringEvents && !restoredAmtEvents(frame, observed))
+                            AmtEventCoverage.Unknown else observed
+                    } else null
+                    if (coverage != null) updateAmtEventCoverage(coverage, reconcile = false)
+                    val read = amtBrowserRead?.takeIf { nodesPager.acceptsCorrelatedRows(event, it.target.nodeId) }
                     val result = nodesPager.accept(event)
+                    read?.let { read ->
+                        if (read.id == event.responseId && read.target === observedAmtTarget() && read.revision == read.target.revision) {
+                            val target = read.target
+                            observeAmtNode(target, frame, event, addressed = false)
+                        }
+                    }
+                    if (changesCoverage) amtAccess?.let(::applyAmtAccess)
                     if (result.next != null) { sendNodesRequest(result.next); return@synchronized }
-                    if (result.failed) { nodesTimeout?.cancel(); nodesWatchdog.complete(); finishNodesFailure(); return@synchronized }
+                    if (result.failed) {
+                        nodesTimeout?.cancel(); nodesWatchdog.complete(); finishNodesFailure()
+                        if (wireResponse && olderThanRepair) repairBrowserCoverageWhenIdle()
+                        return@synchronized
+                    }
                     val incoming = result.devices ?: return@synchronized
-                    nodesSubscriptionDirty = false
+                    if (checksRepair && coverage != null && coverage != AmtEventCoverage.Unknown) browserCoverageNeedsRepair = false
+                    if (!browserCoverageNeedsRepair) nodesSubscriptionDirty = false
                     nodesTimeout?.cancel()
                     nodesWatchdog.complete()
                     if (deferredNodes == null) result.page?.let { requestedNodes = DeferredNodes(it.filter, it.collecting, it.skip, it.requestedIds) }
@@ -1957,8 +2673,7 @@ class MeshCentralClient(
                             ),
                         )
                     }
-                    // A later unavailable list must not revive group membership contradicted by this reply.
-                    amtDesktop.onDeviceListUpdated(incoming)
+                    if (wireResponse && olderThanRepair) repairBrowserCoverageWhenIdle()
                     syncPhoneDesktop()
                     desktopState.value.device?.takeIf { it.isAndroidAgent && it.remoteInput == PhoneRemoteInput.Unknown }
                         ?.let { refreshPhoneInput(it.nodeId) }
@@ -1966,6 +2681,10 @@ class MeshCentralClient(
 
                 is AuthCookie -> {
                     authCookie = event.cookie
+                    synchronized(phoneInfoLock) {
+                        amtAuthCookie = event.cookie
+                        amtAccess?.let(::applyAmtAccess)
+                    }
                     chatCookieGeneration = sessionGeneration.get()
                     relayCookie = event.relayCookie
                     relay.updateRelayCredentials(event.cookie, event.relayCookie)
@@ -1992,17 +2711,8 @@ class MeshCentralClient(
                 }
 
                 is NodeUpdated -> {
+                    synchronized(phoneInfoLock) { handleAmtEvent(event.event, event.amtRights) }
                     handleNodeEvent(event.event)
-                    // The server's own `removenode` and `deletemesh` end an Intel AMT desktop on that device or
-                    // its group whatever the list state; a move tells the desktop the device's new group.
-                    when (val node = event.event) {
-                        is MeshNodeEvent.NodeRemoved ->
-                            amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.Removed(node.nodeId))
-                        is MeshNodeEvent.MeshDeleted ->
-                            amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.GroupDeleted(node.meshId))
-                        is MeshNodeEvent.MeshChanged -> node.nodeId?.let { amtDesktop.onDeviceMoved(it, node.meshId) }
-                        else -> Unit
-                    }
                 }
 
                 is ClipMessage -> handleClipboardMessage(event)
@@ -2033,6 +2743,11 @@ class MeshCentralClient(
             t.serverCertificateFailure()?.let { rejectCertificate(it); return }
             controlRequests.disconnected()
             taskToolsBroker.disconnected()
+            val reason = MeshConnectionError.describe(t, response?.code)
+            val credentialsRejected = response?.code == 401 || response?.code == 403
+            val refusedPrompt = if (credentialsRejected) synchronized(phoneInfoLock) {
+                amtPromptTarget?.let { AmtSignInResult(it.nodeId, reason) }
+            } else null
             closeAdditionalRelays()
             if (relay.hasActiveSession()) pendingDesktopResume = true
             controlConnected = false
@@ -2043,8 +2758,6 @@ class MeshCentralClient(
                 _clientState.update { it.copy(socketConnected = false, devicesCurrent = false) }
                 return
             }
-            val reason = MeshConnectionError.describe(t, response?.code)
-            val credentialsRejected = response?.code == 401 || response?.code == 403
             // A rate-limited throwaway refresh must latch without retries. The main client keeps
             // HTTP 429 as an ordinary reconnect: the cookie/remembered-device record is not proof
             // of bad credentials and must survive until the server accepts or rejects the login.
@@ -2060,7 +2773,10 @@ class MeshCentralClient(
                     message = reason,
                 )
             }
-            if (authRejected) amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.SignInRefused)
+            if (authRejected) synchronized(phoneInfoLock) {
+                refusedPrompt?.let { _amtSignInResult.value = it }
+                endAmtAccess(AmtAccessLoss.SignInRefused)
+            }
             reconnectControl(R.string.runtime_control_failure_reconnecting,
                 ConnectionRetryPolicy.isNetworkFailure(t, response?.code, opened, networkAvailable))
         }
@@ -2068,7 +2784,11 @@ class MeshCentralClient(
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             // MeshCentral's `ws.close()` has no status code (reported as 1005), and OkHttp throws
             // when a reserved code is echoed. Answer with a normal closure instead.
-            if (controlSocket === webSocket) webSocket.close(1000, null)
+            if (controlSocket === webSocket) {
+                closing = true
+                amtControlDisconnected()
+                webSocket.close(1000, null)
+            }
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -2103,8 +2823,6 @@ class MeshCentralClient(
     }
 
     private fun handleClose(event: Close) {
-        closeAdditionalRelays()
-        controlConnected = false
         val failure = MeshAuthDiagnostics.classify(event.cause, event.message)
         if (failure == MeshAuthFailure.BadCredentials || failure == MeshAuthFailure.TwoFactorRequired) {
             forgetRememberedDevice()
@@ -2114,19 +2832,24 @@ class MeshCentralClient(
         val challenge = event.twoFactorChallenge
         if (challenge != null) rememberCookieDays = challenge.twoFactorCookieDays
         val description = MeshAuthDiagnostics.describe(failure, challenge)
+        if (authRejected) synchronized(phoneInfoLock) {
+            amtPromptTarget?.let { closeAmtPrompt(it, description) }
+            endAmtAccess(if (failure == MeshAuthFailure.SessionLimit) AmtAccessLoss.VerificationFailed(description)
+                else AmtAccessLoss.SignInRefused)
+        }
+        closeAdditionalRelays()
         Log.w(TAG, "Control channel rejected authentication: $failure")
         _clientState.update {
             it.copy(
                 connectionState = ConnectionState.Failed,
                 socketConnected = false,
                 devicesCurrent = false,
-                requiresSignIn = it.requiresSignIn || authRejected,
+                requiresSignIn = it.requiresSignIn || authRejected && failure != MeshAuthFailure.SessionLimit,
                 twoFactorChallenge = challenge,
                 lastError = description,
                 message = description,
             )
         }
-        if (authRejected) amtDesktop.onAccessLost(ru.papajon.meshcentralmobile.mesh.amt.AmtAccessLoss.SignInRefused)
         controlSocket?.close(1000, null)
     }
 
@@ -2154,6 +2877,9 @@ class MeshCentralClient(
     )
 
     companion object {
+        private const val AMT_ACCESS_RETRY_MILLIS = 750L
+        private const val AMT_ACCESS_DEADLINE_MILLIS = 18_000L
+
         /** The production socket factory and JVM tests share this request-tag dispatch. */
         internal fun transportFor(request: Request, base: OkHttpClient, control: () -> OkHttpClient): OkHttpClient =
             if (request.tag(ru.papajon.meshcentralmobile.forward.RawTcpTransport::class.java) != null)

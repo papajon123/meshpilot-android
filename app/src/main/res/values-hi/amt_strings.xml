@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">Intel AMT के माध्यम से %1$s रीसेट करें। यह ज़बरदस्ती रीसेट है: बिना सहेजा काम खो जाएगा।</string>
     <string name="amt_confirm_reset_bios">Intel AMT के माध्यम से %1$s को BIOS सेटअप में रीसेट करें। यह ज़बरदस्ती रीसेट है: बिना सहेजा काम खो जाएगा।</string>
     <string name="amt_error_timeout">Intel AMT ने समय पर रिमोट डेस्कटॉप शुरू नहीं किया। बाद में दोबारा कोशिश करें।</string>
+    <string name="amt_error_access_unconfirmed">पहुँच की पुष्टि नहीं हो सकी, इसलिए Intel AMT सत्र समाप्त हो गया।</string>
     <string name="amt_error_auth_method">Intel AMT वह साइन-इन तरीका (डाइजेस्ट प्रमाणीकरण) नहीं देता जिसका MeshCentral उपयोग करता है। वेब पैनल में Intel AMT सेटिंग्स जाँचें।</string>
     <string name="amt_error_interrupted">सर्वर के Intel AMT में साइन इन करते समय कनेक्शन बंद हो गया। दोबारा कोशिश करें।</string>
     <string name="amt_error_screen_too_large">कंप्यूटर की स्क्रीन उससे बड़ी है जितनी ऐप Intel AMT से दिखा सकता है। रिज़ॉल्यूशन कम करें या वेब पैनल इस्तेमाल करें।</string>

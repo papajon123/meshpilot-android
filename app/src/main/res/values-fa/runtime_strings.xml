@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">سرور به کلید دسترسی در نشانی نیاز دارد، اما برنامه آن را نمی‌فرستد.</string>
     <string name="runtime_auth_banned">این نشانی IP روی سرور مسدود است.</string>
     <string name="runtime_auth_tools_disabled">کلاینت‌های API برای این حساب غیرفعال است (notools).</string>
+    <string name="runtime_auth_session_limit">تعداد نشست‌های هم‌زمان سرور به حد مجاز رسیده است.</string>
     <string name="runtime_auth_email_validation">نشانی ایمیل حساب باید روی سرور تأیید شود.</string>
     <string name="runtime_auth_unknown">MeshCentral کانال کنترل را بست.</string>
     <string name="runtime_desktop_requires_agent">میزکار بومی فقط با دستگاه‌های آنلاین Mesh Agent که مجوز کنترل از راه دور دارند کار می‌کند.</string>

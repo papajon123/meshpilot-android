@@ -29,6 +29,7 @@
     <string name="amt_confirm_reset">%1$s Intel AMT üzerinden sıfırlansın. Bu zorla sıfırlamadır: kaydedilmemiş çalışmalar kaybolur.</string>
     <string name="amt_confirm_reset_bios">%1$s Intel AMT üzerinden BIOS kurulumuna yeniden başlatılsın. Bu zorla sıfırlamadır: kaydedilmemiş çalışmalar kaybolur.</string>
     <string name="amt_error_timeout">Intel AMT uzak masaüstünü zamanında başlatmadı. Daha sonra yeniden deneyin.</string>
+    <string name="amt_error_access_unconfirmed">Erişim doğrulanamadığı için Intel AMT oturumu sona erdi.</string>
     <string name="amt_error_auth_method">Intel AMT, MeshCentral\'ın kullandığı oturum açma yöntemini (digest kimlik doğrulaması) sunmuyor. Web panelinde Intel AMT ayarlarını kontrol edin.</string>
     <string name="amt_error_interrupted">Sunucu Intel AMT\'de oturum açarken bağlantı kapandı. Yeniden deneyin.</string>
     <string name="amt_error_screen_too_large">Bilgisayarın ekranı, uygulamanın Intel AMT ile gösterebileceğinden büyük. Ekran çözünürlüğünü düşürün veya web panelini kullanın.</string>

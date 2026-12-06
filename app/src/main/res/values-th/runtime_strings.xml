@@ -27,6 +27,7 @@
     <string name="runtime_auth_access_key_required">เซิร์ฟเวอร์ต้องการคีย์การเข้าถึงในที่อยู่ แต่แอปไม่ได้ส่งคีย์</string>
     <string name="runtime_auth_banned">ที่อยู่ IP นี้ถูกบล็อกบนเซิร์ฟเวอร์</string>
     <string name="runtime_auth_tools_disabled">ไคลเอนต์ API ถูกปิดใช้งานสำหรับบัญชีนี้ (notools)</string>
+    <string name="runtime_auth_session_limit">เซิร์ฟเวอร์มีเซสชันพร้อมกันถึงขีดจำกัดแล้ว</string>
     <string name="runtime_auth_email_validation">ต้องยืนยันอีเมลของบัญชีบนเซิร์ฟเวอร์</string>
     <string name="runtime_auth_unknown">MeshCentral ปิดช่องทางควบคุม</string>
     <string name="runtime_desktop_requires_agent">เดสก์ท็อปแบบเนทีฟใช้ได้เฉพาะกับอุปกรณ์ Mesh Agent ที่ออนไลน์และมีสิทธิ์ควบคุมระยะไกล</string>
