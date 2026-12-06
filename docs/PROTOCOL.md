@@ -1387,9 +1387,11 @@ current control socket. An empty selection restores the event scope without addi
 An unresolved check hides the frame and releases held input. The client tries a direct `nodes` lookup
 at offset zero and a tagged `meshes` read, with a 750 ms pause between attempts and one 18-second
 window. It reads both primary records before an isolated sign-in when direct links are disputed.
-If an isolated sign-in initially needs corroboration, the client can try once more after a current
-primary round. This shares the two-attempt limit per primary connection with retries for temporary
-sign-in failures. Each observed loss of coverage advances the evidence revision. Both the device
+If an isolated sign-in still needs corroboration, a newly available or materially changed primary
+node and mesh snapshot can trigger the remaining attempt. Re-reading identical permissions without
+an intervening change leaves that attempt available. This shares the two-attempt limit per primary
+connection with retries for temporary sign-in failures. Each observed loss of coverage advances the
+evidence revision. Both the device
 and group reads in a primary round, and any automatic or manual sign-in proof, belong to the revision
 at which verification started. Confirmation of a subscription reset alone cannot fill that gap. When the check
 cannot confirm access and coverage within the window, the desktop ends and releases its slot. A confirmed
@@ -1403,8 +1405,13 @@ on the separate connection survive desktop closure for that primary generation. 
 apply across targets, and device input restrictions apply to their device. A complete verification
 on a new primary connection uses its current policy. The standard concurrent-session refusal has its own reason and
 ends the attempt. A challenge or correctable password error offers isolated AMT sign-in, and a
-submitted one-time code is used once. Reopening requires an accepted proof for the target. An accepted
-terminal refusal, revocation, different account or trust error closes the manual prompt with a reason.
+submitted one-time code is used once. After the desktop ends, a manual submission can obtain its
+own primary node and mesh snapshot through the shared queue if its isolated proof needs corroboration.
+Both steps share a separate 18-second window for that submission. The client reconciles them only
+for the same target, control generation and evidence revision with current event coverage. Reopening
+requires an accepted proof. If the check ends without confirmation, the prompt reports unconfirmed
+access. An accepted terminal refusal, revocation, different account or trust error closes the prompt
+with a reason.
 
 Upstream's single `tls1only`
 retry is reserved for an established relay that closed without Intel AMT data; a WebSocket that never

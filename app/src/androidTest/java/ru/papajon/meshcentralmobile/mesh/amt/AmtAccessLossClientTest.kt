@@ -314,6 +314,63 @@ class AmtAccessLossClientTest {
         assertTrue(f.control === primary)
     }
 
+    @Test fun manualTwoFactorCanReadTheMissingPrimaryPairAfterTheDesktopEnds() = fixture(limit = 1) { f ->
+        f.requestTwoFactorWithChangedMeshRights()
+        f.holdRestoration = true
+        f.client.submitAmtSignIn(null, "123456")
+        await { f.held.any { it.optString("responseid").endsWith("-events") } }
+        assertTrue(f.client.amtSignInPrompt.value?.busy == true)
+        assertNull(f.client.amtSignInResult.value)
+        assertEquals(1, f.relays.size)
+        f.release()
+        await { f.client.amtSignInPrompt.value == null && f.client.amtSignInResult.value != null }
+        assertEquals(UiText.Resource(R.string.login_status_authenticated), f.client.amtSignInResult.value?.reason)
+        assertEquals(listOf(false, true), f.probeHasCode.toList())
+        f.stream(viewOnly = true)
+        assertEquals(2, f.relays.size)
+        assertEquals(1, f.controlOpens.get())
+    }
+
+    @Test fun manualTwoFactorTimesOutWaitingForThePrimaryPairAndReleasesBrowsing() = fixture(limit = 1) { f ->
+        f.requestTwoFactorWithChangedMeshRights()
+        f.holdRestoration = true
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        f.client.submitAmtSignIn(null, "123456")
+        await { f.held.any { it.optString("responseid").endsWith("-events") } }
+        val late = f.held.first { it.optString("responseid").endsWith("-events") }
+        f.devices[NODE] = f.node(NODE, "Browse after verification")
+        f.client.searchDevices("Browse after verification", collectAll = false)
+        await(timeoutMillis = 22_000) {
+            f.client.amtSignInPrompt.value?.let {
+                !it.busy && it.reason == UiText.Resource(R.string.amt_error_access_unconfirmed)
+            } == true
+        }
+        val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
+        assertTrue("The held primary read ended after only ${elapsed} ms", elapsed >= 17_000)
+        await { f.listed().name == "Browse after verification" }
+        f.deliver(late)
+        assertNull(f.client.amtSignInResult.value)
+        assertEquals(listOf(false, true), f.probeHasCode.toList())
+        assertEquals(1, f.relays.size)
+    }
+
+    @Test fun dismissingManualTwoFactorReleasesItsPendingPrimaryRead() = fixture(limit = 1) { f ->
+        f.requestTwoFactorWithChangedMeshRights()
+        f.holdRestoration = true
+        f.client.submitAmtSignIn(null, "123456")
+        await { f.held.any { it.optString("responseid").endsWith("-events") } }
+        val late = f.held.first { it.optString("responseid").endsWith("-events") }
+        f.client.dismissAmtSignIn()
+        f.devices[NODE] = f.node(NODE, "Browse after dismissal")
+        f.client.searchDevices("Browse after dismissal", collectAll = false)
+        await { f.listed().name == "Browse after dismissal" }
+        f.deliver(late)
+        assertNull(f.client.amtSignInPrompt.value)
+        assertNull(f.client.amtSignInResult.value)
+        assertEquals(listOf(false, true), f.probeHasCode.toList())
+        assertEquals(1, f.relays.size)
+    }
+
     @Test fun terminalManualSignInResultsCloseThePromptAndAreReportedOnce() = fixture(global = true) { f ->
         f.stream()
         f.probeClose = """{"action":"close","cause":"noauth","msg":"tokenrequired"}"""
@@ -423,6 +480,36 @@ class AmtAccessLossClientTest {
         await { f.probeOpens.get() == 2 && f.client.desktopState.value.framebuffer != null }
         assertEquals(listOf(false, false), f.probeHasCode.toList())
         assertEquals(1, f.controlOpens.get())
+        assertTrue(f.client.desktopState.value.viewOnly)
+        assertFalse(relay.closed)
+    }
+
+    @Test fun changedPrimaryEvidenceAllowsTheRemainingSignInAfterAnUnresolvedPair() = fixture { f ->
+        val relay = f.stream()
+        val viewOnly = (MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW).toLong()
+        f.meshGrants[MESH] = viewOnly
+        val account = f.account()
+        f.probeAccount = account
+        f.probeMeshGrants = f.meshGrants.toMap()
+        f.meshGrants[MESH] = MeshRights.REMOTE_VIEW.toLong()
+        f.holdProofMeshes = true
+        f.expectProbe.set(true)
+        f.expectFollowUpProbe.set(true)
+        f.sendEvent(JSONObject().put("action", "accountchange").put("account", account).put("noact", 1))
+
+        await { f.held.any(f::proofMeshes) }
+        f.deliver(f.held.first(f::proofMeshes))
+        await { f.probeOpens.get() == 1 && f.held.any(f::proofMeshes) }
+        f.deliver(f.held.first(f::proofMeshes)) // Re-reading the same permissions does not spend the remaining attempt.
+        await { f.held.any(f::proofMeshes) }
+        assertEquals(1, f.probeOpens.get())
+        assertNull(f.client.desktopState.value.framebuffer)
+        f.meshGrants[MESH] = viewOnly
+        f.holdProofMeshes = false
+        f.deliver(f.held.first(f::proofMeshes))
+
+        await { f.probeOpens.get() == 2 && f.client.desktopState.value.framebuffer != null }
+        assertEquals(listOf(false, false), f.probeHasCode.toList())
         assertTrue(f.client.desktopState.value.viewOnly)
         assertFalse(relay.closed)
     }
@@ -710,6 +797,7 @@ class AmtAccessLossClientTest {
         @Volatile var holdAddressed = false
         @Volatile var probeClose: String? = null
         @Volatile var probeAccount: JSONObject? = null
+        @Volatile var probeMeshGrants: Map<String, Long>? = null
         @Volatile var holdRestoration = false
         @Volatile var holdBrowserPage = false
         @Volatile var holdProofMeshes = false
@@ -738,14 +826,16 @@ class AmtAccessLossClientTest {
             .put("mtype", 2).put("agent", JSONObject().put("id", 3).put("caps", 15))
             .put("intelamt", JSONObject().put("state", 2).put("ver", "16.1.25").put("sku", 16392).put("tls", 0).put("user", "admin"))
             .apply { if (direct) put("links", links()) }
-        private fun meshes(request: JSONObject? = null) = JSONObject().put("action", "meshes").put("meshes", JSONArray().apply {
-            if (!direct) meshGrants.forEach { (id, rights) ->
-                put(JSONObject().put("_id", id).put("name", id).put("mtype", 2)
-                    .put("links", JSONObject().put(USER, JSONObject().put("rights", rights))))
-            }
-        }).apply {
-            request?.optString("tag")?.takeIf { it.isNotBlank() }?.let { put("tag", it) }
-        }.toString()
+        private fun meshes(request: JSONObject? = null, probe: Boolean = false) =
+            JSONObject().put("action", "meshes").put("meshes", JSONArray().apply {
+                val grants = if (probe) probeMeshGrants ?: meshGrants else meshGrants
+                if (!direct) grants.forEach { (id, rights) ->
+                    put(JSONObject().put("_id", id).put("name", id).put("mtype", 2)
+                        .put("links", JSONObject().put(USER, JSONObject().put("rights", rights))))
+                }
+            }).apply {
+                request?.optString("tag")?.takeIf { it.isNotBlank() }?.let { put("tag", it) }
+            }.toString()
 
         fun account() = JSONObject().put("_id", USER).put("name", "lab").put("links", JSONObject().apply {
             if (direct) put(NODE, JSONObject().put("rights", 0xFFFFFFFFL))
@@ -755,6 +845,26 @@ class AmtAccessLossClientTest {
 
         fun sendAccount(account: JSONObject) = sendEvent(JSONObject().put("action", "accountchange")
             .put("userid", "user//administrator").put("account", account))
+
+        fun requestTwoFactorWithChangedMeshRights() {
+            meshGrants[MESH] = (MeshRights.REMOTE_CONTROL or MeshRights.REMOTE_VIEW).toLong()
+            val restricted = account()
+            sendAccount(restricted)
+            devices[NODE] = node(NODE, "View-only workstation")
+            client.refreshDevices()
+            await { listed().name == "View-only workstation" }
+            val first = stream(viewOnly = true)
+            meshGrants[MESH] = MeshRights.REMOTE_CONTROL.toLong()
+            probeClose = """{"action":"close","cause":"noauth","msg":"tokenrequired","email2fa":true}"""
+            expectProbe.set(true)
+            sendAccount(restricted.put("removeRights", "unknown"))
+            await { client.amtSignInPrompt.value?.challenge?.email == true && first.closed }
+            control!!.send("""{"action":"serverinfo","serverinfo":{"maxdeviceview":$limit,"features2":8192}}""")
+            await { client.clientState.value.serverCapabilities.features2 == 8192L }
+            probeClose = null
+            probeAccount = account()
+            expectProbe.set(true)
+        }
 
         fun accountWithMeshAccess(rights: Int = MeshRights.REMOTE_CONTROL): JSONObject {
             meshGrants[MESH] = rights.toLong()
@@ -861,7 +971,7 @@ class AmtAccessLossClientTest {
                                 "features2":0,"manageAllDeviceGroups":${global && !probe}}}""")
                             val user = if (probe) probeAccount ?: account().apply { remove("links") } else account()
                             webSocket.send(JSONObject().put("action", "userinfo").put("userinfo", user).toString())
-                            webSocket.send(meshes())
+                            webSocket.send(meshes(probe = probe))
                             webSocket.send("""{"action":"authcookie","cookie":"synthetic-cookie"}""")
                         }
                         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -878,7 +988,7 @@ class AmtAccessLossClientTest {
                                 "meshes" -> when {
                                     webSocket !== control && holdProbeMeshes -> probeAwaitingMeshes.set(true)
                                     holdNodes || holdProofMeshes && proofMeshes(message) -> held += message
-                                    else -> webSocket.send(meshes(message))
+                                    else -> webSocket.send(meshes(message, probe = webSocket !== control))
                                 }
                             }
                         }

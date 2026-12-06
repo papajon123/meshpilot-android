@@ -70,8 +70,9 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
     private var separateInputConfirmed = false
     private var primaryInput: AmtAccess.Allowed? = null
     private data class PrimaryRead(val device: MeshDevice, val mesh: Map<String, Int>,
-        val malformedMeshLinks: Set<String>?, val revision: Long)
+        val malformedMeshLinks: Set<String>?, val revision: Long, val version: Long)
     private var primaryRead: PrimaryRead? = null
+    private var primaryReadVersion = 0L
     private var connection = AmtConnectionPolicy()
     private var connectionBound = false
     var eventsCovered = true
@@ -370,17 +371,31 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
         it.device.meshId == group && it.revision == revision && eventsCovered && !eventsCoveragePending
     }
 
-    fun hasCurrentPrimaryRead() = currentPrimaryRead(establishedGroup) != null
+    fun currentPrimaryReadVersion() = currentPrimaryRead(establishedGroup)?.version
 
-    fun needsPrimaryReadBeforeSignIn(): Boolean = !hasCurrentPrimaryRead() &&
+    fun needsPrimaryReadBeforeSignIn(): Boolean = currentPrimaryReadVersion() == null &&
         (connection.directLinksUnconfirmed(nodeId, establishedGroup) || account?.let(::directLinksDiffer) == true)
 
     /** A complete addressed record and full mesh listing from one request round. */
-    fun snapshot(device: MeshDevice, groups: List<MeshGroup>) {
+    fun snapshot(device: MeshDevice, groups: List<MeshGroup>): Boolean {
         val scope = AmtDirectScope(nodeId, device.meshId)
         val user = connection.withAccount(primaryAccount, scope)
-        if (user?.amtRightsValid == false) return
-        val links = matchingMeshLinks(device, groups, user) ?: return
+        if (user?.amtRightsValid == false) return false
+        val links = matchingMeshLinks(device, groups, user) ?: return false
+        val group = groups.firstOrNull { it.id == device.meshId }
+        val malformedMeshLinks = if (group == null) emptySet() else group.amtMalformedLinks
+        // A pending sign-in can establish new group membership. Include group grants for this
+        // target in the comparison even if the primary account has not confirmed that group yet.
+        fun relevantPrincipal(id: String) = id == owner || id.startsWith("ugrp/") && id !in deletedGroups
+        fun relevantErrors(ids: Set<String>?) = ids?.filterTo(mutableSetOf(), ::relevantPrincipal)
+        val previous = currentPrimaryRead(device.meshId)
+        val unchanged = previous != null &&
+            previous.device.rightsByUser.filterKeys(::relevantPrincipal) == device.rightsByUser.filterKeys(::relevantPrincipal) &&
+            previous.mesh.filterKeys(::relevantPrincipal) == links.filterKeys(::relevantPrincipal) &&
+            relevantErrors(previous.device.amtMalformedLinks) == relevantErrors(device.amtMalformedLinks) &&
+            relevantErrors(previous.malformedMeshLinks) == relevantErrors(malformedMeshLinks)
+        // A duplicate round advances the snapshot revision but does not justify another login.
+        if (!unchanged) primaryReadVersion++
         if (!verifiedBySeparateSignIn || expectedAccount == null && uncertainGroups.isEmpty() &&
                 user != null && collaborates(user, device, links) && (connection.globalWithheld || primaryGlobal(user) != null)) {
             accountRecord = primaryAccount
@@ -388,8 +403,8 @@ internal class AmtAccessState(val owner: String, val nodeId: String) {
             verifiedBySeparateSignIn = false
         }
         installSnapshot(device, links)
-        val group = groups.firstOrNull { it.id == device.meshId }
-        primaryRead = PrimaryRead(device, links, if (group == null) emptySet() else group.amtMalformedLinks, revision)
+        primaryRead = PrimaryRead(device, links, malformedMeshLinks, revision, primaryReadVersion)
+        return true
     }
 
     private fun matchingMeshLinks(device: MeshDevice, groups: List<MeshGroup>, user: UserInfo?): Map<String, Int>? {
