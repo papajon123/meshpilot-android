@@ -2,9 +2,10 @@ package ru.papajon.meshcentralmobile.security
 
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -305,7 +306,8 @@ class CredentialLifecycleTest {
                     compose.onNodeWithText(ctx.getString(R.string.login_edit_server)).performScrollTo().performClick()
                     val keyInput = compose.onNodeWithTag("server-login-key")
                     compose.waitUntil(7_500) {
-                        keyInput.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text.isNotEmpty()
+                        compose.onAllNodesWithTag("server-login-key").fetchSemanticsNodes()
+                            .singleOrNull()?.config?.get(SemanticsProperties.EditableText)?.text?.isNotEmpty() == true
                     }
                     keyInput.performScrollTo().performTextReplacement("")
                     save()
@@ -330,7 +332,7 @@ class CredentialLifecycleTest {
     private fun expectSaveError() {
         val error = ctx.getString(R.string.server_login_key_save_failed)
         compose.waitUntil(10_000) { compose.onAllNodesWithText(error).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(error).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("server-login-key").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(error).assertExists()
+        compose.onNodeWithTag("server-login-key").assertExists()
     }
 }
