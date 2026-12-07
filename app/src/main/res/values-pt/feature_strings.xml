@@ -110,7 +110,7 @@
     <string name="files_exists">Este nome já existe. Escolha outro nome.</string>
     <string name="files_confirm_delete">Excluir «%1$s» permanentemente? Isso não pode ser desfeito.</string>
     <string name="files_confirm_delete_tree">Excluir «%1$s» e todo o conteúdo permanentemente? Uma falha pode excluir apenas parte da pasta. Isso não pode ser desfeito.</string>
-    <string name="files_upload_warning">O envio é interrompido se a lista da pasta mostrar um item com o mesmo nome. Nesse caso, escolha outro nome. Um arquivo ausente da lista ou criado após a verificação ainda pode ser substituído ou ficar incompleto.</string>
+    <string name="files_upload_warning">O envio é interrompido se a lista da pasta mostrar um item com o mesmo nome. Nesse caso, escolha outro nome. Um arquivo ausente da lista ou criado após a verificação ainda pode ser substituído ou ficar incompleto. Cancelar depois que a gravação começa pode excluir o arquivo de destino.</string>
     <string name="files_phone_upload_warning">Um arquivo existente com esse nome pode ser substituído. Se o envio for interrompido, o arquivo de destino pode ficar incompleto.</string>
     <string name="files_leave_title">Encerrar a sessão de arquivos?</string>
     <string name="files_leave_warning">A operação será interrompida. Um arquivo parcial ou uma alteração não confirmada pode permanecer. Nada será repetido automaticamente.</string>

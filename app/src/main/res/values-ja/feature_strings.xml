@@ -110,7 +110,7 @@
     <string name="files_exists">この名前は既に存在します。別の名前を選択してください。</string>
     <string name="files_confirm_delete">「%1$s」を完全に削除しますか？この操作は元に戻せません。</string>
     <string name="files_confirm_delete_tree">「%1$s」とその中のすべてを完全に削除しますか？失敗すると、フォルダーの一部だけが削除される可能性があります。この操作は元に戻せません。</string>
-    <string name="files_upload_warning">フォルダ一覧に同じ名前がある場合はアップロードを中止します。その場合は別の名前を指定してください。一覧にないファイルや確認後に作成されたファイルは、上書きされたり不完全な状態になったりすることがあります。</string>
+    <string name="files_upload_warning">フォルダ一覧に同じ名前がある場合はアップロードを中止します。その場合は別の名前を指定してください。一覧にないファイルや確認後に作成されたファイルは、上書きされたり不完全な状態になったりすることがあります。 書き込みの開始後にキャンセルすると、保存先のファイルが削除されることがあります。</string>
     <string name="files_phone_upload_warning">同じ名前の既存ファイルが上書きされる場合があります。アップロードが中断されると、保存先のファイルが不完全な状態になることがあります。</string>
     <string name="files_leave_title">ファイルセッションを終了しますか？</string>
     <string name="files_leave_warning">操作が停止します。部分的なファイルまたは未確認の変更が残る可能性があります。自動的に再試行されることはありません。</string>

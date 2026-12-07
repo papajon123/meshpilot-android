@@ -1574,13 +1574,9 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             if (outcome != null) return outcome
             mutex.withLock {
                 if (!completion.isCompleted) {
-                    completion.complete(TransferOutcome.Cancelled(partialRemote = true))
-                    cleanup()
-                    connection.close()
-                    closed.set(true)
-                    mutable.value = mutable.value.copy(connected = false, busy = false, confirmation = null,
-                        authRequired = false, message = text(R.string.files_partial))
-                    frameJob?.cancel(); stateJob?.cancel()
+                    // The acknowledgement may already have arrived and left a refresh pending.
+                    // End it with this relay before a reconnect can request its first listing.
+                    fail(R.string.files_partial, preferReason = true)
                 }
             }
         }
