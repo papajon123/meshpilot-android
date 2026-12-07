@@ -5,6 +5,7 @@ import android.util.Base64
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -68,8 +69,13 @@ class CredentialRecoveryStartupTest {
 
             ActivityScenario.launch(MainActivity::class.java).use {
                 compose.onNodeWithText(context.getString(R.string.login_username)).assertIsDisplayed()
-                compose.onNodeWithText(context.getString(R.string.login_saved_sign_in_unreadable)).assertDoesNotExist()
+                val notice = context.getString(R.string.login_saved_sign_in_unreadable)
+                compose.waitUntil(10_000) { compose.onNodeWithText(notice).isDisplayed() }
                 assertFalse(prefs.contains(damagedKey))
+                affectedVault.saveCredentials("replacement", "synthetic", affected.serverUrl)
+                val replacement = context.getString(R.string.login_saved_credentials, "replacement")
+                compose.waitUntil(10_000) { compose.onAllNodesWithText(replacement).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText(notice).assertDoesNotExist()
             }
         } finally {
             instrumentation.runOnMainSync {

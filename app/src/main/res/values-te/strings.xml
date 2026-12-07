@@ -211,6 +211,7 @@
     <string name="login_title">సైన్ ఇన్</string>
     <string name="login_saved_sign_in_unreadable">సేవ్ చేసిన సైన్-ఇన్ సమాచారాన్ని చదవలేకపోయాము. మళ్లీ సైన్ ఇన్ చేయండి.</string>
     <string name="login_saved_sign_in_unavailable">సేవ్ చేసిన సైన్-ఇన్ సమాచారం తాత్కాలికంగా అందుబాటులో లేదు. యాప్‌ను మళ్లీ తెరవండి లేదా మళ్లీ సైన్ ఇన్ చేయండి.</string>
+    <string name="login_saved_sign_in_write_failed">మీరు సైన్ ఇన్ చేశారు. తదుపరి సారి కోసం సైన్-ఇన్ సమాచారాన్ని సేవ్ చేయలేకపోయాము.</string>
     <string name="login_edit_server">సర్వర్ చిరునామాను మార్చు</string>
     <string name="login_username">వినియోగదారు పేరు</string>
     <string name="login_password">పాస్వర్డ్ లేదా టోకెన్ పాస్వర్డ్</string>

@@ -105,34 +105,39 @@ fun LoginScreen(
     onEditServerSettings: () -> Unit = onEditServer,
     storedUsername: String? = null,
     savedSignInNotice: Int? = null,
+    canAct: () -> Boolean = { true },
+    onStoredCredentialsChanged: () -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
     val clientState by meshClient.clientState.collectAsState()
     LoginContent(
         clientState = clientState, serverUrl = serverUrl, storedUsername = storedUsername,
         savedSignInNotice = savedSignInNotice,
-        onLogin = { user, password, token -> meshClient.login(serverUrl, user, password, token) },
-        onSubmitCode = { code, rememberDevice -> meshClient.submitTwoFactorCode(code, rememberDevice) },
+        onLogin = { user, password, token -> if (canAct()) meshClient.login(serverUrl, user, password, token) },
+        onSubmitCode = { code, rememberDevice -> if (canAct()) meshClient.submitTwoFactorCode(code, rememberDevice) },
         onStoredLogin = {
-            val beforeRead = meshClient.clientState.value
-            coroutineScope.launch {
-                val credentials = withContext(Dispatchers.IO) { secureVault.getCredentials(serverUrl) }
-                if (credentials != null && meshClient.clientState.value === beforeRead)
-                    meshClient.login(serverUrl, credentials.username, credentials.password)
+            if (canAct()) {
+                val beforeRead = meshClient.clientState.value
+                coroutineScope.launch {
+                    val credentials = withContext(Dispatchers.IO) { secureVault.getCredentials(serverUrl) }
+                    if (!canAct() || meshClient.clientState.value !== beforeRead) return@launch
+                    if (credentials == null || credentials.username != storedUsername) onStoredCredentialsChanged()
+                    else meshClient.login(serverUrl, credentials.username, credentials.password)
+                }
             }
         },
-        onRequestCode = meshClient::requestTwoFactorCode,
-        onContinueWithoutSignIn = onContinueWithoutSignIn,
-        onEditServer = onEditServer, modifier = modifier,
-        onEditServerSettings = onEditServerSettings,
+        onRequestCode = { if (canAct()) meshClient.requestTwoFactorCode(it) },
+        onContinueWithoutSignIn = onContinueWithoutSignIn?.let { action -> { if (canAct()) action() } },
+        onEditServer = { if (canAct()) onEditServer() }, modifier = modifier,
+        onEditServerSettings = { if (canAct()) onEditServerSettings() },
     )
     clientState.certificateFailure?.let { failure ->
         ServerCertificateDialog(
             failure = failure,
             confirmingReplacement = confirmingCertificateReplacement,
-            onTrust = { onTrustCertificate(failure) },
-            onRequestReplacement = { onReplaceCertificate(failure) },
-            onDismiss = onDismissCertificate,
+            onTrust = { if (canAct()) onTrustCertificate(failure) },
+            onRequestReplacement = { if (canAct()) onReplaceCertificate(failure) },
+            onDismiss = { if (canAct()) onDismissCertificate() },
         )
     }
 }

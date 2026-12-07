@@ -211,6 +211,7 @@
     <string name="login_title">Accesso</string>
     <string name="login_saved_sign_in_unreadable">Impossibile leggere le credenziali salvate. Accedi di nuovo.</string>
     <string name="login_saved_sign_in_unavailable">Le credenziali salvate sono temporaneamente non disponibili. Prova a riaprire l’app o accedi di nuovo.</string>
+    <string name="login_saved_sign_in_write_failed">Hai effettuato l’accesso. Non è stato possibile salvare le credenziali per la prossima volta.</string>
     <string name="login_edit_server">Modifica l\'indirizzo del server</string>
     <string name="login_username">Nome utente</string>
     <string name="login_password">Password o password del token</string>

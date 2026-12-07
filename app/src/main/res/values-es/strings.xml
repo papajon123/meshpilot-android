@@ -211,6 +211,7 @@
     <string name="login_title">Iniciar sesión</string>
     <string name="login_saved_sign_in_unreadable">No se pudieron leer los datos de inicio de sesión guardados. Vuelve a iniciar sesión.</string>
     <string name="login_saved_sign_in_unavailable">Los datos de inicio de sesión guardados no están disponibles temporalmente. Prueba a volver a abrir la aplicación o inicia sesión de nuevo.</string>
+    <string name="login_saved_sign_in_write_failed">Has iniciado sesión. No se pudieron guardar los datos de inicio de sesión para la próxima vez.</string>
     <string name="login_edit_server">Cambiar la dirección del servidor</string>
     <string name="login_username">Nombre de usuario</string>
     <string name="login_password">Contraseña o contraseña del token</string>

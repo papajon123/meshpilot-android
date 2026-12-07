@@ -209,6 +209,7 @@
     <string name="login_title">Đăng nhập</string>
     <string name="login_saved_sign_in_unreadable">Không đọc được thông tin đăng nhập đã lưu. Vui lòng đăng nhập lại.</string>
     <string name="login_saved_sign_in_unavailable">Thông tin đăng nhập đã lưu tạm thời không dùng được. Hãy thử mở lại ứng dụng hoặc đăng nhập lại.</string>
+    <string name="login_saved_sign_in_write_failed">Bạn đã đăng nhập. Không thể lưu thông tin đăng nhập cho lần sau.</string>
     <string name="login_edit_server">Sửa địa chỉ máy chủ</string>
     <string name="login_username">Tên người dùng</string>
     <string name="login_password">Mật khẩu hoặc mật khẩu mã thông báo</string>

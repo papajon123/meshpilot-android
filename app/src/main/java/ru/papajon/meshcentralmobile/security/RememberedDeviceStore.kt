@@ -10,7 +10,7 @@ import org.json.JSONObject
 /** One active account per profile, exactly like its credentials. The backing record MUST be encrypted. */
 class RememberedDeviceStore internal constructor(
     private val read: () -> String?,
-    private val write: (String) -> Unit,
+    private val prepareWrite: (String) -> (() -> Unit)?,
     private val remove: () -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
@@ -18,16 +18,26 @@ class RememberedDeviceStore internal constructor(
         override fun toString(): String = "RememberedDevice(expiresAt=$expiresAt)"
     }
 
-    @Synchronized
     fun save(serverUrl: String, username: String, cookie: String, days: Int, trust: RememberedDeviceTrust): Boolean {
-        val server = CredentialScope.normalize(serverUrl) ?: return false
-        if (username.isBlank() || days <= 0 || !validCookie(cookie)) return false
+        return saveIfCurrent(serverUrl, username, cookie, days, trust) { true } != null
+    }
+
+    internal fun saveIfCurrent(
+        serverUrl: String, username: String, cookie: String, days: Int, trust: RememberedDeviceTrust,
+        isCurrent: () -> Boolean,
+    ): Long? {
+        val server = CredentialScope.normalize(serverUrl) ?: return null
+        if (username.isBlank() || days <= 0 || !validCookie(cookie) || !isCurrent()) return null
         val created = now()
-        val expires = runCatching { Math.addExact(created, days * DAY_MILLIS) }.getOrNull() ?: return false
-        write(JSONObject().put("server", server).put("username", username.trim())
+        val expires = runCatching { Math.addExact(created, days * DAY_MILLIS) }.getOrNull() ?: return null
+        val write = prepareWrite(JSONObject().put("server", server).put("username", username.trim())
             .put("cookie", cookie).put("createdAt", created).put("expiresAt", expires).put("days", days)
-            .put("trust", encodeTrust(trust)).toString())
-        return true
+            .put("trust", encodeTrust(trust)).toString()) ?: return null
+        return synchronized(this) {
+            if (!isCurrent()) return@synchronized null
+            write()
+            expires
+        }
     }
 
     @Synchronized

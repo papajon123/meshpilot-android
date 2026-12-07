@@ -14,6 +14,7 @@ import org.json.JSONObject
 import ru.papajon.meshcentralmobile.model.StoredCredentials
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
@@ -30,19 +31,37 @@ internal sealed interface SavedSignIn {
     data object Unavailable : SavedSignIn
 }
 
-class SecureVault(context: Context, private val credentialNamespace: String? = null, preferencesName: String = PREFS_NAME,
-    private val readOnly: Boolean = false) {
+internal class VaultKeyAccess(
+    val lookup: () -> SecretKey?,
+    val create: () -> SecretKey,
+    val missingIsDefinitive: Boolean,
+) {
+    var hasSeenKey = false
+}
+
+class SecureVault internal constructor(
+    context: Context,
+    private val credentialNamespace: String?,
+    preferencesName: String,
+    private val readOnly: Boolean,
+    private val keys: VaultKeyAccess,
+) {
+    constructor(context: Context, credentialNamespace: String? = null, preferencesName: String = PREFS_NAME,
+        readOnly: Boolean = false) : this(context, credentialNamespace, preferencesName, readOnly, platformKeys)
+
     private val prefs = context.applicationContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+    private val sharedPrefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val random = SecureRandom()
     private val credentialKey = credentialNamespace?.let {
         require(it.matches(Regex("[A-Za-z0-9_-]{1,64}"))) { "Invalid credential namespace" }
         "$KEY_CREDENTIALS.$it"
     } ?: KEY_CREDENTIALS
     private val migrationMarker = "migrated.$credentialKey"
+    private val recoveryNotice = "recovery.$credentialKey"
 
     val rememberedDevice = RememberedDeviceStore(
         read = { getEncrypted("remembered.$credentialKey") },
-        write = { putEncrypted("remembered.$credentialKey", it) },
+        prepareWrite = { prepareEncryptedWrite("remembered.$credentialKey", it) },
         remove = { if (!readOnly) prefs.edit().remove("remembered.$credentialKey").apply() },
     )
 
@@ -58,8 +77,8 @@ class SecureVault(context: Context, private val credentialNamespace: String? = n
 
     internal fun saveCredentialsIfCurrent(
         username: String, password: String, serverUrl: String, isCurrent: () -> Boolean,
-    ) {
-        if (readOnly || !isCurrent()) return
+    ): Boolean {
+        if (readOnly || !isCurrent()) return false
         val server = requireNotNull(CredentialScope.normalize(serverUrl)) { "Invalid credential server" }
         val payload = JSONObject()
             .put("server", server)
@@ -67,28 +86,39 @@ class SecureVault(context: Context, private val credentialNamespace: String? = n
             .put("password", password)
             .toString()
         val encrypted = encryptedValue(payload)
-        synchronized(prefs) {
-            if (isCurrent()) {
-                val editor = prefs.edit().putString(credentialKey, encrypted)
-                if (credentialNamespace == "default") editor.putBoolean(migrationMarker, true)
-                editor.apply()
-            }
+        return synchronized(prefs) {
+            if (!isCurrent()) return@synchronized false
+            val editor = prefs.edit().putString(credentialKey, encrypted).remove(recoveryNotice)
+            if (credentialNamespace == "default") editor.putBoolean(migrationMarker, true)
+            editor.apply()
+            true
         }
     }
 
     fun getCredentials(serverUrl: String): StoredCredentials? =
         (readCredentialRecord(prefs.all[credentialKey], serverUrl, ::decryptValue) as? SavedSignIn.Available)?.credentials
 
+    internal fun observeCredentialChanges(onChanged: () -> Unit): AutoCloseable {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == credentialKey || key == null) onChanged()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return AutoCloseable { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     /** Foreground recovery owns migration and removal. Run on a worker thread. */
     internal fun restoreCredentials(serverUrl: String, decrypt: (String) -> String = ::decryptValue): SavedSignIn {
+        val scope = CredentialScope.normalize(serverUrl) ?: return SavedSignIn.Missing
+        val noticeScope = MessageDigest.getInstance("SHA-256").digest(scope.toByteArray(Charsets.UTF_8)).encodeBase64()
         while (true) {
-            val stored = prefs.all[credentialKey]
+            val snapshot = prefs.all
+            val stored = snapshot[credentialKey]
             if (stored != null) {
                 val result = readCredentialRecord(stored, serverUrl, decrypt)
                 if (readOnly || result != SavedSignIn.Unreadable) return result
                 val removed = synchronized(prefs) {
                     if (prefs.all[credentialKey] != stored) false else {
-                        val editor = prefs.edit().remove(credentialKey)
+                        val editor = prefs.edit().remove(credentialKey).putString(recoveryNotice, noticeScope)
                         if (credentialNamespace == "default") editor.putBoolean(migrationMarker, true)
                         editor.apply()
                         true
@@ -97,19 +127,25 @@ class SecureVault(context: Context, private val credentialNamespace: String? = n
                 if (removed) return result
                 continue
             }
-            if (readOnly || credentialNamespace != "default" || prefs.getBoolean(migrationMarker, false))
+            if (snapshot[recoveryNotice] == noticeScope) return SavedSignIn.Unreadable
+            if (readOnly || credentialNamespace != "default") return SavedSignIn.Missing
+            val marker = snapshot[migrationMarker]
+            if (marker == true)
                 return SavedSignIn.Missing
-            val legacy = prefs.all[KEY_CREDENTIALS]
+            if (marker != null && marker != false) return SavedSignIn.Unavailable
+            val legacy = snapshot[KEY_CREDENTIALS]
             val result = readCredentialRecord(legacy, serverUrl, decrypt)
             if (result == SavedSignIn.Unavailable) return result
             val migrated = synchronized(prefs) {
-                if (prefs.contains(credentialKey) || prefs.getBoolean(migrationMarker, false) ||
-                    prefs.all[KEY_CREDENTIALS] != legacy
+                val current = prefs.all
+                if (current[credentialKey] != null || current[migrationMarker] != marker ||
+                    current[KEY_CREDENTIALS] != legacy
                 ) false else {
                     val editor = prefs.edit().putBoolean(migrationMarker, true)
                     // The legacy envelope already uses the same vault key and format.
                     if (result is SavedSignIn.Available) editor.putString(credentialKey, legacy as String)
-                    if (result == SavedSignIn.Unreadable) editor.remove(KEY_CREDENTIALS)
+                    if (result == SavedSignIn.Unreadable)
+                        editor.remove(KEY_CREDENTIALS).putString(recoveryNotice, noticeScope)
                     editor.apply()
                     true
                 }
@@ -138,7 +174,7 @@ class SecureVault(context: Context, private val credentialNamespace: String? = n
                 is JSONException, is MalformedEnvelope, is KeyPermanentlyInvalidatedException,
                 is AEADBadTagException -> SavedSignIn.Unreadable
                 // Keystore before API 31 can surface an unavailable service as a missing alias.
-                is MissingVaultKey -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                is MissingVaultKey -> if (keys.missingIsDefinitive)
                     SavedSignIn.Unreadable else SavedSignIn.Unavailable
                 else -> SavedSignIn.Unavailable
             }
@@ -149,7 +185,7 @@ class SecureVault(context: Context, private val credentialNamespace: String? = n
         if (readOnly) return
         rememberedDevice.clear()
         synchronized(prefs) {
-            val editor = prefs.edit().remove(credentialKey)
+            val editor = prefs.edit().remove(credentialKey).remove(recoveryNotice)
             if (credentialNamespace != null) editor.putBoolean(migrationMarker, true)
             if (credentialNamespace == "default") editor.remove(KEY_CREDENTIALS)
             editor.apply()
@@ -232,7 +268,13 @@ class SecureVault(context: Context, private val credentialNamespace: String? = n
     }
 
     private fun putEncrypted(key: String, plaintext: String) {
-        if (!readOnly) prefs.edit().putString(key, encryptedValue(plaintext)).apply()
+        prepareEncryptedWrite(key, plaintext)?.invoke()
+    }
+
+    private fun prepareEncryptedWrite(key: String, plaintext: String): (() -> Unit)? {
+        if (readOnly) return null
+        val encrypted = encryptedValue(plaintext)
+        return { prefs.edit().putString(key, encrypted).apply() }
     }
 
     private fun encryptedValue(plaintext: String): String {
@@ -262,29 +304,27 @@ class SecureVault(context: Context, private val credentialNamespace: String? = n
         }
         if (iv.size != GCM_IV_BYTES || ciphertext.size < GCM_TAG_BITS / Byte.SIZE_BITS) throw MalformedEnvelope()
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        val key = existingSecretKey() ?: throw MissingVaultKey()
+        val key = keys.lookup() ?: throw MissingVaultKey()
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
         return cipher.doFinal(ciphertext).toString(Charsets.UTF_8)
     }
 
-    private fun existingSecretKey(): SecretKey? =
-        KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }.getKey(KEY_ALIAS, null) as SecretKey?
-
     private fun getOrCreateSecretKey(): SecretKey = synchronized(keyCreationLock) {
-        existingSecretKey()?.let { return@synchronized it }
-
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEY_STORE)
-        val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setRandomizedEncryptionRequired(true)
-            .build()
-        generator.init(spec)
-        generator.generateKey()
+        val key = keys.lookup() ?: run {
+            // Legacy Keystore can report a failed lookup as an absent alias. Generating over
+            // that alias could replace a valid key for any profile, PIN or scoped secret.
+            if (!keys.missingIsDefinitive && (keys.hasSeenKey || hasProtectedRecords())) throw MissingVaultKey()
+            keys.create()
+        }
+        keys.hasSeenKey = true
+        key
     }
+
+    private fun hasProtectedRecords(): Boolean =
+        (prefs.all.keys + sharedPrefs.all.keys).any {
+            it == KEY_PIN || it == KEY_CREDENTIALS || it.startsWith("$KEY_CREDENTIALS.") ||
+                it.startsWith("remembered.") || it.startsWith("secret.")
+        }
 
     private fun hashPin(pin: String, salt: ByteArray): ByteArray {
         val spec = PBEKeySpec(pin.toCharArray(), salt, PIN_ITERATIONS, PIN_HASH_BITS)
@@ -309,5 +349,24 @@ class SecureVault(context: Context, private val credentialNamespace: String? = n
         private const val PIN_HASH_BITS = 256
         private const val PBKDF2_ALGORITHM = "PBKDF2WithHmacSHA256"
         private val keyCreationLock = Any()
+        private val platformKeys = VaultKeyAccess(
+            lookup = {
+                KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }.getKey(KEY_ALIAS, null) as SecretKey?
+            },
+            create = {
+                val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEY_STORE)
+                val spec = KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .build()
+                generator.init(spec)
+                generator.generateKey()
+            },
+            missingIsDefinitive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+        )
     }
 }

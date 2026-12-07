@@ -47,7 +47,6 @@ import ru.papajon.meshcentralmobile.BuildConfig
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.model.AppDestination
 import ru.papajon.meshcentralmobile.security.SecureVault
-import ru.papajon.meshcentralmobile.security.SavedSignIn
 import ru.papajon.meshcentralmobile.settings.AppLockController
 import ru.papajon.meshcentralmobile.settings.ServerCertificateApproval
 import ru.papajon.meshcentralmobile.ui.screens.ForgetServerKeyDialog
@@ -136,6 +135,11 @@ fun MeshCentralApp(
     val transfers by workspace.transfers.state.collectAsState()
     val profileVault = sessionViewModel.credentialVault
     val clientState by meshClient.clientState.collectAsState()
+    LaunchedEffect(meshClient, clientState.savedSignInWriteFailed) {
+        if (workspace.client === meshClient && clientState.savedSignInWriteFailed && meshClient.consumeSavedSignInWriteFailure()) {
+            workspace.message = ru.papajon.meshcentralmobile.localization.UiText.Resource(R.string.login_saved_sign_in_write_failed)
+        }
+    }
     val amtSignIn by meshClient.amtSignInPrompt.collectAsState()
     val amtSignInResult by meshClient.amtSignInResult.collectAsState()
     LaunchedEffect(meshClient, amtSignInResult) {
@@ -272,30 +276,27 @@ fun MeshCentralApp(
         }
     }
 
-    var storedUsername by remember(meshClient, settings.serverUrl) { mutableStateOf<String?>(null) }
-    var savedSignInNotice by rememberSaveable(activeProfileId, settings.serverUrl) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(meshClient, settings.serverUrl, serverUrlIsValid, settings.onboardingCompleted) {
-        if (!settings.onboardingCompleted || !serverUrlIsValid) return@LaunchedEffect
-        val server = settings.serverUrl
-        val stored = withContext(Dispatchers.IO) { profileVault.restoreCredentials(server) }
-        // A profile may be switched while Keystore is working.
-        if (workspace.clearingSession || workspace.client !== meshClient ||
-            !CredentialScope.matches(meshClient.configuredServerAddress, server)
-        )
-            return@LaunchedEffect
-        when (stored) {
-            is SavedSignIn.Available -> {
-                savedSignInNotice = null
-                storedUsername = stored.credentials.username
-                if (meshClient.canRestoreSignIn) {
-                    meshClient.login(server, stored.credentials.username, stored.credentials.password)
-                }
-            }
-            SavedSignIn.Unreadable -> savedSignInNotice = R.string.login_saved_sign_in_unreadable
-            SavedSignIn.Unavailable -> savedSignInNotice = R.string.login_saved_sign_in_unavailable
-            SavedSignIn.Missing -> Unit
-        }
-    }
+    val signInServer = settings.serverUrl
+    val signInProfile = activeProfile.id
+    fun profileIsCurrent() = !workspace.clearingSession && workspace.client === meshClient &&
+        workspace.profileId == signInProfile && settingsRepository.activeProfile.id == signInProfile &&
+        CredentialScope.matches(settingsRepository.activeProfile.serverUrl, signInServer) &&
+        CredentialScope.matches(meshClient.configuredServerAddress, signInServer)
+
+    val savedSignIn = rememberSavedSignIn(
+        vault = profileVault,
+        server = signInServer,
+        enabled = settings.onboardingCompleted && serverUrlIsValid,
+        started = lifecycleState.isAtLeast(Lifecycle.State.STARTED),
+        isCurrent = ::profileIsCurrent,
+        canAutoSignIn = {
+            !loginDismissed && meshClient.canRestoreSignIn &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        },
+        onAutoSignIn = { credentials ->
+            meshClient.login(signInServer, credentials.username, credentials.password)
+        },
+    )
 
     DisposableEffect(meshClient) {
         // The client lives in a ViewModel: only stop the network work here, do not close it on
@@ -580,9 +581,15 @@ fun MeshCentralApp(
         key(activeProfileId) { LoginScreen(
             meshClient = meshClient,
             secureVault = profileVault,
-            serverUrl = settings.serverUrl,
-            storedUsername = storedUsername,
-            savedSignInNotice = savedSignInNotice,
+            serverUrl = signInServer,
+            storedUsername = savedSignIn.username,
+            savedSignInNotice = savedSignIn.notice,
+            canAct = {
+                profileIsCurrent() && !appLockController.isLocked && !loginDismissed &&
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                    currentDestination != AppDestination.Settings && meshClient.clientState.value.requiresSignIn
+            },
+            onStoredCredentialsChanged = savedSignIn.refresh,
             onContinueWithoutSignIn = { workspace.cancelPendingDestinations(); loginDismissed = true },
             onEditServer = { managingProfiles = true },
             onEditServerSettings = { editingServer = true },

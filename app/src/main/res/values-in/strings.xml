@@ -209,6 +209,7 @@
     <string name="login_title">Masuk</string>
     <string name="login_saved_sign_in_unreadable">Data login yang tersimpan tidak dapat dibaca. Silakan login lagi.</string>
     <string name="login_saved_sign_in_unavailable">Data login yang tersimpan untuk sementara tidak tersedia. Coba buka kembali aplikasi atau login lagi.</string>
+    <string name="login_saved_sign_in_write_failed">Anda sudah masuk. Data login tidak dapat disimpan untuk lain kali.</string>
     <string name="login_edit_server">Ubah alamat server</string>
     <string name="login_username">Nama pengguna</string>
     <string name="login_password">Kata sandi atau kata sandi token</string>

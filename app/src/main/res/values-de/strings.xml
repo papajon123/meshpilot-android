@@ -211,6 +211,7 @@
     <string name="login_title">Anmeldung</string>
     <string name="login_saved_sign_in_unreadable">Die gespeicherten Anmeldedaten konnten nicht gelesen werden. Melden Sie sich erneut an.</string>
     <string name="login_saved_sign_in_unavailable">Die gespeicherten Anmeldedaten sind vorübergehend nicht verfügbar. Öffnen Sie die App erneut oder melden Sie sich erneut an.</string>
+    <string name="login_saved_sign_in_write_failed">Sie sind angemeldet. Die Anmeldedaten konnten für das nächste Mal nicht gespeichert werden.</string>
     <string name="login_edit_server">Serveradresse ändern</string>
     <string name="login_username">Benutzername</string>
     <string name="login_password">Passwort oder Token-Passwort</string>

@@ -211,6 +211,7 @@
     <string name="login_title">لاگ ان</string>
     <string name="login_saved_sign_in_unreadable">محفوظ کردہ سائن ان کی معلومات پڑھی نہیں جا سکیں۔ دوبارہ سائن ان کریں۔</string>
     <string name="login_saved_sign_in_unavailable">محفوظ کردہ سائن ان کی معلومات عارضی طور پر دستیاب نہیں۔ ایپ دوبارہ کھول کر دیکھیں یا دوبارہ سائن ان کریں۔</string>
+    <string name="login_saved_sign_in_write_failed">آپ سائن ان ہو گئے ہیں۔ اگلی بار کے لیے سائن ان کی معلومات محفوظ نہیں ہو سکیں۔</string>
     <string name="login_edit_server">سرور کا پتہ تبدیل کریں</string>
     <string name="login_username">صارف نام</string>
     <string name="login_password">پاس ورڈ یا ٹوکن پاس ورڈ</string>

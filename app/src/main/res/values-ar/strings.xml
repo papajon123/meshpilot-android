@@ -219,6 +219,7 @@
     <string name="login_title">تسجيل الدخول</string>
     <string name="login_saved_sign_in_unreadable">تعذّرت قراءة بيانات تسجيل الدخول المحفوظة. سجّل الدخول مرة أخرى.</string>
     <string name="login_saved_sign_in_unavailable">بيانات تسجيل الدخول المحفوظة غير متاحة مؤقتًا. جرّب إعادة فتح التطبيق أو سجّل الدخول مرة أخرى.</string>
+    <string name="login_saved_sign_in_write_failed">تم تسجيل دخولك. تعذّر حفظ بيانات تسجيل الدخول للمرة القادمة.</string>
     <string name="login_edit_server">تغيير عنوان الخادم</string>
     <string name="login_username">اسم المستخدم</string>
     <string name="login_password">كلمة المرور أو كلمة مرور الرمز</string>

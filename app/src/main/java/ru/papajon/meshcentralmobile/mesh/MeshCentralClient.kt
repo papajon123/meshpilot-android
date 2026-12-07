@@ -22,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -181,6 +182,7 @@ class MeshCentralClient(
     private var signInPreparation: Job? = null
     private var rememberDeviceRequested = false
     private var awaitingRememberCookie = false
+    private val rememberedDeviceRevision = AtomicLong()
     private var rememberCookieDays = 30
     @Volatile private var authCookie: String? = null
     @Volatile private var relayCookie: String? = null
@@ -1976,11 +1978,15 @@ class MeshCentralClient(
 
     /** Forget locally without ending an accepted session; a pending reply must not restore it. */
     fun forgetRememberedDevice() {
+        rememberedDeviceRevision.incrementAndGet()
         rememberDeviceRequested = false
         awaitingRememberCookie = false
         secureVault.rememberedDevice.clear()
         _clientState.update { it.copy(rememberedDeviceExpiresAt = null) }
     }
+
+    internal fun consumeSavedSignInWriteFailure(): Boolean =
+        _clientState.getAndUpdate { it.copy(savedSignInWriteFailed = false) }.savedSignInWriteFailed
 
     override fun close() {
         closeChats()
@@ -2581,22 +2587,32 @@ class MeshCentralClient(
                 }
 
                 is UserInfo -> {
+                    // Acceptance consumes the code even if the socket changes while saving.
+                    val shouldRemember = rememberDeviceRequested && MeshAuth.isVerificationCode(sessionToken)
+                    val rememberRevision = rememberedDeviceRevision.get()
+                    rememberDeviceRequested = false
+                    sessionToken = null
                     // Acceptance is the only place that persists a sign-in. Preserve callback
                     // ordering and discard results from a replaced socket or a signed-out profile.
                     val generation = sessionGeneration.get()
                     val user = sessionUsername
                     val pass = sessionPassword
                     val server = baseUrl?.toString()
-                    if (user != null && pass != null && server != null) {
-                        withContext(Dispatchers.IO) {
-                            runCatching {
+                    val saveFailed = if (user != null && pass != null && server != null) {
+                        val saved = withContext(Dispatchers.IO) {
+                            try {
                                 secureVault.saveCredentialsIfCurrent(user, pass, server) {
                                     generation == sessionGeneration.get()
                                 }
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                false
                             }
                         }
                         if (generation != sessionGeneration.get() || controlSocket !== webSocket) return
-                    }
+                        !saved && !singleAttempt
+                    } else false
                     if (event.userId != null) synchronized(phoneInfoLock) {
                         val first = amtConnection.login == null
                         val owner = amtConnection.login?.userId
@@ -2641,17 +2657,13 @@ class MeshCentralClient(
                             requiresSignIn = false,
                             agentInstallAllowed = event.agentInstallAllowed,
                             serverName = state.serverName ?: event.name,
+                            savedSignInWriteFailed = state.savedSignInWriteFailed || (saveFailed && state.requiresSignIn),
                         )
                     }
                     applyGroups(_clientState.value.groups)
-                    if (rememberDeviceRequested) {
-                        rememberDeviceRequested = false
-                        if (rememberedTrust != null && MeshAuth.isVerificationCode(sessionToken)) {
-                            awaitingRememberCookie = sendControlJson(MeshControlMessages.twoFactorCookie())
-                        }
+                    if (shouldRemember && rememberedTrust != null && rememberRevision == rememberedDeviceRevision.get()) {
+                        awaitingRememberCookie = sendControlJson(MeshControlMessages.twoFactorCookie())
                     }
-                    // A one-time code must never be reused by a later automatic reconnect.
-                    sessionToken = null
                     sendAmtObservedMeshes()
                     if (DeviceListPolicy.needsInitialSnapshot(nodesPager.pending, _clientState.value.devicesCurrent)) requestNodes()
                 }
@@ -2742,11 +2754,22 @@ class MeshCentralClient(
                         awaitingRememberCookie = false
                         val server = baseUrl?.toString()
                         val user = sessionUsername
-                        if (server != null && user != null && event.cookie != null && rememberedTrust != null &&
-                            secureVault.rememberedDevice.save(server, user, event.cookie, rememberCookieDays, rememberedTrust)) {
-                            _clientState.update { it.copy(
-                                rememberedDeviceExpiresAt = secureVault.rememberedDevice.get(server, user)?.expiresAt,
-                            ) }
+                        if (server != null && user != null && event.cookie != null && rememberedTrust != null) {
+                            val days = rememberCookieDays
+                            val generation = sessionGeneration.get()
+                            val revision = rememberedDeviceRevision.get()
+                            fun isCurrent() = generation == sessionGeneration.get() && revision == rememberedDeviceRevision.get()
+                            val expires = withContext(Dispatchers.IO) {
+                                try {
+                                    secureVault.rememberedDevice.saveIfCurrent(server, user, event.cookie, days, rememberedTrust, ::isCurrent)
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            }
+                            if (expires != null && isCurrent() && controlSocket === webSocket)
+                                _clientState.update { it.copy(rememberedDeviceExpiresAt = expires) }
                         }
                     }
                 }

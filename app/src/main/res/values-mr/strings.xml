@@ -211,6 +211,7 @@
     <string name="login_title">साइन इन</string>
     <string name="login_saved_sign_in_unreadable">जतन केलेली साइन-इन माहिती वाचता आली नाही. पुन्हा साइन इन करा.</string>
     <string name="login_saved_sign_in_unavailable">जतन केलेली साइन-इन माहिती तात्पुरती उपलब्ध नाही. अ‍ॅप पुन्हा उघडून पहा किंवा पुन्हा साइन इन करा.</string>
+    <string name="login_saved_sign_in_write_failed">तुम्ही साइन इन केले आहे. पुढील वेळी वापरण्यासाठी साइन-इन माहिती जतन करता आली नाही.</string>
     <string name="login_edit_server">सर्व्हरचा पत्ता बदला</string>
     <string name="login_username">वापरकर्तानाव</string>
     <string name="login_password">पासवर्ड किंवा टोकन पासवर्ड</string>
