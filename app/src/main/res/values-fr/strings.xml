@@ -310,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">Accepte le certificat non approuvé d’un serveur de test local.</string>
     <string name="server_save">Enregistrer l’adresse</string>
     <string name="server_saved">Adresse du serveur enregistrée. Le client l’utilisera à la prochaine connexion.</string>
+    <string name="server_login_key_save_failed">Impossible d’enregistrer les paramètres du serveur. Réessayez.</string>
     <string name="server_https_note">HTTPS est requis par défaut. HTTP non chiffré ne peut être activé qu’en version de débogage.</string>
     <string name="onboarding_subtitle">Contrôle natif de votre serveur MeshCentral</string>
     <string name="onboarding_feature_desktop_title">Bureau à distance natif</string>

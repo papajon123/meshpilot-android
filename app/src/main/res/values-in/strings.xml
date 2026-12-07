@@ -308,6 +308,7 @@
     <string name="server_trust_self_signed_supporting">Terima sertifikat server uji lokal yang tidak tepercaya.</string>
     <string name="server_save">Simpan alamat</string>
     <string name="server_saved">Alamat server disimpan. Klien akan menggunakannya saat login berikutnya.</string>
+    <string name="server_login_key_save_failed">Pengaturan server tidak dapat disimpan. Coba lagi.</string>
     <string name="server_https_note">HTTPS diperlukan secara default. HTTP biasa hanya dapat diaktifkan dalam build debug.</string>
     <string name="onboarding_subtitle">Kontrol native untuk server MeshCentral Anda</string>
     <string name="onboarding_feature_desktop_title">Desktop jarak jauh native</string>

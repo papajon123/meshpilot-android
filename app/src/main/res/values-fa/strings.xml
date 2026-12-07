@@ -310,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">پذیرش گواهی نامعتبر یک سرور آزمایشی محلی.</string>
     <string name="server_save">ذخیره نشانی</string>
     <string name="server_saved">نشانی سرور ذخیره شد. کلاینت در ورود بعدی از آن استفاده می‌کند.</string>
+    <string name="server_login_key_save_failed">تنظیمات سرور ذخیره نشد. دوباره تلاش کنید.</string>
     <string name="server_https_note">به‌طور پیش‌فرض HTTPS لازم است. HTTP معمولی فقط در ساخت اشکال‌زدایی می‌تواند فعال شود.</string>
     <string name="onboarding_subtitle">کنترل بومی سرور MeshCentral شما</string>
     <string name="onboarding_feature_desktop_title">میزکار از راه دور بومی</string>

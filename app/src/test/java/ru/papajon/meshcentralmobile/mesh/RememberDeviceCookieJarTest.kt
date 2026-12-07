@@ -15,7 +15,7 @@ class RememberDeviceCookieJarTest {
         MockWebServer().use { server ->
             server.start()
             var raw: String? = null
-            val store = RememberedDeviceStore({ raw }, { payload -> { raw = payload } }, { raw = null })
+            val store = RememberedDeviceStore({ raw }, { payload, _ -> { raw = payload } }, { raw = null })
             val origin = server.url("/team/").toString()
             store.save(origin, "alice", "fixture-cookie", 30, RememberedDeviceTrust.DebugHttp)
             val jar = MeshCookieJar()

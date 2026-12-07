@@ -310,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">مقامی ٹیسٹ سرور کا غیر معتبر سرٹیفکیٹ قبول کریں۔</string>
     <string name="server_save">پتہ محفوظ کریں</string>
     <string name="server_saved">سرور کا پتہ محفوظ ہو گیا۔ کلائنٹ اگلی لاگ ان پر اسے استعمال کرے گا۔</string>
+    <string name="server_login_key_save_failed">سرور کی ترتیبات محفوظ نہیں ہو سکیں۔ دوبارہ کوشش کریں۔</string>
     <string name="server_https_note">بطور طے شدہ HTTPS درکار ہے۔ عام HTTP صرف ڈی بگ بلڈ میں فعال کیا جا سکتا ہے۔</string>
     <string name="onboarding_subtitle">اپنے MeshCentral سرور کا اصل کنٹرول</string>
     <string name="onboarding_feature_desktop_title">اصل ریموٹ ڈیسک ٹاپ</string>

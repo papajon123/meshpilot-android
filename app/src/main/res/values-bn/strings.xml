@@ -310,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">স্থানীয় পরীক্ষা সার্ভারের অবিশ্বস্ত সার্টিফিকেট গ্রহণ করুন।</string>
     <string name="server_save">ঠিকানা সংরক্ষণ করুন</string>
     <string name="server_saved">সার্ভারের ঠিকানা সংরক্ষিত হয়েছে। পরেরবার সাইন ইন করার সময় ক্লায়েন্ট এটি ব্যবহার করবে।</string>
+    <string name="server_login_key_save_failed">সার্ভারের সেটিংস সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।</string>
     <string name="server_https_note">ডিফল্টভাবে HTTPS প্রয়োজন। সাধারণ HTTP শুধু ডিবাগ বিল্ডে চালু করা যায়।</string>
     <string name="onboarding_subtitle">আপনার MeshCentral সার্ভারের নেটিভ নিয়ন্ত্রণ</string>
     <string name="onboarding_feature_desktop_title">নেটিভ রিমোট ডেস্কটপ</string>

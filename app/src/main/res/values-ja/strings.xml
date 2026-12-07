@@ -308,6 +308,7 @@
     <string name="server_trust_self_signed_supporting">ローカルテストサーバーの信頼されていない証明書を受け入れます。</string>
     <string name="server_save">アドレスを保存</string>
     <string name="server_saved">サーバーアドレスを保存しました。クライアントは次回のログイン時に使用します。</string>
+    <string name="server_login_key_save_failed">サーバー設定を保存できませんでした。もう一度お試しください。</string>
     <string name="server_https_note">既定では HTTPS が必要です。通常の HTTP はデバッグビルドでのみ有効にできます。</string>
     <string name="onboarding_subtitle">MeshCentral サーバーをネイティブに操作</string>
     <string name="onboarding_feature_desktop_title">ネイティブのリモートデスクトップ</string>

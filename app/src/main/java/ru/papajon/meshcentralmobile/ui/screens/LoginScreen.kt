@@ -81,6 +81,7 @@ import ru.papajon.meshcentralmobile.mesh.TwoFactorChannel
 import ru.papajon.meshcentralmobile.mesh.tls.ServerCertificateFailure
 import ru.papajon.meshcentralmobile.model.ConnectionState
 import ru.papajon.meshcentralmobile.security.SecureVault
+import ru.papajon.meshcentralmobile.security.CredentialOperation
 import ru.papajon.meshcentralmobile.ui.components.IconBadge
 import ru.papajon.meshcentralmobile.ui.components.MeshLoadingIndicator
 import ru.papajon.meshcentralmobile.ui.theme.MeshTheme
@@ -91,7 +92,7 @@ import ru.papajon.meshcentralmobile.ui.theme.PillShape
  * directly onto it and two-factor answers reuse the same call with the code appended.
  */
 @Composable
-fun LoginScreen(
+internal fun LoginScreen(
     meshClient: MeshCentralClient,
     secureVault: SecureVault,
     serverUrl: String,
@@ -107,26 +108,30 @@ fun LoginScreen(
     savedSignInNotice: Int? = null,
     canAct: () -> Boolean = { true },
     onStoredCredentialsChanged: () -> Unit = {},
+    operation: CredentialOperation? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val clientState by meshClient.clientState.collectAsState()
     LoginContent(
         clientState = clientState, serverUrl = serverUrl, storedUsername = storedUsername,
         savedSignInNotice = savedSignInNotice,
-        onLogin = { user, password, token -> if (canAct()) meshClient.login(serverUrl, user, password, token) },
-        onSubmitCode = { code, rememberDevice -> if (canAct()) meshClient.submitTwoFactorCode(code, rememberDevice) },
+        onLogin = { user, password, token -> if (canAct()) meshClient.loginFrom(operation, serverUrl, user, password, token) },
+        onSubmitCode = { code, rememberDevice -> if (canAct()) meshClient.submitTwoFactorCode(code, rememberDevice, operation) },
         onStoredLogin = {
             if (canAct()) {
                 val beforeRead = meshClient.clientState.value
                 coroutineScope.launch {
-                    val credentials = withContext(Dispatchers.IO) { secureVault.getCredentials(serverUrl) }
+                    val credentials = withContext(Dispatchers.IO) {
+                        secureVault.readCredentials(serverUrl, operation ?: CredentialOperation.unrestricted)?.credentials
+                    }
                     if (!canAct() || meshClient.clientState.value !== beforeRead) return@launch
                     if (credentials == null || credentials.username != storedUsername) onStoredCredentialsChanged()
-                    else meshClient.login(serverUrl, credentials.username, credentials.password)
+                    else meshClient.loginFrom(operation, serverUrl, credentials.username, credentials.password,
+                        checkSavedCredentials = true)
                 }
             }
         },
-        onRequestCode = { if (canAct()) meshClient.requestTwoFactorCode(it) },
+        onRequestCode = { if (canAct()) meshClient.requestTwoFactorCode(it, operation) },
         onContinueWithoutSignIn = onContinueWithoutSignIn?.let { action -> { if (canAct()) action() } },
         onEditServer = { if (canAct()) onEditServer() }, modifier = modifier,
         onEditServerSettings = { if (canAct()) onEditServerSettings() },

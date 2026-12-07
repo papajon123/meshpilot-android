@@ -318,6 +318,7 @@
     <string name="server_trust_self_signed_supporting">قبول شهادة غير موثوقة لخادم اختبار محلي.</string>
     <string name="server_save">حفظ العنوان</string>
     <string name="server_saved">تم حفظ عنوان الخادم. سيستخدمه العميل عند تسجيل الدخول التالي.</string>
+    <string name="server_login_key_save_failed">تعذّر حفظ إعدادات الخادم. حاول مرة أخرى.</string>
     <string name="server_https_note">مطلوب HTTPS افتراضيًا. لا يمكن تفعيل HTTP العادي إلا في إصدار التصحيح.</string>
     <string name="onboarding_subtitle">تحكم أصلي في خادم MeshCentral الخاص بك</string>
     <string name="onboarding_feature_desktop_title">سطح مكتب بعيد أصلي</string>

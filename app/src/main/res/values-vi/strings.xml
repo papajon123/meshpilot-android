@@ -308,6 +308,7 @@
     <string name="server_trust_self_signed_supporting">Chấp nhận chứng chỉ không đáng tin cậy của máy chủ thử nghiệm cục bộ.</string>
     <string name="server_save">Lưu địa chỉ</string>
     <string name="server_saved">Đã lưu địa chỉ máy chủ. Ứng dụng khách sẽ dùng địa chỉ này ở lần đăng nhập tiếp theo.</string>
+    <string name="server_login_key_save_failed">Không thể lưu cài đặt máy chủ. Hãy thử lại.</string>
     <string name="server_https_note">Mặc định cần HTTPS. Chỉ có thể bật HTTP không mã hóa trong bản dựng gỡ lỗi.</string>
     <string name="onboarding_subtitle">Điều khiển tích hợp cho máy chủ MeshCentral của bạn</string>
     <string name="onboarding_feature_desktop_title">Màn hình máy tính từ xa tích hợp</string>

@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import ru.papajon.meshcentralmobile.BuildConfig
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
@@ -94,6 +96,7 @@ fun ServerSettingsScreen(
     onForgetRememberedDevice: () -> Unit = {},
     initialLoginKey: String? = "",
     onLoginKeySaved: ((String, String) -> Unit)? = null,
+    onSaveServer: (suspend (String, String?) -> Boolean)? = null,
 ) {
     var serverUrl by rememberSaveable(settings.serverUrl, stateSaver = ServerAddressDraftSaver) { mutableStateOf(settings.serverUrl) }
     // Keep a draft bound to its endpoint even when the user edits the address away and back.
@@ -103,7 +106,11 @@ fun ServerSettingsScreen(
     val scopedLoginKey = (loginKeyDraft ?: initialLoginKey)
         .takeIf { CredentialScope.matches(loginKeyServer, serverUrl) }.orEmpty()
     var validationMessageId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var saveFailed by remember { mutableStateOf(false) }
     var savedMessageId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val canEditLoginKey = onLoginKeySaved != null || onSaveServer != null
     val validationMessage = validationMessageId?.let { UiText.Resource(it) }
     val savedMessage = savedMessageId?.let { UiText.Resource(it) }
     val spacing = MeshTheme.spacing
@@ -131,7 +138,7 @@ fun ServerSettingsScreen(
                     onUrlChange = {
                         // Import a pasted link, while ordinary typing keeps the validator's feedback.
                         val replacesAddress = it.length - serverUrl.length > 1 || !it.startsWith(serverUrl)
-                        val input = if (onLoginKeySaved != null && replacesAddress) ServerAddressInput.split(it)
+                        val input = if (canEditLoginKey && replacesAddress) ServerAddressInput.split(it)
                             else ServerAddressInput.Parsed(it, null)
                         serverUrl = input.address
                         if (input.loginKey != null) {
@@ -143,7 +150,7 @@ fun ServerSettingsScreen(
                     },
                 )
 
-                if (onLoginKeySaved != null) {
+                if (canEditLoginKey) {
                     OutlinedTextField(
                         value = scopedLoginKey,
                         onValueChange = { if (it.length <= 8192) { loginKeyServer = serverUrl; loginKeyDraft = it } },
@@ -151,10 +158,20 @@ fun ServerSettingsScreen(
                         label = { Text(stringResource(R.string.server_login_key_label)) },
                         supportingText = { Text(stringResource(R.string.server_login_key_help)) },
                         singleLine = true,
+                        enabled = !saving,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
                         shape = MaterialTheme.shapes.small,
+                    )
+                }
+
+                if (saveFailed) {
+                    Text(
+                        stringResource(R.string.server_login_key_save_failed),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
 
@@ -166,15 +183,30 @@ fun ServerSettingsScreen(
                         )
                         validationMessageId = (error as? UiText.Resource)?.id
                         savedMessageId = null
+                        saveFailed = false
                         if (error == null) {
-                            if (loginKeyDraft != null || initialLoginKey != null ||
-                                !CredentialScope.matches(settings.serverUrl, serverUrl)
-                            )
-                                onLoginKeySaved?.invoke(serverUrl.trim(), scopedLoginKey)
-                            onServerUrlSaved(serverUrl.trim())
-                            savedMessageId = R.string.server_saved
+                            val address = serverUrl.trim()
+                            val addressChanged = !CredentialScope.matches(settings.serverUrl, address)
+                            if (onSaveServer == null) {
+                                if (loginKeyDraft != null || initialLoginKey != null || addressChanged)
+                                    onLoginKeySaved?.invoke(address, scopedLoginKey)
+                                onServerUrlSaved(address)
+                                savedMessageId = R.string.server_saved
+                            } else if (!saving) {
+                                val changedKey = scopedLoginKey.takeIf { loginKeyDraft != null || addressChanged }
+                                saving = true
+                                scope.launch {
+                                    try {
+                                        if (onSaveServer(address, changedKey)) {
+                                            onServerUrlSaved(address)
+                                            savedMessageId = R.string.server_saved
+                                        } else saveFailed = true
+                                    } finally { saving = false }
+                                }
+                            }
                         }
                     },
+                    enabled = !saving,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 56.dp),

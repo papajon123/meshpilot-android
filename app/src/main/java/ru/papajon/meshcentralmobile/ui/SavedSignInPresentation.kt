@@ -15,6 +15,7 @@ import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.model.StoredCredentials
 import ru.papajon.meshcentralmobile.security.SavedSignIn
 import ru.papajon.meshcentralmobile.security.SecureVault
+import ru.papajon.meshcentralmobile.security.CredentialOperation
 
 internal class SavedSignInPresentation(
     val username: String?,
@@ -28,6 +29,7 @@ internal fun rememberSavedSignIn(
     server: String,
     enabled: Boolean,
     started: Boolean,
+    operation: CredentialOperation? = null,
     isCurrent: () -> Boolean,
     canAutoSignIn: () -> Boolean,
     onAutoSignIn: (StoredCredentials) -> Unit,
@@ -44,10 +46,10 @@ internal fun rememberSavedSignIn(
     var notice by remember(vault, server) { mutableStateOf<Int?>(null) }
     var displayedRevision by remember(vault, server) { mutableIntStateOf(-1) }
     var decidedAutoSignIn by remember(vault, server) { mutableStateOf(false) }
-    LaunchedEffect(vault, server, enabled, started, revision) {
+    LaunchedEffect(vault, server, enabled, started, revision, operation) {
         if (!enabled || !started) return@LaunchedEffect
         val requestRevision = revision
-        val stored = withContext(Dispatchers.IO) { vault.restoreCredentials(server) }
+        val stored = withContext(Dispatchers.IO) { vault.restoreCredentials(server, operation ?: CredentialOperation.unrestricted) }
         if (!isCurrent() || requestRevision != revision) return@LaunchedEffect
         displayedRevision = requestRevision
         val credentials = (stored as? SavedSignIn.Available)?.credentials

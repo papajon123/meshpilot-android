@@ -311,6 +311,7 @@
     <string name="server_trust_self_signed_supporting">Accept an untrusted certificate from a local test server.</string>
     <string name="server_save">Save address</string>
     <string name="server_saved">Server address saved. The client uses it on the next sign-in.</string>
+    <string name="server_login_key_save_failed">Couldn’t save the server settings. Try again.</string>
     <string name="server_https_note">HTTPS is required by default. Plain HTTP can be enabled only in debug builds.</string>
     <string name="onboarding_subtitle">Native control for your MeshCentral server</string>
     <string name="onboarding_feature_desktop_title">Native remote desktop</string>

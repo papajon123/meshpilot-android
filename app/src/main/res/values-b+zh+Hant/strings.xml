@@ -308,6 +308,7 @@
     <string name="server_trust_self_signed_supporting">接受本機測試伺服器的不受信任憑證。</string>
     <string name="server_save">儲存位址</string>
     <string name="server_saved">伺服器位址已儲存。用戶端會在下次登入時使用。</string>
+    <string name="server_login_key_save_failed">無法儲存伺服器設定。請再試一次。</string>
     <string name="server_https_note">預設需要 HTTPS。一般 HTTP 只能在偵錯版本中啟用。</string>
     <string name="onboarding_subtitle">原生控制您的 MeshCentral 伺服器</string>
     <string name="onboarding_feature_desktop_title">原生遠端桌面</string>

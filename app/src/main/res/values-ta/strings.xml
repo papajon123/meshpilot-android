@@ -310,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">உள்ளூர் சோதனை சேவையகத்தின் நம்பகமற்ற சான்றிதழை ஏற்றுக்கொள்.</string>
     <string name="server_save">முகவரியைச் சேமி</string>
     <string name="server_saved">சேவையக முகவரி சேமிக்கப்பட்டது. அடுத்த உள்நுழைவில் கிளையண்ட் இதைப் பயன்படுத்தும்.</string>
+    <string name="server_login_key_save_failed">சேவையக அமைப்புகளைச் சேமிக்க முடியவில்லை. மீண்டும் முயலவும்.</string>
     <string name="server_https_note">இயல்பாக HTTPS தேவை. சாதாரண HTTP-ஐ பிழைத்திருத்த பில்ட்டில் மட்டுமே இயக்க முடியும்.</string>
     <string name="onboarding_subtitle">உங்கள் MeshCentral சேவையகத்திற்கான நேட்டிவ் கட்டுப்பாடு</string>
     <string name="onboarding_feature_desktop_title">நேட்டிவ் தொலை டெஸ்க்டாப்</string>

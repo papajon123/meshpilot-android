@@ -310,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">स्थानिक चाचणी सर्व्हरचे अविश्वसनीय प्रमाणपत्र स्वीकारा.</string>
     <string name="server_save">पत्ता जतन करा</string>
     <string name="server_saved">सर्व्हरचा पत्ता जतन झाला. पुढच्या साइन-इनला क्लायंट तो वापरेल.</string>
+    <string name="server_login_key_save_failed">सर्व्हरची सेटिंग्ज जतन करता आली नाहीत. पुन्हा प्रयत्न करा.</string>
     <string name="server_https_note">डीफॉल्टनुसार HTTPS आवश्यक आहे. सामान्य HTTP फक्त डीबग बिल्डमध्ये सुरू करता येतो.</string>
     <string name="onboarding_subtitle">तुमच्या MeshCentral सर्व्हरसाठी नेटिव्ह नियंत्रण</string>
     <string name="onboarding_feature_desktop_title">नेटिव्ह रिमोट डेस्कटॉप</string>

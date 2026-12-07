@@ -310,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">Acepta el certificado no confiable de un servidor de pruebas local.</string>
     <string name="server_save">Guardar dirección</string>
     <string name="server_saved">Dirección del servidor guardada. El cliente la usará en el próximo inicio de sesión.</string>
+    <string name="server_login_key_save_failed">No se pudo guardar la configuración del servidor. Inténtalo de nuevo.</string>
     <string name="server_https_note">De forma predeterminada se requiere HTTPS. HTTP sin cifrar solo puede activarse en la compilación de depuración.</string>
     <string name="onboarding_subtitle">Control nativo de tu servidor MeshCentral</string>
     <string name="onboarding_feature_desktop_title">Escritorio remoto nativo</string>

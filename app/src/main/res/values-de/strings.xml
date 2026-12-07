@@ -310,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">Das nicht vertrauenswürdige Zertifikat eines lokalen Testservers akzeptieren.</string>
     <string name="server_save">Adresse speichern</string>
     <string name="server_saved">Serveradresse gespeichert. Der Client verwendet sie bei der nächsten Anmeldung.</string>
+    <string name="server_login_key_save_failed">Die Servereinstellungen konnten nicht gespeichert werden. Versuchen Sie es erneut.</string>
     <string name="server_https_note">Standardmäßig ist HTTPS erforderlich. Einfaches HTTP kann nur im Debug-Build aktiviert werden.</string>
     <string name="onboarding_subtitle">Native Steuerung für Ihren MeshCentral-Server</string>
     <string name="onboarding_feature_desktop_title">Nativer Remote-Desktop</string>

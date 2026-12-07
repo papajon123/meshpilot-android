@@ -310,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">Yerel test sunucusunun güvenilmeyen sertifikasını kabul et.</string>
     <string name="server_save">Adresi kaydet</string>
     <string name="server_saved">Sunucu adresi kaydedildi. İstemci bir sonraki oturum açmada bunu kullanır.</string>
+    <string name="server_login_key_save_failed">Sunucu ayarları kaydedilemedi. Tekrar deneyin.</string>
     <string name="server_https_note">Varsayılan olarak HTTPS gerekir. Düz HTTP yalnızca hata ayıklama derlemesinde etkinleştirilebilir.</string>
     <string name="onboarding_subtitle">MeshCentral sunucunuz için yerel denetim</string>
     <string name="onboarding_feature_desktop_title">Yerel uzak masaüstü</string>

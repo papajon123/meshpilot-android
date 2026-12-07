@@ -43,6 +43,7 @@ fun OnboardingScreen(
     onTrustSelfSignedChanged: (Boolean) -> Unit,
     initialLoginKey: String? = "",
     onLoginKeySaved: ((String, String) -> Unit)? = null,
+    onSaveServer: (suspend (String, String?) -> Boolean)? = null,
 ) {
     ServerSettingsScreen(
         settings = settings,
@@ -51,6 +52,7 @@ fun OnboardingScreen(
         onTrustSelfSignedChanged = onTrustSelfSignedChanged,
         initialLoginKey = initialLoginKey,
         onLoginKeySaved = onLoginKeySaved,
+        onSaveServer = onSaveServer,
         modifier = Modifier
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.systemBars),

@@ -310,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">Accetta il certificato non attendibile di un server di test locale.</string>
     <string name="server_save">Salva indirizzo</string>
     <string name="server_saved">Indirizzo del server salvato. Il client lo userà al prossimo accesso.</string>
+    <string name="server_login_key_save_failed">Impossibile salvare le impostazioni del server. Riprova.</string>
     <string name="server_https_note">Per impostazione predefinita è richiesto HTTPS. HTTP non crittografato può essere attivato solo nella build di debug.</string>
     <string name="onboarding_subtitle">Controllo nativo del tuo server MeshCentral</string>
     <string name="onboarding_feature_desktop_title">Desktop remoto nativo</string>

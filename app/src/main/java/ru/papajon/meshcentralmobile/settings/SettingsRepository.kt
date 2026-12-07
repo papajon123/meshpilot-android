@@ -16,6 +16,7 @@ import ru.papajon.meshcentralmobile.model.ServerProfile
 import ru.papajon.meshcentralmobile.model.CustomShortcut
 import ru.papajon.meshcentralmobile.model.FavoriteCommand
 import ru.papajon.meshcentralmobile.security.CredentialScope
+import ru.papajon.meshcentralmobile.security.CredentialOperation
 import ru.papajon.meshcentralmobile.security.SecureVault
 import java.security.MessageDigest
 import java.util.UUID
@@ -24,6 +25,7 @@ import java.util.Locale
 class SettingsRepository(context: Context, private val preferencesName: String = PREFS_NAME) {
     val appContext: Context = context.applicationContext
     private val prefs = appContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+    private val connectionScope = synchronized(connectionScopes) { connectionScopes.getOrPut(prefs, ::ConnectionScope) }
 
     val profilesState = mutableStateOf(loadProfiles())
     val activeProfileIdState = mutableStateOf(
@@ -56,12 +58,12 @@ class SettingsRepository(context: Context, private val preferencesName: String =
         return profile
     }
 
-    fun activateProfile(id: String): Boolean {
-        if (profilesState.value.none { it.id == id }) return false
+    fun activateProfile(id: String): Boolean = synchronized(connectionScope) {
+        if (profilesState.value.none { it.id == id }) return@synchronized false
         if (id != activeProfileIdState.value) ru.papajon.meshcentralmobile.integration.LauncherCoordinator.activate(appContext, id)
         if (id != activeProfileIdState.value) SecureVault(appContext, activeProfileIdState.value).rememberedDevice.clear()
         persistProfiles(profilesState.value, id)
-        return true
+        true
     }
 
     fun renameProfile(id: String, name: String): Boolean {
@@ -85,6 +87,16 @@ class SettingsRepository(context: Context, private val preferencesName: String =
     }
 
     fun getSettings(): AppSettings = settingsState.value
+
+    /** A window's copy of profile settings can lag behind another repository instance. */
+    internal fun credentialOperation(parent: CredentialOperation, profile: ServerProfile): CredentialOperation {
+        val generation = synchronized(connectionScope) { connectionScope.generation }
+        return CredentialOperation(parent, connectionScope) {
+            connectionScope.generation == generation &&
+                prefs.getString(KEY_ACTIVE_PROFILE, ProfileCatalog.DEFAULT_ID) == profile.id &&
+                sameAddress(prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL).orEmpty(), profile.serverUrl)
+        }
+    }
 
     /** Read persisted policy, including changes made by another repository instance. */
     fun currentProfile(id: String): ServerProfile? = loadProfiles().firstOrNull { it.id == id }
@@ -128,7 +140,7 @@ class SettingsRepository(context: Context, private val preferencesName: String =
         }, activeProfileIdState.value)
     }
 
-    fun updateServerUrl(url: String) {
+    fun updateServerUrl(url: String) = synchronized(connectionScope) {
         if (!CredentialScope.matches(activeProfile.serverUrl, url)) {
             ru.papajon.meshcentralmobile.integration.LauncherCoordinator.clear(appContext, activeProfile.id)
             SecureVault(appContext, activeProfile.id).rememberedDevice.clear()
@@ -348,40 +360,53 @@ class SettingsRepository(context: Context, private val preferencesName: String =
         return "profile_favorites.${profile.id}.$digest"
     }
 
-    private fun updateActiveProfile(change: (ServerProfile) -> ServerProfile) {
-        persistProfiles(profilesState.value.map { if (it.id == activeProfileIdState.value) change(it) else it }, activeProfileIdState.value)
+    private fun updateActiveProfile(change: (ServerProfile) -> ServerProfile) = synchronized(connectionScope) {
+        val activeId = activeProfileIdState.value
+        if (prefs.getString(KEY_ACTIVE_PROFILE, ProfileCatalog.DEFAULT_ID) != activeId) return@synchronized
+        persistProfiles(loadProfiles().map { if (it.id == activeId) change(it) else it }, activeId)
     }
 
-    private fun persistProfiles(profiles: List<ServerProfile>, activeId: String, removedId: String? = null) {
-        val profile = profiles.first { it.id == activeId }
-        val old = prefs.getString(KEY_PROFILES, null)
-        val favorites = loadFavorites(profile)
-        val editor = prefs.edit()
-        val backup = ProfileCatalog.decode(old).filterNot { it.id == removedId }.map { previous ->
-            val current = profiles.firstOrNull { it.id == previous.id }
-            // Recovery may restore old display metadata, but never resurrect revoked trust or
-            // apply a new endpoint's key to the previous endpoint.
-            previous.copy(pinnedSpkiSha256 = current?.pinnedSpkiSha256?.takeIf {
-                CredentialScope.matches(previous.serverUrl, current.serverUrl)
-            }, expectedSpkiSha256 = current?.expectedSpkiSha256?.takeIf { CredentialScope.matches(previous.serverUrl, current.serverUrl) })
+    private fun persistProfiles(profiles: List<ServerProfile>, activeId: String, removedId: String? = null) =
+        synchronized(connectionScope) {
+            val profile = profiles.first { it.id == activeId }
+            if (prefs.getString(KEY_ACTIVE_PROFILE, ProfileCatalog.DEFAULT_ID) != activeId ||
+                !sameAddress(prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL).orEmpty(), profile.serverUrl)) {
+                connectionScope.generation++
+            }
+            val old = prefs.getString(KEY_PROFILES, null)
+            val favorites = loadFavorites(profile)
+            val editor = prefs.edit()
+            val backup = ProfileCatalog.decode(old).filterNot { it.id == removedId }.map { previous ->
+                val current = profiles.firstOrNull { it.id == previous.id }
+                // Recovery may restore old display metadata, but never resurrect revoked trust or
+                // apply a new endpoint's key to the previous endpoint.
+                previous.copy(pinnedSpkiSha256 = current?.pinnedSpkiSha256?.takeIf {
+                    CredentialScope.matches(previous.serverUrl, current.serverUrl)
+                }, expectedSpkiSha256 = current?.expectedSpkiSha256?.takeIf { CredentialScope.matches(previous.serverUrl, current.serverUrl) })
+            }
+            if (backup.isNotEmpty()) editor.putString(KEY_PROFILES_BACKUP, ProfileCatalog.encode(backup))
+            editor.putString(KEY_PROFILES, ProfileCatalog.encode(profiles))
+                .putString(KEY_ACTIVE_PROFILE, activeId)
+                .putString(KEY_SERVER_URL, profile.serverUrl)
+                .putBoolean(KEY_ONBOARDING_DONE, profile.onboardingCompleted)
+                .putBoolean(KEY_ALLOW_HTTP_DEBUG, profile.allowHttpInDebug)
+                .putBoolean(KEY_TRUST_SELF_SIGNED, profile.trustSelfSignedCertificates)
+                .putString(KEY_FAVORITES, JSONArray().apply {
+                    favorites.forEach { put(JSONObject().put("name", it.name).put("url", it.url)) }
+                }.toString()).apply()
+            profilesState.value = profiles
+            activeProfileIdState.value = activeId
+            settingsState.value = loadSettings()
+            favoritesState.value = favorites
         }
-        if (backup.isNotEmpty()) editor.putString(KEY_PROFILES_BACKUP, ProfileCatalog.encode(backup))
-        editor.putString(KEY_PROFILES, ProfileCatalog.encode(profiles))
-            .putString(KEY_ACTIVE_PROFILE, activeId)
-            .putString(KEY_SERVER_URL, profile.serverUrl)
-            .putBoolean(KEY_ONBOARDING_DONE, profile.onboardingCompleted)
-            .putBoolean(KEY_ALLOW_HTTP_DEBUG, profile.allowHttpInDebug)
-            .putBoolean(KEY_TRUST_SELF_SIGNED, profile.trustSelfSignedCertificates)
-            .putString(KEY_FAVORITES, JSONArray().apply {
-                favorites.forEach { put(JSONObject().put("name", it.name).put("url", it.url)) }
-            }.toString()).apply()
-        profilesState.value = profiles
-        activeProfileIdState.value = activeId
-        settingsState.value = loadSettings()
-        favoritesState.value = favorites
-    }
+
+    private fun sameAddress(first: String, second: String) =
+        first == second || CredentialScope.matches(first, second)
+
+    private class ConnectionScope(var generation: Long = 0)
 
     companion object {
+        private val connectionScopes = java.util.WeakHashMap<SharedPreferences, ConnectionScope>()
         private const val PREFS_NAME = "app_settings"
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"

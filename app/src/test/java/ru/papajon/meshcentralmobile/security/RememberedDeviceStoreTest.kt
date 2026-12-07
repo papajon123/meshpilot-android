@@ -8,7 +8,7 @@ import ru.papajon.meshcentralmobile.security.RememberedDeviceTrust
 class RememberedDeviceStoreTest {
     private var raw: String? = null
     private var now = 1_000L
-    private val store = RememberedDeviceStore({ raw }, { payload -> { raw = payload } }, { raw = null }, { now })
+    private val store = RememberedDeviceStore({ raw }, { payload, _ -> { raw = payload } }, { raw = null }, { now })
 
     @Test fun storesOnlyForTheNormalizedServerAndUsernameUntilExpiry() {
         store.save("https://EXAMPLE.test:443/team", "alice", "fixture-cookie", 7, RememberedDeviceTrust.Platform)
@@ -22,7 +22,7 @@ class RememberedDeviceStoreTest {
 
     @Test fun survivesReopeningTheEncryptedRecordAndDoesNotExposeTheCookieInDiagnostics() {
         store.save(SERVER, "alice", "fixture-cookie", 30, RememberedDeviceTrust.Platform)
-        val reopened = RememberedDeviceStore({ raw }, { payload -> { raw = payload } }, { raw = null }, { now })
+        val reopened = RememberedDeviceStore({ raw }, { payload, _ -> { raw = payload } }, { raw = null }, { now })
         assertEquals("fixture-cookie", reopened.get(SERVER, "alice")!!.cookie)
         assertFalse(reopened.get(SERVER, "alice").toString().contains("fixture-cookie"))
     }
@@ -116,7 +116,7 @@ class RememberedDeviceStoreTest {
         val target = "https://example.test/team/control.ashx".toHttpUrl()
         for (issued in modes) {
             assertTrue(store.save(SERVER, "alice", "fixture-cookie", 30, issued))
-            val reopened = RememberedDeviceStore({ raw }, { payload -> { raw = payload } }, { raw = null }, { now })
+            val reopened = RememberedDeviceStore({ raw }, { payload, _ -> { raw = payload } }, { raw = null }, { now })
             assertEquals(issued, reopened.get(SERVER, "alice")!!.trust)
             for (current in modes) {
                 assertEquals(issued == current,

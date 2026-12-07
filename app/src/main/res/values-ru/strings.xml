@@ -314,6 +314,7 @@
     <string name="server_trust_self_signed_supporting">Принимать недоверенный сертификат локального тестового сервера.</string>
     <string name="server_save">Сохранить адрес</string>
     <string name="server_saved">Адрес сервера сохранён. Клиент использует его при следующем входе.</string>
+    <string name="server_login_key_save_failed">Не удалось сохранить настройки сервера. Попробуйте ещё раз.</string>
     <string name="server_https_note">По умолчанию нужен HTTPS. Обычный HTTP можно включить только в\u00A0отладочной сборке.</string>
     <string name="onboarding_subtitle">Нативное управление вашим сервером MeshCentral</string>
     <string name="onboarding_feature_desktop_title">Нативный удалённый рабочий стол</string>

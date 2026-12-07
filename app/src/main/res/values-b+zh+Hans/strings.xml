@@ -308,6 +308,7 @@
     <string name="server_trust_self_signed_supporting">接受本地测试服务器的不受信任证书。</string>
     <string name="server_save">保存地址</string>
     <string name="server_saved">服务器地址已保存。客户端将在下次登录时使用。</string>
+    <string name="server_login_key_save_failed">无法保存服务器设置。请重试。</string>
     <string name="server_https_note">默认需要 HTTPS。普通 HTTP 只能在调试版本中启用。</string>
     <string name="onboarding_subtitle">原生控制您的 MeshCentral 服务器</string>
     <string name="onboarding_feature_desktop_title">原生远程桌面</string>

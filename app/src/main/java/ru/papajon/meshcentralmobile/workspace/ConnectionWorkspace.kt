@@ -27,6 +27,7 @@ import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
 import ru.papajon.meshcentralmobile.mesh.MeshDevice
 import ru.papajon.meshcentralmobile.mesh.files.FilesController
 import ru.papajon.meshcentralmobile.security.CredentialScope
+import ru.papajon.meshcentralmobile.security.CredentialOperation
 import ru.papajon.meshcentralmobile.security.SecureVault
 import ru.papajon.meshcentralmobile.settings.SettingsRepository
 import ru.papajon.meshcentralmobile.terminal.TerminalController
@@ -56,12 +57,14 @@ class OpenSession(
 /** Application lifetime, never holds an Activity. Foreground transfers can outlive its UI. */
 class ConnectionWorkspace private constructor(private val application: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var profileLifetime = CredentialOperation()
     var clearingSession by mutableStateOf(false)
         private set
 
     /** One application-owned operation: rotation cannot cancel cleanup or allow a competing login. */
     fun clearSavedSession(disableNotifications: suspend () -> Unit) {
         if (clearingSession) return
+        profileLifetime.cancel()
         clearingSession = true
         val owner = client
         val vault = credentialVault
@@ -91,7 +94,10 @@ class ConnectionWorkspace private constructor(private val application: Applicati
                 message = UiText.Resource(R.string.settings_session_cleared)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { message = UiText.Resource(R.string.reliability_clear_failed) }
-            finally { clearingSession = false }
+            finally {
+                profileLifetime = CredentialOperation()
+                clearingSession = false
+            }
         }
     }
     var transfers by mutableStateOf(TransferQueue(scope))
@@ -277,6 +283,7 @@ class ConnectionWorkspace private constructor(private val application: Applicati
     fun switchProfile(id: String) {
         if (clearingSession) return
         if (id == profileId) return
+        profileLifetime.cancel()
         client.forgetRememberedDevice()
         val incoming = sharedFiles // Shared files have no target until the user confirms a folder.
         closeAll()
@@ -287,8 +294,15 @@ class ConnectionWorkspace private constructor(private val application: Applicati
         credentialVault = SecureVault(application, id)
         client = MeshCentralClient(credentialVault, scope,
             requestUserConsent = sessionSettings::currentRequestUserConsent)
+        profileLifetime = CredentialOperation()
         updateAppVisibility(force = true)
         if (!networkAvailable) client.onNetworkLost()
+    }
+
+    internal fun credentialOperation(owner: MeshCentralClient, settings: SettingsRepository,
+        profile: ru.papajon.meshcentralmobile.model.ServerProfile): CredentialOperation? {
+        if (clearingSession || client !== owner || profileId != profile.id) return null
+        return settings.credentialOperation(profileLifetime, profile)
     }
 
     fun identityFor(url: String, user: String?): String? = user?.let { "$profileId|${CredentialScope.normalize(url)}|$it" }

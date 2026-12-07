@@ -17,8 +17,10 @@ import ru.papajon.meshcentralmobile.settings.AppLockController
 import ru.papajon.meshcentralmobile.settings.SettingsRepository
 import java.security.ProviderException
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.AEADBadTagException
 import javax.crypto.KeyGenerator
 
@@ -183,5 +185,133 @@ class CredentialRecoveryStorageTest {
         assertTrue(prefs.contains(key))
         assertSame(SavedSignIn.Unreadable, vault.restoreCredentials(server))
         assertFalse(prefs.contains(key))
+    }
+
+    @Test fun endpointChangesInvalidateRecoveryEvenWhenTheAddressChangesBack() {
+        val settings = SettingsRepository(context, "$name-settings")
+        val profile = settings.createProfile("Fixture", server, true)
+        settings.activateProfile(profile.id)
+        val operation = settings.credentialOperation(CredentialOperation(), profile)
+        prefs.edit().putString(key, "fixture").commit()
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val recovery = CompletableFuture.supplyAsync {
+            vault.restoreCredentials(server, operation) {
+                reading.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+                throw AEADBadTagException()
+            }
+        }
+        try {
+            assertTrue(reading.await(5, TimeUnit.SECONDS))
+            val newerWindow = SettingsRepository(context, "$name-settings")
+            newerWindow.updateServerUrl("https://changed.example/")
+            newerWindow.updateServerUrl(server)
+        } finally { release.countDown() }
+        assertSame(SavedSignIn.Missing, recovery.get(5, TimeUnit.SECONDS))
+        assertTrue(prefs.contains(key))
+        assertFalse(prefs.contains("recovery.$key"))
+    }
+
+    @Test fun closedSaveCannotPublishItsKeyOrSettingsAfterEncryptionFinishes() {
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val block = AtomicBoolean(false)
+        val material = KeyGenerator.getInstance("AES").generateKey()
+        val keys = VaultKeyAccess({
+            if (block.compareAndSet(true, false)) {
+                held.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+            }
+            material
+        }, { error("Unexpected key creation") }, false)
+        val first = SecureVault(context, "fixture", name, false, keys)
+        val second = SecureVault(context, "fixture", name, false, keys)
+        first.saveLoginKey(server, "original-fixture-key")
+        block.set(true)
+        val operation = CredentialOperation()
+        val settingsChanged = AtomicBoolean(false)
+        val save = CompletableFuture.supplyAsync {
+            first.saveServerSettings(server, "abandoned-fixture-key", operation) { settingsChanged.set(true) }
+        }
+        try {
+            assertTrue(held.await(5, TimeUnit.SECONDS))
+            operation.cancel()
+            second.saveLoginKey(server, "current-fixture-key")
+        } finally { release.countDown() }
+        assertFalse(save.get(5, TimeUnit.SECONDS))
+        assertFalse(settingsChanged.get())
+        assertTrue(second.getLoginKey(server) == "current-fixture-key")
+    }
+
+    @Test fun scopeCleanupCannotRemoveARecordReplacedDuringDecryption() {
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val block = AtomicBoolean(false)
+        val material = KeyGenerator.getInstance("AES").generateKey()
+        val keys = VaultKeyAccess({
+            if (block.compareAndSet(true, false)) {
+                held.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+            }
+            material
+        }, { error("Unexpected key creation") }, false)
+        val first = SecureVault(context, "fixture", name, false, keys)
+        val second = SecureVault(context, "fixture", name, false, keys)
+        val trust = RememberedDeviceTrust.Platform
+        first.rememberedDevice.save(server, "old-fixture", "old-fixture-cookie", 1, trust)
+        block.set(true)
+        val cleanup = CompletableFuture.supplyAsync {
+            first.rememberedDevice.prepareSignIn(server, "fixture-a", trust, CredentialOperation())
+        }
+        try {
+            assertTrue(held.await(5, TimeUnit.SECONDS))
+            assertTrue(second.rememberedDevice.save(server, "fixture-b", "replacement-fixture-cookie", 1, trust))
+        } finally { release.countDown() }
+        assertTrue(cleanup.get(5, TimeUnit.SECONDS) == null)
+        assertTrue(second.rememberedDevice.get(server, "fixture-b") != null)
+    }
+
+    @Test fun aPreparedRequestCannotUseReplacedAccountOrAccessKeyRecords() {
+        val operation = CredentialOperation()
+        val writer = SecureVault(context, "fixture", name)
+        vault.saveCredentials("fixture-a", "synthetic", server)
+        val firstCredentials = checkNotNull(vault.readCredentials(server, operation))
+        val noKey = checkNotNull(vault.readLoginKey(server, operation))
+        writer.saveCredentials("fixture-b", "synthetic", server)
+        assertTrue(vault.whileSignInRecordsCurrent(firstCredentials, noKey) { true } == null)
+
+        val currentCredentials = checkNotNull(vault.readCredentials(server, operation))
+        writer.saveLoginKey(server, "replacement-fixture-key")
+        assertTrue(vault.whileSignInRecordsCurrent(currentCredentials, noKey) { true } == null)
+        val currentKey = checkNotNull(vault.readLoginKey(server, operation))
+        assertTrue(vault.whileSignInRecordsCurrent(currentCredentials, currentKey) { true } == true)
+    }
+
+    @Test fun closingAnEmptyVaultSaveAlsoPreventsKeyCreation() {
+        val isolated = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(prefsName: String, mode: Int) = prefs
+        }
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val created = AtomicBoolean(false)
+        val keys = VaultKeyAccess({
+            reading.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+            null
+        }, { created.set(true); KeyGenerator.getInstance("AES").generateKey() }, false)
+        val empty = SecureVault(isolated, "fixture", name, false, keys)
+        val operation = CredentialOperation()
+        val pending = CompletableFuture.supplyAsync {
+            runCatching { empty.saveServerSettings(server, "fixture-key", operation) {} }.getOrDefault(false)
+        }
+        try {
+            assertTrue(reading.await(5, TimeUnit.SECONDS))
+            operation.cancel()
+        } finally { release.countDown() }
+        assertFalse(pending.get(5, TimeUnit.SECONDS))
+        assertFalse(created.get())
+        assertTrue(prefs.all.isEmpty())
     }
 }

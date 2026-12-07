@@ -58,11 +58,19 @@ class SecureVault internal constructor(
     } ?: KEY_CREDENTIALS
     private val migrationMarker = "migrated.$credentialKey"
     private val recoveryNotice = "recovery.$credentialKey"
+    private val rememberedKey = "remembered.$credentialKey"
+    private val loginKey = "secret.$credentialKey.login_key"
 
     val rememberedDevice = RememberedDeviceStore(
-        read = { getEncrypted("remembered.$credentialKey") },
-        prepareWrite = { prepareEncryptedWrite("remembered.$credentialKey", it) },
-        remove = { if (!readOnly) prefs.edit().remove("remembered.$credentialKey").apply() },
+        read = { prefs.all[rememberedKey] as? String },
+        prepareWrite = { payload, operation -> prepareEncryptedWrite(rememberedKey, payload, operation) },
+        remove = { if (!readOnly) synchronized(prefs) { prefs.edit().remove(rememberedKey).apply() } },
+        decode = ::decryptValue,
+        removeIfMatches = { snapshot ->
+            if (!readOnly) synchronized(prefs) {
+                if (prefs.all[rememberedKey] == snapshot) prefs.edit().remove(rememberedKey).apply()
+            }
+        },
     )
 
     /** Called only for the profile created from pre-profile settings. */
@@ -76,27 +84,49 @@ class SecureVault internal constructor(
     }
 
     internal fun saveCredentialsIfCurrent(
-        username: String, password: String, serverUrl: String, isCurrent: () -> Boolean,
+        username: String, password: String, serverUrl: String,
+        operation: CredentialOperation = CredentialOperation.unrestricted, isCurrent: () -> Boolean,
     ): Boolean {
-        if (readOnly || !isCurrent()) return false
+        if (readOnly || operation.whileCurrent(isCurrent) != true) return false
         val server = requireNotNull(CredentialScope.normalize(serverUrl)) { "Invalid credential server" }
         val payload = JSONObject()
             .put("server", server)
             .put("username", username)
             .put("password", password)
             .toString()
-        val encrypted = encryptedValue(payload)
-        return synchronized(prefs) {
-            if (!isCurrent()) return@synchronized false
-            val editor = prefs.edit().putString(credentialKey, encrypted).remove(recoveryNotice)
-            if (credentialNamespace == "default") editor.putBoolean(migrationMarker, true)
-            editor.apply()
-            true
-        }
+        val encrypted = encryptedValue(payload, operation)
+        return operation.whileCurrent {
+            synchronized(prefs) {
+                if (!isCurrent()) return@synchronized false
+                val editor = prefs.edit().putString(credentialKey, encrypted).remove(recoveryNotice)
+                if (credentialNamespace == "default") editor.putBoolean(migrationMarker, true)
+                editor.apply()
+                true
+            }
+        } ?: false
     }
 
     fun getCredentials(serverUrl: String): StoredCredentials? =
-        (readCredentialRecord(prefs.all[credentialKey], serverUrl, ::decryptValue) as? SavedSignIn.Available)?.credentials
+        readCredentials(serverUrl, CredentialOperation.unrestricted)?.credentials
+
+    internal class CredentialSnapshot(val credentials: StoredCredentials, internal val encrypted: String)
+
+    internal fun readCredentials(serverUrl: String, operation: CredentialOperation): CredentialSnapshot? {
+        val encrypted = operation.whileCurrent { prefs.all[credentialKey] as? String } ?: return null
+        val stored = readCredentialRecord(encrypted, serverUrl, ::decryptValue) as? SavedSignIn.Available ?: return null
+        return CredentialSnapshot(stored.credentials, encrypted)
+    }
+
+    internal class LoginKeySnapshot(val value: String?, internal val encrypted: Any?)
+
+    internal fun <T> whileSignInRecordsCurrent(
+        credentials: CredentialSnapshot?, accessKey: LoginKeySnapshot, action: () -> T,
+    ): T? = synchronized(prefs) {
+        val current = prefs.all
+        if (current[loginKey] != accessKey.encrypted ||
+            (credentials != null && current[credentialKey] != credentials.encrypted)
+        ) null else action()
+    }
 
     internal fun observeCredentialChanges(onChanged: () -> Unit): AutoCloseable {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -107,23 +137,25 @@ class SecureVault internal constructor(
     }
 
     /** Foreground recovery owns migration and removal. Run on a worker thread. */
-    internal fun restoreCredentials(serverUrl: String, decrypt: (String) -> String = ::decryptValue): SavedSignIn {
+    internal fun restoreCredentials(serverUrl: String, operation: CredentialOperation = CredentialOperation.unrestricted,
+        decrypt: (String) -> String = ::decryptValue): SavedSignIn {
         val scope = CredentialScope.normalize(serverUrl) ?: return SavedSignIn.Missing
         val noticeScope = MessageDigest.getInstance("SHA-256").digest(scope.toByteArray(Charsets.UTF_8)).encodeBase64()
         while (true) {
-            val snapshot = prefs.all
+            val snapshot = operation.whileCurrent { prefs.all } ?: return SavedSignIn.Missing
             val stored = snapshot[credentialKey]
             if (stored != null) {
                 val result = readCredentialRecord(stored, serverUrl, decrypt)
                 if (readOnly || result != SavedSignIn.Unreadable) return result
-                val removed = synchronized(prefs) {
-                    if (prefs.all[credentialKey] != stored) false else {
+                val removed = operation.whileCurrent {
+                    synchronized(prefs) {
+                        if (prefs.all[credentialKey] != stored) return@synchronized false
                         val editor = prefs.edit().remove(credentialKey).putString(recoveryNotice, noticeScope)
                         if (credentialNamespace == "default") editor.putBoolean(migrationMarker, true)
                         editor.apply()
                         true
                     }
-                }
+                } ?: return SavedSignIn.Missing
                 if (removed) return result
                 continue
             }
@@ -136,11 +168,12 @@ class SecureVault internal constructor(
             val legacy = snapshot[KEY_CREDENTIALS]
             val result = readCredentialRecord(legacy, serverUrl, decrypt)
             if (result == SavedSignIn.Unavailable) return result
-            val migrated = synchronized(prefs) {
-                val current = prefs.all
-                if (current[credentialKey] != null || current[migrationMarker] != marker ||
-                    current[KEY_CREDENTIALS] != legacy
-                ) false else {
+            val migrated = operation.whileCurrent {
+                synchronized(prefs) {
+                    val current = prefs.all
+                    if (current[credentialKey] != null || current[migrationMarker] != marker ||
+                        current[KEY_CREDENTIALS] != legacy
+                    ) return@synchronized false
                     val editor = prefs.edit().putBoolean(migrationMarker, true)
                     // The legacy envelope already uses the same vault key and format.
                     if (result is SavedSignIn.Available) editor.putString(credentialKey, legacy as String)
@@ -149,7 +182,7 @@ class SecureVault internal constructor(
                     editor.apply()
                     true
                 }
-            }
+            } ?: return SavedSignIn.Missing
             if (migrated) return result
         }
     }
@@ -215,14 +248,57 @@ class SecureVault internal constructor(
 
     fun getLoginKey(serverUrl: String): String? = getScopedSecret("login_key", serverUrl)
 
-    internal fun getAvailableLoginKey(serverUrl: String): String? =
-        try {
-            getLoginKey(serverUrl)
+    internal fun getAvailableLoginKey(serverUrl: String, operation: CredentialOperation): String? =
+        readLoginKey(serverUrl, operation)?.value
+
+    internal fun readLoginKey(serverUrl: String, operation: CredentialOperation): LoginKeySnapshot? {
+        val snapshot = operation.whileCurrent { prefs.all } ?: return null
+        val encrypted = snapshot[loginKey]
+        val value = try {
+            val json = (encrypted as? String)?.let { JSONObject(decryptValue(it)) }
+            if (json != null && CredentialScope.matches(json.optText("server"), serverUrl)) json.optText("value") else null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             null
         }
+        return LoginKeySnapshot(value, encrypted)
+    }
+
+    /** Stage encryption first, then apply the key and its associated settings as a current operation. */
+    internal fun saveServerSettings(
+        serverUrl: String, loginKey: String?, operation: CredentialOperation, saveSettings: (Boolean) -> Unit,
+    ): Boolean {
+        if (loginKey == null) return operation.whileCurrent {
+            saveSettings(false)
+            true
+        } ?: false
+        if (readOnly || operation.whileCurrent { true } == null) return false
+        require(loginKey.length <= 8192)
+        val server = requireNotNull(CredentialScope.normalize(serverUrl))
+        val snapshot = operation.whileCurrent { prefs.all } ?: return false
+        val before = snapshot[this.loginKey]
+        val previous = (before as? String)?.takeIf { loginKey.isNotEmpty() }
+            ?.let { runCatching { JSONObject(decryptValue(it)) }.getOrNull() }
+        val unchanged = if (loginKey.isEmpty()) before == null
+            else previous != null && CredentialScope.matches(previous.optText("server"), server) &&
+                previous.optText("value") == loginKey
+        val replacement = if (loginKey.isNotEmpty() && !unchanged) {
+            encryptedValue(JSONObject().put("server", server).put("value", loginKey).toString(), operation)
+        } else null
+        return operation.whileCurrent {
+            synchronized(prefs) {
+                if (prefs.all[this.loginKey] != before) return@synchronized false
+                if (!unchanged) {
+                    val editor = prefs.edit()
+                    if (replacement == null) editor.remove(this.loginKey) else editor.putString(this.loginKey, replacement)
+                    editor.apply()
+                }
+                saveSettings(!unchanged)
+                true
+            }
+        } ?: false
+    }
 
     fun clearLoginKey() = clearScopedSecret("login_key")
 
@@ -271,15 +347,16 @@ class SecureVault internal constructor(
         prepareEncryptedWrite(key, plaintext)?.invoke()
     }
 
-    private fun prepareEncryptedWrite(key: String, plaintext: String): (() -> Unit)? {
+    private fun prepareEncryptedWrite(key: String, plaintext: String,
+        operation: CredentialOperation = CredentialOperation.unrestricted): (() -> Unit)? {
         if (readOnly) return null
-        val encrypted = encryptedValue(plaintext)
-        return { prefs.edit().putString(key, encrypted).apply() }
+        val encrypted = encryptedValue(plaintext, operation)
+        return { synchronized(prefs) { prefs.edit().putString(key, encrypted).apply() } }
     }
 
-    private fun encryptedValue(plaintext: String): String {
+    private fun encryptedValue(plaintext: String, operation: CredentialOperation): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey(operation))
         val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
         return JSONObject()
             .put("iv", cipher.iv.encodeBase64())
@@ -309,12 +386,12 @@ class SecureVault internal constructor(
         return cipher.doFinal(ciphertext).toString(Charsets.UTF_8)
     }
 
-    private fun getOrCreateSecretKey(): SecretKey = synchronized(keyCreationLock) {
+    private fun getOrCreateSecretKey(operation: CredentialOperation): SecretKey = synchronized(keyCreationLock) {
         val key = keys.lookup() ?: run {
             // Legacy Keystore can report a failed lookup as an absent alias. Generating over
             // that alias could replace a valid key for any profile, PIN or scoped secret.
             if (!keys.missingIsDefinitive && (keys.hasSeenKey || hasProtectedRecords())) throw MissingVaultKey()
-            keys.create()
+            operation.whileCurrent(keys.create) ?: throw MissingVaultKey()
         }
         keys.hasSeenKey = true
         key
