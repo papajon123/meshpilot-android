@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">%1$d paylaşılan dosya için bir klasör seçin.</string>
     <string name="workspace_send_here">Bu klasöre gönder</string>
     <string name="workspace_confirm_share">Dosya aktarımını onayla</string>
-    <string name="workspace_share_overwrite">Aynı ada sahip dosyaların üzerine yazılacak. Başarısız bir aktarım kısmi bir dosya bırakabilir. Yeniden deneme baştan başlar. Android uygulamayı durdurursa dosyaları yeniden paylaşın.</string>
+    <string name="workspace_share_overwrite">Bilgisayara yüklemek için kullanılmayan adlar gerekir. Aktarım kesilirse yeni dosya eksik kalabilir. Android uygulamayı durdurursa dosyaları yeniden paylaşın.</string>
     <string name="workspace_background_unavailable">Android aktarım hizmetinin başlatılmasına izin vermedi. Uygulamayı yeniden açıp tekrar deneyin.</string>
     <string name="workspace_transfers_count">Aktarımlar · %1$d</string>
     <string name="workspace_share_destination">%1$d dosya hazır. Bir bilgisayar seçin, ardından Dosyalar veya SFTP’yi açın.</string>

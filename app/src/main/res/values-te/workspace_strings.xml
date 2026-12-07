@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">%1$d పంచుకున్న ఫైల్‌ల కోసం ఫోల్డర్ ఎంచుకోండి.</string>
     <string name="workspace_send_here">ఈ ఫోల్డర్‌కు పంపండి</string>
     <string name="workspace_confirm_share">ఫైల్ బదిలీని నిర్ధారించండి</string>
-    <string name="workspace_share_overwrite">అదే పేర్ల ఫైల్‌లు భర్తీ చేయబడతాయి. విఫలమైన బదిలీ పాక్షిక ఫైల్‌ను వదిలి ఉండవచ్చు. మళ్లీ ప్రయత్నం ప్రారంభం నుండి జరుగుతుంది. Android యాప్‌ను ఆపితే ఫైల్‌లను మళ్లీ పంచుకోండి.</string>
+    <string name="workspace_share_overwrite">కంప్యూటర్‌కు అప్‌లోడ్ చేయడానికి వాడుకలో లేని పేర్లు అవసరం. బదిలీ ఆగిపోతే కొత్త ఫైల్ అసంపూర్ణంగా ఉండవచ్చు. Android యాప్‌ను ఆపివేస్తే ఫైల్‌లను మళ్లీ షేర్ చేయండి.</string>
     <string name="workspace_background_unavailable">Android బదిలీ సేవను ప్రారంభించడానికి అనుమతించలేదు. యాప్‌ను మళ్లీ తెరిచి ప్రయత్నించండి.</string>
     <string name="workspace_transfers_count">బదిలీలు · %1$d</string>
     <string name="workspace_share_destination">%1$d ఫైల్‌లు సిద్ధంగా ఉన్నాయి. కంప్యూటర్‌ను ఎంచుకుని, తర్వాత “ఫైల్‌లు” లేదా SFTP తెరవండి.</string>

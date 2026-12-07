@@ -110,7 +110,7 @@
     <string name="files_exists">Este nome já existe. Escolha outro nome.</string>
     <string name="files_confirm_delete">Excluir «%1$s» permanentemente? Isso não pode ser desfeito.</string>
     <string name="files_confirm_delete_tree">Excluir «%1$s» e todo o conteúdo permanentemente? Uma falha pode excluir apenas parte da pasta. Isso não pode ser desfeito.</string>
-    <string name="files_upload_warning">Confirme o destino e o nome. Um arquivo existente com este nome será substituído. Se for interrompido, pode ficar parcial; cancelar um envio remove o arquivo de destino. O agente não consegue impedir a substituição de forma atômica.</string>
+    <string name="files_upload_warning">Confira a pasta e escolha um nome disponível para enviar o arquivo ao computador. Se o envio for interrompido, o novo arquivo pode ficar incompleto.</string>
     <string name="files_leave_title">Encerrar a sessão de arquivos?</string>
     <string name="files_leave_warning">A operação será interrompida. Um arquivo parcial ou uma alteração não confirmada pode permanecer. Nada será repetido automaticamente.</string>
     <string name="files_leave">Encerrar sessão</string>

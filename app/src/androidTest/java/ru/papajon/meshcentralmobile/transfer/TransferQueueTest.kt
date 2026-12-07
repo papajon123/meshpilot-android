@@ -132,6 +132,27 @@ class TransferQueueTest {
         assertNull(withTimeoutOrNull(300) { uploader.calls.receive() })
     }
 
+    @Test fun retryWithDifferentNamePreservesSourceAndTarget() = runBlocking {
+        val uploader = FakeUploader()
+        val (queue, target) = queue(uploader)
+        val item = TransferItem(1, contentUri(1), "occupied.bin", 3)
+        assertTrue(queue.enqueueConfirmed(target, listOf(item)))
+        val first = withTimeout(3_000) { uploader.calls.receive() }
+        first.result.complete(TransferOutcome.Failed(UiText.resource(R.string.files_exists)))
+        waitFor { queue.state.value.single().status == TransferStatus.Failed }
+
+        assertFalse(queue.retry(item.id, "../invalid.bin"))
+        assertTrue(queue.retry(item.id, "copy.bin"))
+        val retry = withTimeout(3_000) { uploader.calls.receive() }
+        assertEquals("copy.bin", retry.item.name)
+        assertEquals(item.uri, retry.item.uri)
+        assertEquals(item.size, retry.item.size)
+        assertSame(target, retry.target)
+        retry.result.complete(TransferOutcome.Success(3))
+        waitFor { queue.state.value.single().status == TransferStatus.Succeeded }
+        assertEquals("copy.bin", queue.state.value.single().name)
+    }
+
     private suspend fun queue(uploader: FakeUploader): Pair<TransferQueue, TransferTarget> {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

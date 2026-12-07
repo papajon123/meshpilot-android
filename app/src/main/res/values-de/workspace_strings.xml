@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">Wählen Sie einen Ordner für %1$d geteilte Dateien.</string>
     <string name="workspace_send_here">In diesen Ordner senden</string>
     <string name="workspace_confirm_share">Dateiübertragung bestätigen</string>
-    <string name="workspace_share_overwrite">Dateien mit gleichen Namen werden überschrieben. Eine fehlgeschlagene Übertragung kann eine unvollständige Datei hinterlassen. Ein erneuter Versuch beginnt von vorn. Wenn Android die App beendet, teilen Sie die Dateien erneut.</string>
+    <string name="workspace_share_overwrite">Für Uploads auf Computer sind freie Namen erforderlich. Nach einem Abbruch kann eine unvollständige neue Datei zurückbleiben. Wenn Android die App beendet, teilen Sie die Dateien erneut.</string>
     <string name="workspace_background_unavailable">Android hat den Start des Übertragungsdienstes nicht erlaubt. Öffnen Sie die App erneut und versuchen Sie es noch einmal.</string>
     <string name="workspace_transfers_count">Übertragungen · %1$d</string>
     <string name="workspace_share_destination">%1$d Dateien bereit. Wählen Sie einen Computer und öffnen Sie dann „Dateien“ oder SFTP.</string>

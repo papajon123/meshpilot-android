@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">ล้างรายการที่เสร็จแล้ว</string>
     <string name="transfer_close">ปิด</string>
     <string name="transfer_retry_title">ลองอัปโหลดอีกครั้งหรือไม่</string>
-    <string name="transfer_retry_warning">การอัปโหลดจะเริ่มใหม่ตั้งแต่ต้น ไฟล์ระยะไกลที่มีชื่อเดียวกันจะถูกแทนที่และอาจเหลือไฟล์ที่ไม่สมบูรณ์หากการพยายามครั้งนี้ถูกขัดจังหวะ ยืนยันก่อนดำเนินการต่อ</string>
+    <string name="transfer_retry_warning">การอัปโหลดจะเริ่มใหม่ตั้งแต่ต้น เลือกชื่อที่ยังไม่ได้ใช้สำหรับการอัปโหลดไปยังคอมพิวเตอร์</string>
     <string name="transfer_partial_remote">อาจมีไฟล์ระยะไกลที่ไม่สมบูรณ์หรือถูกแทนที่เหลืออยู่ ตรวจสอบก่อนลองอีกครั้ง</string>
     <string name="transfer_upload_failed">การอัปโหลดหยุดลงเนื่องจากข้อผิดพลาดที่ไม่คาดคิด เซสชันสิ้นสุดแล้ว ตรวจสอบไฟล์ระยะไกลก่อนลองอีกครั้ง</string>
 

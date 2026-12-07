@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">完了した項目を消去</string>
     <string name="transfer_close">閉じる</string>
     <string name="transfer_retry_title">アップロードを再試行しますか？</string>
-    <string name="transfer_retry_warning">アップロードは最初からやり直されます。同じ名前の既存のリモートファイルは置き換えられ、今回の試行が中断されると不完全なまま残る可能性があります。続行する前に確認してください。</string>
+    <string name="transfer_retry_warning">アップロードは最初からやり直します。コンピューターへのアップロードには未使用の名前を指定してください。</string>
     <string name="transfer_partial_remote">リモートに不完全なファイルまたは置き換えられたファイルが残っている可能性があります。再試行する前に確認してください。</string>
     <string name="transfer_upload_failed">予期しないエラーでアップロードが停止しました。セッションは終了しました。再試行する前にリモートファイルを確認してください。</string>
 

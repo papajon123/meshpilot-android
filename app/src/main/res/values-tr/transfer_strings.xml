@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">Tamamlananları temizle</string>
     <string name="transfer_close">Kapat</string>
     <string name="transfer_retry_title">Yükleme yeniden denensin mi?</string>
-    <string name="transfer_retry_warning">Yükleme baştan başlar. Bu ada sahip mevcut bir uzak dosya değiştirilir ve bu deneme kesilirse kısmi kalabilir. Devam etmeden önce onaylayın.</string>
+    <string name="transfer_retry_warning">Yükleme baştan başlar. Bilgisayara yüklemek için kullanılmayan bir ad seçin.</string>
     <string name="transfer_partial_remote">Kısmi veya değiştirilmiş bir uzak dosya kalmış olabilir. Yeniden denemeden önce inceleyin.</string>
     <string name="transfer_upload_failed">Yükleme beklenmeyen bir hatayla durdu. Oturum sona erdi; yeniden denemeden önce uzak dosyayı kontrol edin.</string>
 

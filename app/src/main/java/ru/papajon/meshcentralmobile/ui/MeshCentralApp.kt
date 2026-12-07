@@ -476,10 +476,10 @@ fun MeshCentralApp(
         onCloseSession = sessionViewModel::closeSession,
         onDismiss = { managingSessions = false },
     )
-    if (managingTransfers) TransferQueueSheet(workspace.transfers, onClose = { managingTransfers = false }, onRetry = {
+    if (managingTransfers) TransferQueueSheet(workspace.transfers, onClose = { managingTransfers = false }, onRetry = { id, name ->
         managingTransfers = false
         currentDestination = AppDestination.Devices
-        workspace.retryTransfer(it)
+        workspace.retryTransfer(id, name)
     })
     if (managingNotifications) NotificationSettingsSheet(notificationController, onClose = { managingNotifications = false }, onOpenEvent = {
         managingNotifications = false

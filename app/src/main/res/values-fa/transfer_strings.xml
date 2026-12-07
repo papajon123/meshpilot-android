@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">پاک کردن پایان‌یافته‌ها</string>
     <string name="transfer_close">بستن</string>
     <string name="transfer_retry_title">بارگذاری دوباره؟</string>
-    <string name="transfer_retry_warning">بارگذاری از ابتدا دوباره آغاز می‌شود. فایل راه دور موجود با این نام جایگزین می‌شود و اگر این تلاش قطع شود ممکن است ناقص بماند. پیش از ادامه تأیید کنید.</string>
+    <string name="transfer_retry_warning">بارگذاری از ابتدا شروع می‌شود. برای بارگذاری روی رایانه نامی انتخاب کنید که استفاده نشده باشد.</string>
     <string name="transfer_partial_remote">ممکن است فایل راه دور ناقص یا جایگزین‌شده باقی بماند. پیش از تلاش دوباره آن را بررسی کنید.</string>
     <string name="transfer_upload_failed">بارگذاری با خطای غیرمنتظره متوقف شد. نشست پایان یافت؛ پیش از تلاش دوباره فایل راه دور را بررسی کنید.</string>
 

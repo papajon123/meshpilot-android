@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">مکمل شدہ صاف کریں</string>
     <string name="transfer_close">بند کریں</string>
     <string name="transfer_retry_title">اپ لوڈ دوبارہ کریں؟</string>
-    <string name="transfer_retry_warning">اپ لوڈ شروع سے دوبارہ چلے گا۔ اسی نام کی موجود ریموٹ فائل بدل دی جائے گی اور اگر یہ کوشش رک جائے تو جزوی رہ سکتی ہے۔ جاری رکھنے سے پہلے تصدیق کریں۔</string>
+    <string name="transfer_retry_warning">اپ لوڈ شروع سے ہوگا۔ کمپیوٹر پر اپ لوڈ کے لیے ایسا نام منتخب کریں جو استعمال میں نہ ہو۔</string>
     <string name="transfer_partial_remote">جزوی یا تبدیل شدہ ریموٹ فائل رہ سکتی ہے۔ دوبارہ کوشش سے پہلے اسے دیکھیں۔</string>
     <string name="transfer_upload_failed">اپ لوڈ غیر متوقع خرابی سے رک گئی۔ سیشن ختم ہوا؛ دوبارہ کوشش سے پہلے ریموٹ فائل دیکھیں۔</string>
 

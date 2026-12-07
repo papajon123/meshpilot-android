@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">Выберите каталог для файлов: %1$d.</string>
     <string name="workspace_send_here">Отправить в этот каталог</string>
     <string name="workspace_confirm_share">Подтвердите передачу</string>
-    <string name="workspace_share_overwrite">Файлы с такими же именами будут перезаписаны. При сбое может остаться неполный файл. Повтор начинается с начала. Если Android завершит приложение, отправьте файлы через «Поделиться» снова.</string>
+    <string name="workspace_share_overwrite">Для загрузки на компьютер нужны свободные имена. При обрыве новый файл может остаться неполным. Если Android завершит приложение, отправьте файлы повторно.</string>
     <string name="workspace_background_unavailable">Android не разрешил запустить службу передачи. Откройте приложение и повторите.</string>
     <string name="workspace_transfers_count">Передачи · %1$d</string>
     <string name="workspace_share_destination">Файлов для отправки: %1$d. Выберите компьютер и откройте «Файлы» или SFTP.</string>

@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">%1$d सामायिक फाइलींसाठी फोल्डर निवडा.</string>
     <string name="workspace_send_here">या फोल्डरमध्ये पाठवा</string>
     <string name="workspace_confirm_share">फाइल स्थानांतरणाची पुष्टी करा</string>
-    <string name="workspace_share_overwrite">एकाच नावाच्या फाइली बदलल्या जातील. अयशस्वी स्थानांतरण अपूर्ण फाइल ठेवू शकते. पुन्हा प्रयत्न सुरुवातीपासून होतो. Android ने अॅप थांबवल्यास फाइली पुन्हा सामायिक करा.</string>
+    <string name="workspace_share_overwrite">संगणकावर अपलोड करण्यासाठी न वापरलेली नावे आवश्यक आहेत. हस्तांतरण थांबल्यास नवीन फाइल अपूर्ण राहू शकते. Android ने अ‍ॅप बंद केल्यास फाइल पुन्हा शेअर करा.</string>
     <string name="workspace_background_unavailable">Android ने स्थानांतरण सेवा सुरू करण्यास परवानगी दिली नाही. अॅप पुन्हा उघडा आणि प्रयत्न करा.</string>
     <string name="workspace_transfers_count">स्थानांतरणे · %1$d</string>
     <string name="workspace_share_destination">%1$d फाइली तयार आहेत. संगणक निवडा, नंतर “फाइली” किंवा SFTP उघडा.</string>

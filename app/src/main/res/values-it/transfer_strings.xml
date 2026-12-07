@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">Cancella completati</string>
     <string name="transfer_close">Chiudi</string>
     <string name="transfer_retry_title">Riprovare il caricamento?</string>
-    <string name="transfer_retry_warning">Il caricamento riparte dall’inizio. Un file remoto esistente con questo nome verrà sostituito e potrebbe restare parziale se questo tentativo viene interrotto. Conferma prima di continuare.</string>
+    <string name="transfer_retry_warning">Il caricamento riparte dall’inizio. Scegli un nome disponibile per caricare il file sul computer.</string>
     <string name="transfer_partial_remote">Un file remoto parziale o sostituito potrebbe rimanere. Controllalo prima di riprovare.</string>
     <string name="transfer_upload_failed">Il caricamento si è fermato con un errore imprevisto. La sessione è terminata; controlla il file remoto prima di riprovare.</string>
 

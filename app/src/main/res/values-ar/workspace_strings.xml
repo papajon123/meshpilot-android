@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">اختر مجلدًا لـ %1$d ملفات مشتركة.</string>
     <string name="workspace_send_here">الإرسال إلى هذا المجلد</string>
     <string name="workspace_confirm_share">تأكيد نقل الملف</string>
-    <string name="workspace_share_overwrite">ستُستبدل الملفات ذات الأسماء نفسها. قد يترك النقل الفاشل ملفًا جزئيًا. تبدأ إعادة المحاولة من البداية. إذا أوقف Android التطبيق، فشارك الملفات مجددًا.</string>
+    <string name="workspace_share_overwrite">يتطلب الرفع إلى الكمبيوتر أسماء غير مستخدمة. قد يترك انقطاع النقل ملفًا جديدًا غير مكتمل. إذا أوقف Android التطبيق، شارك الملفات مرة أخرى.</string>
     <string name="workspace_background_unavailable">لم يسمح Android لخدمة النقل بالبدء. أعد فتح التطبيق وحاول مجددًا.</string>
     <string name="workspace_transfers_count">عمليات النقل · %1$d</string>
     <string name="workspace_share_destination">%1$d ملفات جاهزة. اختر جهاز كمبيوتر، ثم افتح «الملفات» أو SFTP.</string>

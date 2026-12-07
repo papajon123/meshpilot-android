@@ -110,7 +110,7 @@
     <string name="files_exists">Este nombre ya existe. Elige otro nombre.</string>
     <string name="files_confirm_delete">¿Eliminar «%1$s» permanentemente? Esta acción no se puede deshacer.</string>
     <string name="files_confirm_delete_tree">¿Eliminar «%1$s» y todo su contenido permanentemente? Si algo falla, puede que solo se elimine parte de la carpeta. Esta acción no se puede deshacer.</string>
-    <string name="files_upload_warning">Confirma el destino y el nombre. Se reemplazará cualquier archivo existente con este nombre. Si se interrumpe, puede quedar incompleto; cancelar la subida elimina el archivo de destino. El agente no puede impedir el reemplazo de forma atómica.</string>
+    <string name="files_upload_warning">Comprueba la carpeta y elige un nombre libre para subir el archivo al ordenador. Si se interrumpe la subida, el archivo nuevo puede quedar incompleto.</string>
     <string name="files_leave_title">¿Finalizar la sesión de archivos?</string>
     <string name="files_leave_warning">La operación se detendrá. Puede quedar un archivo parcial o un cambio sin confirmar. Nada se reintentará automáticamente.</string>
     <string name="files_leave">Finalizar sesión</string>

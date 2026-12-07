@@ -110,7 +110,7 @@
     <string name="files_exists">此名称已存在。请选择其他名称。</string>
     <string name="files_confirm_delete">要永久删除“%1$s”吗？此操作无法撤销。</string>
     <string name="files_confirm_delete_tree">要永久删除“%1$s”及其中的所有内容吗？如果失败，可能只删除文件夹的一部分。此操作无法撤销。</string>
-    <string name="files_upload_warning">请确认目标位置和名称。现有同名文件将被替换。如果中断，文件可能不完整；取消上传会删除目标文件。代理程序无法以原子方式防止替换。</string>
+    <string name="files_upload_warning">请检查文件夹，并为上传到电脑的文件选择未使用的名称。上传中断可能留下不完整的新文件。</string>
     <string name="files_leave_title">结束文件会话？</string>
     <string name="files_leave_warning">操作将停止。可能残留部分文件或未确认的更改。不会自动重试任何内容。</string>
     <string name="files_leave">结束会话</string>

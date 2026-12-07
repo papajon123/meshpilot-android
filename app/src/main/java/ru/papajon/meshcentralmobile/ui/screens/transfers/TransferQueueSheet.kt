@@ -15,6 +15,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.asString
+import ru.papajon.meshcentralmobile.mesh.files.AgentFilesProtocol
 import ru.papajon.meshcentralmobile.transfer.QueuedTransfer
 import ru.papajon.meshcentralmobile.transfer.TransferQueue
 import ru.papajon.meshcentralmobile.transfer.TransferStatus
@@ -41,11 +43,11 @@ import ru.papajon.meshcentralmobile.ui.theme.MeshTheme
 
 /**
  * Foreground queue sheet. URIs are not present in [QueuedTransfer], so this UI cannot leak one into
- * saved state. Retry always asks again because a previous attempt may have replaced the remote file.
+ * saved state. The retry dialog lets the user choose a free remote name.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TransferQueueSheet(queue: TransferQueue, onClose: () -> Unit, onRetry: (Long) -> Unit = { queue.retry(it) }) {
+fun TransferQueueSheet(queue: TransferQueue, onClose: () -> Unit, onRetry: (Long, String?) -> Unit = { id, name -> queue.retry(id, name) }) {
     val rows by queue.state.collectAsState()
     val target = queue.target
     var retry by remember(queue) { mutableStateOf<QueuedTransfer?>(null) }
@@ -121,13 +123,20 @@ fun TransferQueueSheet(queue: TransferQueue, onClose: () -> Unit, onRetry: (Long
     }
 
     retry?.let { row ->
+        var name by remember(row.id) { mutableStateOf(row.name) }
+        val canChangeName = target?.controller?.state?.value?.androidPhone == false
         AlertDialog(
             onDismissRequest = { retry = null },
             title = { Text(stringResource(R.string.transfer_retry_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(row.name, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     target?.let { Text(it.displayName); Text(it.directory.ifEmpty { "/" }) }
+                    if (canChangeName) {
+                        OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
+                            label = { Text(stringResource(R.string.files_name)) }, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        Text(row.name, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
                     Text(stringResource(R.string.transfer_retry_warning))
                     if (row.partialRemote) {
                         Text(
@@ -140,9 +149,10 @@ fun TransferQueueSheet(queue: TransferQueue, onClose: () -> Unit, onRetry: (Long
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onRetry(row.id)
+                        onRetry(row.id, name.takeIf { canChangeName })
                         retry = null
                     },
+                    enabled = !canChangeName || AgentFilesProtocol.validName(name),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.transfer_retry))
