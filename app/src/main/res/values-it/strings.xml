@@ -209,6 +209,9 @@
     <string name="session_options_fullscreen">Schermo intero</string>
     <string name="session_options_leave_fullscreen">Esci dallo schermo intero</string>
     <string name="login_title">Accesso</string>
+    <string name="login_saved_sign_in_unreadable">Impossibile leggere le credenziali salvate. Accedi di nuovo.</string>
+    <string name="login_saved_sign_in_unavailable">Le credenziali salvate sono temporaneamente non disponibili. Prova a riaprire l’app o accedi di nuovo.</string>
+    <string name="login_saved_sign_in_write_failed">Hai effettuato l’accesso. Non è stato possibile salvare le credenziali per la prossima volta.</string>
     <string name="login_edit_server">Modifica l\'indirizzo del server</string>
     <string name="login_username">Nome utente</string>
     <string name="login_password">Password o password del token</string>
@@ -307,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">Accetta il certificato non attendibile di un server di test locale.</string>
     <string name="server_save">Salva indirizzo</string>
     <string name="server_saved">Indirizzo del server salvato. Il client lo userà al prossimo accesso.</string>
+    <string name="server_login_key_save_failed">Impossibile salvare le impostazioni del server. Riprova.</string>
     <string name="server_https_note">Per impostazione predefinita è richiesto HTTPS. HTTP non crittografato può essere attivato solo nella build di debug.</string>
     <string name="onboarding_subtitle">Controllo nativo del tuo server MeshCentral</string>
     <string name="onboarding_feature_desktop_title">Desktop remoto nativo</string>

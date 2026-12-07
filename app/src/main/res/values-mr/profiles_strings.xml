@@ -31,4 +31,5 @@
     <string name="profile_empty_title">कोणतेही सर्व्हर प्रोफाइल नाही</string>
     <string name="profile_empty_description">MeshCentral शी जोडण्यासाठी सर्व्हर जोडा.</string>
     <string name="profile_unnamed">नाव नसलेले प्रोफाइल</string>
+    <string name="server_confirm_restored_address">बॅकअपमधून प्रोफाइल पुनर्संचयित केले आहे. साइन इन करण्यापूर्वी सर्व्हरच्या पत्त्याची खात्री करा.</string>
 </resources>

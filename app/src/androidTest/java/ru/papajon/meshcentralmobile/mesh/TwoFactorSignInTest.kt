@@ -2,7 +2,10 @@ package ru.papajon.meshcentralmobile.mesh
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -13,8 +16,14 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
+import java.security.ProviderException
 import java.util.Base64
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.crypto.KeyGenerator
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +38,8 @@ import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.model.ConnectionState
 import ru.papajon.meshcentralmobile.security.SecureVault
+import ru.papajon.meshcentralmobile.security.VaultKeyAccess
+import ru.papajon.meshcentralmobile.ui.rememberSavedSignIn
 import ru.papajon.meshcentralmobile.ui.screens.LoginScreen
 import ru.papajon.meshcentralmobile.ui.theme.MeshCentralMobileTheme
 
@@ -321,6 +332,206 @@ class TwoFactorSignInTest {
         }
     }
 
+    @Test fun reconnectDuringCredentialSaveDoesNotResendTheAcceptedCode() {
+        val material = KeyGenerator.getInstance("AES").generateKey()
+        val saving = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val keys = VaultKeyAccess({
+            saving.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+            material
+        }, { error("Unexpected key creation") }, false)
+        withClient(keys = keys) { client, server, _ ->
+            client.login(server.url, "test-user", PASSWORD)
+            await { client.clientState.value.awaitingTwoFactor }
+            client.submitTwoFactorCode(VALID_CODE)
+            try {
+                assertTrue(saving.await(5, TimeUnit.SECONDS))
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    client.onNetworkLost()
+                    client.onNetworkAvailable()
+                }
+                await { server.authHeaders.size >= 3 }
+                assertEquals("The reconnect must send only username and password", 2, server.authHeaders[2].size)
+            } finally {
+                release.countDown()
+            }
+        }
+    }
+
+    @Test fun rememberedDeviceWriteFailureRunsOffMainAndKeepsTheSession() {
+        val material = KeyGenerator.getInstance("AES").generateKey()
+        val fail = AtomicBoolean(false)
+        val attempted = CountDownLatch(1)
+        val ranOffMain = AtomicBoolean(false)
+        val keys = VaultKeyAccess({
+            if (fail.get()) {
+                ranOffMain.set(Looper.myLooper() != Looper.getMainLooper())
+                attempted.countDown()
+                throw ProviderException()
+            }
+            material
+        }, { error("Unexpected key creation") }, false)
+        withClient(keys = keys) { client, server, vault ->
+            server.delayCookieReply = true
+            client.login(server.url, "test-user", PASSWORD)
+            await { client.clientState.value.awaitingTwoFactor }
+            client.submitTwoFactorCode(VALID_CODE)
+            await { server.cookieRequests.size == 1 }
+            assertTrue(vault.getCredentials(server.url) != null)
+            fail.set(true)
+            server.sendDelayedCookie()
+            assertTrue(attempted.await(5, TimeUnit.SECONDS))
+            await { client.clientState.value.devicesCurrent }
+            assertTrue("Remembered-device storage must run off Main", ranOffMain.get())
+            assertFalse(client.clientState.value.requiresSignIn)
+            assertNull(client.clientState.value.rememberedDeviceExpiresAt)
+        }
+    }
+
+    @Test fun credentialWriteFailureKeepsTheAcceptedSessionAndPriorRecord() {
+        val material = KeyGenerator.getInstance("AES").generateKey()
+        val unavailable = AtomicBoolean(false)
+        val keys = VaultKeyAccess({ material.takeUnless { unavailable.get() } },
+            { error("A lookup failure with protected records must not create a key") }, false)
+        withClient(keys = keys) { client, server, vault ->
+            vault.saveCredentials("earlier-fixture", PASSWORD, server.url)
+            client.login(server.url, "test-user", PASSWORD)
+            await { client.clientState.value.awaitingTwoFactor }
+            unavailable.set(true)
+            client.submitTwoFactorCode(VALID_CODE, rememberDevice = false)
+            await { client.clientState.value.devicesCurrent }
+            assertFalse(client.clientState.value.requiresSignIn)
+            assertTrue(client.consumeSavedSignInWriteFailure())
+            unavailable.set(false)
+            assertTrue(vault.getCredentials(server.url)?.username == "earlier-fixture")
+        }
+    }
+
+    @Test fun guestChoiceSuppressesAutoSignInWhenSavedReadFinishesLate() {
+        val material = KeyGenerator.getInstance("AES").generateKey()
+        val blockRead = AtomicBoolean(false)
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val presented = AtomicBoolean(false)
+        val autoAttempted = AtomicBoolean(false)
+        val keys = VaultKeyAccess({
+            if (blockRead.get()) {
+                reading.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+            }
+            material
+        }, { error("Unexpected key creation") }, false)
+        withClient(keys = keys) { client, server, vault ->
+            vault.saveCredentials("test-user", PASSWORD, server.url)
+            blockRead.set(true)
+            val guest = mutableStateOf(false)
+            compose.setContent {
+                val saved = rememberSavedSignIn(vault, server.url, enabled = true, started = true,
+                    isCurrent = { true }, canAutoSignIn = { !guest.value }) {
+                    autoAttempted.set(true)
+                    client.login(server.url, it.username, it.password)
+                }
+                SideEffect { presented.set(saved.username != null) }
+                MeshCentralMobileTheme {
+                    LoginScreen(client, vault, server.url, storedUsername = saved.username,
+                        onContinueWithoutSignIn = { guest.value = true })
+                }
+            }
+            try {
+                assertTrue(reading.await(5, TimeUnit.SECONDS))
+                compose.onNodeWithText(compose.activity.getString(R.string.login_continue_without))
+                    .performScrollTo().performClick()
+            } finally {
+                release.countDown()
+            }
+            compose.waitUntil(5_000) { presented.get() }
+            assertTrue(guest.value)
+            assertFalse(autoAttempted.get())
+            assertTrue(server.authHeaders.isEmpty())
+        }
+    }
+
+    @Test fun storedButtonTracksAccountReplacementAtTheSameEndpoint() {
+        withClient { client, server, vault ->
+            vault.saveCredentials("fixture-a", PASSWORD, server.url)
+            compose.setContent {
+                val saved = rememberSavedSignIn(vault, server.url, enabled = true, started = true,
+                    isCurrent = { true }, canAutoSignIn = { false }, onAutoSignIn = {})
+                MeshCentralMobileTheme {
+                    LoginScreen(client, vault, server.url, storedUsername = saved.username,
+                        onStoredCredentialsChanged = saved.refresh)
+                }
+            }
+            fun label(user: String) = compose.activity.getString(R.string.login_saved_credentials, user)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(label("fixture-a")).fetchSemanticsNodes().isNotEmpty() }
+            client.login(server.url, "fixture-b", PASSWORD)
+            await { client.clientState.value.awaitingTwoFactor }
+            client.submitTwoFactorCode(VALID_CODE, rememberDevice = false)
+            await { !client.clientState.value.requiresSignIn }
+            client.logout(clearStoredCredentials = false)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(label("fixture-b")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(label("fixture-a")).assertDoesNotExist()
+            val attempts = server.authHeaders.size
+            compose.onNodeWithText(label("fixture-b")).performScrollTo().performClick()
+            await { server.authHeaders.size > attempts }
+            assertTrue(server.authHeaders[attempts].first() == "fixture-b")
+        }
+    }
+
+    @Test fun staleStoredButtonRefreshesWithoutSendingAnotherAccountsCredentials() {
+        withClient { client, server, vault ->
+            vault.saveCredentials("fixture-b", PASSWORD, server.url)
+            val refreshed = AtomicBoolean(false)
+            compose.setContent {
+                MeshCentralMobileTheme {
+                    LoginScreen(client, vault, server.url, storedUsername = "fixture-a",
+                        onStoredCredentialsChanged = { refreshed.set(true) })
+                }
+            }
+            compose.onNodeWithText(compose.activity.getString(R.string.login_saved_credentials, "fixture-a"))
+                .performScrollTo().performClick()
+            compose.waitUntil(5_000) { refreshed.get() }
+            assertTrue(server.authHeaders.isEmpty())
+        }
+    }
+
+    @Test fun profileSwitchWhileStoredButtonReadsPreventsAnOldProfileLogin() {
+        val material = KeyGenerator.getInstance("AES").generateKey()
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val rejected = CountDownLatch(1)
+        val holdRead = AtomicBoolean(false)
+        val active = AtomicBoolean(true)
+        val keys = VaultKeyAccess({
+            if (holdRead.get()) {
+                reading.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+            }
+            material
+        }, { error("Unexpected key creation") }, false)
+        withClient(keys = keys) { client, server, vault ->
+            vault.saveCredentials("fixture", PASSWORD, server.url)
+            holdRead.set(true)
+            compose.setContent {
+                MeshCentralMobileTheme {
+                    LoginScreen(client, vault, server.url, storedUsername = "fixture",
+                        canAct = { active.get().also { if (!it) rejected.countDown() } })
+                }
+            }
+            val label = compose.activity.getString(R.string.login_saved_credentials, "fixture")
+            try {
+                compose.onNodeWithText(label).performScrollTo().performClick()
+                assertTrue(reading.await(5, TimeUnit.SECONDS))
+                active.set(false)
+            } finally {
+                release.countDown()
+            }
+            assertTrue(rejected.await(5, TimeUnit.SECONDS))
+            assertTrue(server.authHeaders.isEmpty())
+        }
+    }
+
     private fun remember(client: MeshCentralClient, server: SignInFixture) {
         client.login(server.url, "test-user", PASSWORD)
         await { client.clientState.value.twoFactorChallenge != null }
@@ -334,15 +545,16 @@ class TwoFactorSignInTest {
         try { block(client) } finally { client.close(); scope.cancel() }
     }
 
-    private fun withClient(afterChallenge: AfterChallenge = AfterChallenge.EmptyCloseFrame,
+    private fun withClient(afterChallenge: AfterChallenge = AfterChallenge.EmptyCloseFrame, keys: VaultKeyAccess? = null,
         block: (MeshCentralClient, SignInFixture, SecureVault) -> Unit) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefix = if (keys == null) "two-factor-test" else "two-factor-${UUID.randomUUID()}"
         val isolated = object : ContextWrapper(context) {
             override fun getApplicationContext(): Context = this
-            override fun getSharedPreferences(name: String, mode: Int) = super.getSharedPreferences("two-factor-test-$name", mode)
+            override fun getSharedPreferences(name: String, mode: Int) = super.getSharedPreferences("$prefix-$name", mode)
         }
-        val vault = SecureVault(isolated)
+        val vault = if (keys == null) SecureVault(isolated) else SecureVault(isolated, null, "secure_vault", false, keys)
         vault.clearCredentials()
         val client = MeshCentralClient(vault, scope)
         val server = SignInFixture(afterChallenge)

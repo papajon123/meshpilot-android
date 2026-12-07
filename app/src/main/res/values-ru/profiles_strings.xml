@@ -31,4 +31,5 @@
     <string name="profile_empty_title">Нет профилей серверов</string>
     <string name="profile_empty_description">Добавьте сервер, чтобы подключиться к MeshCentral.</string>
     <string name="profile_unnamed">Профиль без названия</string>
+    <string name="server_confirm_restored_address">Профиль восстановлен из резервной копии. Подтвердите адрес сервера перед входом.</string>
 </resources>

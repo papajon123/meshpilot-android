@@ -62,6 +62,7 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
             val settings = SettingsRepository(context)
             if (settings.activeProfileIdState.value != cached.profileId) return@withContext RefreshOutcome.STALE
             val profile = settings.currentProfile(cached.profileId) ?: return@withContext RefreshOutcome.STALE
+            if (!settings.allowsAutomaticSignIn(profile.id)) return@withContext RefreshOutcome.UNAVAILABLE
             if (profile.expectedSpkiSha256 != null) return@withContext RefreshOutcome.UNAVAILABLE
             if (ru.papajon.meshcentralmobile.settings.ServerUrlValidator.validate(profile.serverUrl,
                     ru.papajon.meshcentralmobile.BuildConfig.DEBUG && profile.allowHttpInDebug) != null)
@@ -100,7 +101,10 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
                     if (current != profile) temporary.close()
                 }
                 try {
-                    temporary.configureServer(profile.serverUrl)
+                    val operation = settings.credentialOperation(ru.papajon.meshcentralmobile.security.CredentialOperation(), profile)
+                    temporary.configureProfileServer(profile.serverUrl, operation,
+                        allowsAutomaticSignIn = { settings.allowsAutomaticSignIn(profile.id) },
+                    )
                     temporary.setAllowSelfSignedCertificates(profile.trustSelfSignedCertificates)
                     temporary.setServerKeyPolicy(profile.pinnedSpkiSha256, profile.expectedSpkiSha256)
                     if (!temporary.loginWithStoredCredentials(profile.serverUrl)) return@withContext RefreshOutcome.UNAVAILABLE
@@ -121,7 +125,9 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
                 }
             }
             val current = SettingsRepository(context)
-            if (current.activeProfileIdState.value != profile.id || current.currentProfile(profile.id) != profile)
+            if (current.activeProfileIdState.value != profile.id || current.currentProfile(profile.id) != profile ||
+                !current.allowsAutomaticSignIn(profile.id)
+            )
                 return@withContext RefreshOutcome.STALE
             // Catalog guard and render both run on LauncherCoordinator's serialized queue.
             if (LauncherCoordinator.refresh(context, ticket, devices)) RefreshOutcome.UPDATED

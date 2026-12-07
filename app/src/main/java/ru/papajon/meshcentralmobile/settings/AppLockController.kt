@@ -6,6 +6,9 @@ import androidx.compose.runtime.setValue
 import ru.papajon.meshcentralmobile.security.SecureVault
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class AppLockController(
     private val settingsRepository: SettingsRepository,
@@ -104,15 +107,13 @@ class AppLockController(
     }
 
     fun unlockWithPin(pin: String): Boolean {
-        val unlocked = secureVault.verifyPin(pin)
+        val unlocked = verifyPin(pin)
         if (unlocked) unlock()
         return unlocked
     }
 
     suspend fun unlockWithPinAsync(pin: String): Boolean {
-        val unlocked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            secureVault.verifyPin(pin)
-        }
+        val unlocked = withContext(Dispatchers.IO) { verifyPin(pin) }
         // withContext checks cancellation before returning to the UI thread. A disposed lock
         // screen cannot accept a slow result after navigation/backgrounding.
         if (unlocked && hasInteractiveWindow) {
@@ -120,6 +121,14 @@ class AppLockController(
             return true
         }
         return false
+    }
+
+    private fun verifyPin(pin: String): Boolean = try {
+        secureVault.verifyPin(pin)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
     }
 
     fun unlockAfterBiometric() {

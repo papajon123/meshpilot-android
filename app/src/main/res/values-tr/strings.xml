@@ -209,6 +209,9 @@
     <string name="session_options_fullscreen">Tam ekran</string>
     <string name="session_options_leave_fullscreen">Tam ekrandan çık</string>
     <string name="login_title">Oturum açma</string>
+    <string name="login_saved_sign_in_unreadable">Kayıtlı oturum açma bilgileri okunamadı. Tekrar oturum açın.</string>
+    <string name="login_saved_sign_in_unavailable">Kayıtlı oturum açma bilgilerine geçici olarak erişilemiyor. Uygulamayı yeniden açmayı deneyin veya tekrar oturum açın.</string>
+    <string name="login_saved_sign_in_write_failed">Oturum açtınız. Oturum açma bilgileriniz bir sonraki kullanım için kaydedilemedi.</string>
     <string name="login_edit_server">Sunucu adresini değiştir</string>
     <string name="login_username">Kullanıcı adı</string>
     <string name="login_password">Parola veya belirteç parolası</string>
@@ -307,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">Yerel test sunucusunun güvenilmeyen sertifikasını kabul et.</string>
     <string name="server_save">Adresi kaydet</string>
     <string name="server_saved">Sunucu adresi kaydedildi. İstemci bir sonraki oturum açmada bunu kullanır.</string>
+    <string name="server_login_key_save_failed">Sunucu ayarları kaydedilemedi. Tekrar deneyin.</string>
     <string name="server_https_note">Varsayılan olarak HTTPS gerekir. Düz HTTP yalnızca hata ayıklama derlemesinde etkinleştirilebilir.</string>
     <string name="onboarding_subtitle">MeshCentral sunucunuz için yerel denetim</string>
     <string name="onboarding_feature_desktop_title">Yerel uzak masaüstü</string>

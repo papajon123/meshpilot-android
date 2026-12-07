@@ -209,6 +209,9 @@
     <string name="session_options_fullscreen">पूरी स्क्रीन</string>
     <string name="session_options_leave_fullscreen">फ़ुलस्क्रीन से बाहर निकलें</string>
     <string name="login_title">साइन इन</string>
+    <string name="login_saved_sign_in_unreadable">सेव की गई साइन-इन जानकारी पढ़ी नहीं जा सकी। फिर से साइन इन करें।</string>
+    <string name="login_saved_sign_in_unavailable">सेव की गई साइन-इन जानकारी कुछ समय के लिए उपलब्ध नहीं है। ऐप दोबारा खोलें या फिर से साइन इन करें।</string>
+    <string name="login_saved_sign_in_write_failed">आप साइन इन हैं। अगली बार के लिए साइन-इन जानकारी सेव नहीं हो सकी।</string>
     <string name="login_edit_server">सर्वर पता बदलें</string>
     <string name="login_username">उपयोगकर्ता नाम</string>
     <string name="login_password">पासवर्ड या टोकन पासवर्ड</string>
@@ -307,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">स्थानीय परीक्षण सर्वर का अविश्वसनीय प्रमाणपत्र स्वीकार करें।</string>
     <string name="server_save">पता सहेजें</string>
     <string name="server_saved">सर्वर पता सहेजा गया। क्लाइंट अगली बार साइन इन करते समय इसका उपयोग करेगा।</string>
+    <string name="server_login_key_save_failed">सर्वर की सेटिंग सेव नहीं हो सकीं। फिर से कोशिश करें।</string>
     <string name="server_https_note">डिफ़ॉल्ट रूप से HTTPS आवश्यक है। सामान्य HTTP केवल डिबग बिल्ड में चालू किया जा सकता है।</string>
     <string name="onboarding_subtitle">आपके MeshCentral सर्वर के लिए नेटिव नियंत्रण</string>
     <string name="onboarding_feature_desktop_title">नेटिव रिमोट डेस्कटॉप</string>

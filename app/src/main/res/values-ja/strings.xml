@@ -207,6 +207,9 @@
     <string name="session_options_fullscreen">全画面表示</string>
     <string name="session_options_leave_fullscreen">全画面表示を終了</string>
     <string name="login_title">ログイン</string>
+    <string name="login_saved_sign_in_unreadable">保存済みのログイン情報を読み取れませんでした。もう一度ログインしてください。</string>
+    <string name="login_saved_sign_in_unavailable">保存済みのログイン情報を一時的に利用できません。アプリを開き直すか、もう一度ログインしてください。</string>
+    <string name="login_saved_sign_in_write_failed">ログインしました。次回用のログイン情報を保存できませんでした。</string>
     <string name="login_edit_server">サーバーアドレスを変更</string>
     <string name="login_username">ユーザー名</string>
     <string name="login_password">パスワードまたはトークンのパスワード</string>
@@ -305,6 +308,7 @@
     <string name="server_trust_self_signed_supporting">ローカルテストサーバーの信頼されていない証明書を受け入れます。</string>
     <string name="server_save">アドレスを保存</string>
     <string name="server_saved">サーバーアドレスを保存しました。クライアントは次回のログイン時に使用します。</string>
+    <string name="server_login_key_save_failed">サーバー設定を保存できませんでした。もう一度お試しください。</string>
     <string name="server_https_note">既定では HTTPS が必要です。通常の HTTP はデバッグビルドでのみ有効にできます。</string>
     <string name="onboarding_subtitle">MeshCentral サーバーをネイティブに操作</string>
     <string name="onboarding_feature_desktop_title">ネイティブのリモートデスクトップ</string>

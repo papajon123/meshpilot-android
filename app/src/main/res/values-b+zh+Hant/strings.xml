@@ -207,6 +207,9 @@
     <string name="session_options_fullscreen">全螢幕</string>
     <string name="session_options_leave_fullscreen">結束全螢幕</string>
     <string name="login_title">登入</string>
+    <string name="login_saved_sign_in_unreadable">無法讀取已儲存的登入資訊。請重新登入。</string>
+    <string name="login_saved_sign_in_unavailable">已儲存的登入資訊暫時無法使用。請嘗試重新開啟應用程式或重新登入。</string>
+    <string name="login_saved_sign_in_write_failed">你已登入。無法儲存登入資訊供下次使用。</string>
     <string name="login_edit_server">變更伺服器位址</string>
     <string name="login_username">使用者名稱</string>
     <string name="login_password">密碼或權杖密碼</string>
@@ -305,6 +308,7 @@
     <string name="server_trust_self_signed_supporting">接受本機測試伺服器的不受信任憑證。</string>
     <string name="server_save">儲存位址</string>
     <string name="server_saved">伺服器位址已儲存。用戶端會在下次登入時使用。</string>
+    <string name="server_login_key_save_failed">無法儲存伺服器設定。請再試一次。</string>
     <string name="server_https_note">預設需要 HTTPS。一般 HTTP 只能在偵錯版本中啟用。</string>
     <string name="onboarding_subtitle">原生控制您的 MeshCentral 伺服器</string>
     <string name="onboarding_feature_desktop_title">原生遠端桌面</string>

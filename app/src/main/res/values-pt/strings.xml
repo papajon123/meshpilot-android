@@ -209,6 +209,9 @@
     <string name="session_options_fullscreen">Tela cheia</string>
     <string name="session_options_leave_fullscreen">Sair da tela cheia</string>
     <string name="login_title">Entrar</string>
+    <string name="login_saved_sign_in_unreadable">Não foi possível ler os dados de login salvos. Entre novamente.</string>
+    <string name="login_saved_sign_in_unavailable">Os dados de login salvos estão temporariamente indisponíveis. Tente reabrir o app ou entre novamente.</string>
+    <string name="login_saved_sign_in_write_failed">Você entrou. Não foi possível salvar os dados de login para a próxima vez.</string>
     <string name="login_edit_server">Alterar o endereço do servidor</string>
     <string name="login_username">Nome de usuário</string>
     <string name="login_password">Senha ou senha do token</string>
@@ -307,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">Aceita o certificado não confiável de um servidor de teste local.</string>
     <string name="server_save">Salvar endereço</string>
     <string name="server_saved">Endereço do servidor salvo. O cliente o usará no próximo acesso.</string>
+    <string name="server_login_key_save_failed">Não foi possível salvar as configurações do servidor. Tente novamente.</string>
     <string name="server_https_note">Por padrão, o HTTPS é obrigatório. O HTTP sem criptografia só pode ser ativado na versão de depuração.</string>
     <string name="onboarding_subtitle">Controle nativo do seu servidor MeshCentral</string>
     <string name="onboarding_feature_desktop_title">Área de trabalho remota nativa</string>

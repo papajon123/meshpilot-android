@@ -22,14 +22,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.takeWhile
 import org.json.JSONObject
 import ru.papajon.meshcentralmobile.R
+import ru.papajon.meshcentralmobile.BuildConfig
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
 import ru.papajon.meshcentralmobile.mesh.MeshDevice
+import ru.papajon.meshcentralmobile.model.ServerProfile
 import ru.papajon.meshcentralmobile.mesh.files.FilesController
-import ru.papajon.meshcentralmobile.model.ProfileCatalog
 import ru.papajon.meshcentralmobile.security.CredentialScope
+import ru.papajon.meshcentralmobile.security.CredentialOperation
 import ru.papajon.meshcentralmobile.security.SecureVault
 import ru.papajon.meshcentralmobile.settings.SettingsRepository
+import ru.papajon.meshcentralmobile.settings.ServerUrlValidator
 import ru.papajon.meshcentralmobile.terminal.TerminalController
 import ru.papajon.meshcentralmobile.ui.DeviceTab
 import ru.papajon.meshcentralmobile.management.DeviceInspectorController
@@ -57,12 +60,14 @@ class OpenSession(
 /** Application lifetime, never holds an Activity. Foreground transfers can outlive its UI. */
 class ConnectionWorkspace private constructor(private val application: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var profileLifetime = CredentialOperation()
     var clearingSession by mutableStateOf(false)
         private set
 
     /** One application-owned operation: rotation cannot cancel cleanup or allow a competing login. */
     fun clearSavedSession(disableNotifications: suspend () -> Unit) {
         if (clearingSession) return
+        profileLifetime.cancel()
         clearingSession = true
         val owner = client
         val vault = credentialVault
@@ -92,7 +97,10 @@ class ConnectionWorkspace private constructor(private val application: Applicati
                 message = UiText.Resource(R.string.settings_session_cleared)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { message = UiText.Resource(R.string.reliability_clear_failed) }
-            finally { clearingSession = false }
+            finally {
+                profileLifetime = CredentialOperation()
+                clearingSession = false
+            }
         }
     }
     var transfers by mutableStateOf(TransferQueue(scope))
@@ -227,7 +235,7 @@ class ConnectionWorkspace private constructor(private val application: Applicati
         private set
     private var networkAvailable = application.getSystemService(ConnectivityManager::class.java).activeNetwork != null
     private var currentNetwork = application.getSystemService(ConnectivityManager::class.java).activeNetwork
-    var credentialVault = vault(profileId)
+    var credentialVault = SecureVault(application, profileId)
         private set
     private val sessionSettings = SettingsRepository(application)
     var client by mutableStateOf(MeshCentralClient(credentialVault, scope,
@@ -275,15 +283,10 @@ class ConnectionWorkspace private constructor(private val application: Applicati
     val selectedSession: OpenSession? get() = sessions.firstOrNull { it.nodeId == selectedDeviceId && it.tab == deviceTab }
     val identity: String? get() = boundIdentity
 
-    private fun vault(id: String) = SecureVault(application, id).also {
-        if (id == ProfileCatalog.DEFAULT_ID) {
-            it.migrateLegacyCredentials(SettingsRepository(application).profilesState.value.first { p -> p.id == id }.serverUrl)
-        }
-    }
-
     fun switchProfile(id: String) {
         if (clearingSession) return
         if (id == profileId) return
+        profileLifetime.cancel()
         client.forgetRememberedDevice()
         val incoming = sharedFiles // Shared files have no target until the user confirms a folder.
         closeAll()
@@ -291,11 +294,43 @@ class ConnectionWorkspace private constructor(private val application: Applicati
         client.close()
         profileId = id
         boundIdentity = null
-        credentialVault = vault(id)
+        credentialVault = SecureVault(application, id)
         client = MeshCentralClient(credentialVault, scope,
             requestUserConsent = sessionSettings::currentRequestUserConsent)
+        profileLifetime = CredentialOperation()
         updateAppVisibility(force = true)
         if (!networkAvailable) client.onNetworkLost()
+    }
+
+    internal fun credentialOperation(owner: MeshCentralClient, settings: SettingsRepository,
+        profile: ServerProfile): CredentialOperation? {
+        if (clearingSession || client !== owner || profileId != profile.id) return null
+        return settings.credentialOperation(profileLifetime, profile)
+    }
+
+    internal fun refreshProfile(settings: SettingsRepository) {
+        val selected = settings.refreshSelection()
+        switchProfile(selected.id)
+        configureSelectedProfile(settings, selected)
+    }
+
+    /** Endpoint and trust are applied together from the same authoritative selection. */
+    internal fun configureSelectedProfile(settings: SettingsRepository, expected: ServerProfile) {
+        val owner = client
+        val operation = credentialOperation(owner, settings, expected) ?: return
+        operation.whileCurrent {
+            settings.withSelectedProfile(expected) { current ->
+                if (!current.onboardingCompleted || settings.recoveredServerAddress(current.id) != null ||
+                    ServerUrlValidator.validate(current.serverUrl, BuildConfig.DEBUG && current.allowHttpInDebug) != null
+                ) return@withSelectedProfile
+                owner.configureProfileServer(current.serverUrl, operation,
+                    allowsAutomaticSignIn = { settings.allowsAutomaticSignIn(current.id) },
+                    explicitSignInChallenge = { settings.explicitSignInChallenge(current.id) },
+                )
+                owner.setAllowSelfSignedCertificates(current.trustSelfSignedCertificates)
+                owner.setServerKeyPolicy(current.pinnedSpkiSha256, current.expectedSpkiSha256)
+            }
+        }
     }
 
     fun identityFor(url: String, user: String?): String? = user?.let { "$profileId|${CredentialScope.normalize(url)}|$it" }

@@ -10,36 +10,67 @@ import org.json.JSONObject
 /** One active account per profile, exactly like its credentials. The backing record MUST be encrypted. */
 class RememberedDeviceStore internal constructor(
     private val read: () -> String?,
-    private val write: (String) -> Unit,
+    private val prepareWrite: (String, CredentialOperation) -> (() -> Unit)?,
     private val remove: () -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
+    private val decode: (String) -> String = { it },
+    private val removeIfMatches: ((String) -> Unit)? = null,
 ) {
     class Device internal constructor(val cookie: String, val expiresAt: Long, val trust: RememberedDeviceTrust) {
         override fun toString(): String = "RememberedDevice(expiresAt=$expiresAt)"
     }
 
-    @Synchronized
     fun save(serverUrl: String, username: String, cookie: String, days: Int, trust: RememberedDeviceTrust): Boolean {
-        val server = CredentialScope.normalize(serverUrl) ?: return false
-        if (username.isBlank() || days <= 0 || !validCookie(cookie)) return false
-        val created = now()
-        val expires = runCatching { Math.addExact(created, days * DAY_MILLIS) }.getOrNull() ?: return false
-        write(JSONObject().put("server", server).put("username", username.trim())
-            .put("cookie", cookie).put("createdAt", created).put("expiresAt", expires).put("days", days)
-            .put("trust", encodeTrust(trust)).toString())
-        return true
+        return saveIfCurrent(serverUrl, username, cookie, days, trust) { true } != null
     }
 
-    @Synchronized
-    fun get(serverUrl: String, username: String): Device? {
-        val json = runCatching { read()?.let(::JSONObject) }.getOrElse { clear(); return null } ?: return null
+    internal fun saveIfCurrent(
+        serverUrl: String, username: String, cookie: String, days: Int, trust: RememberedDeviceTrust,
+        operation: CredentialOperation = CredentialOperation.unrestricted,
+        isCurrent: () -> Boolean,
+    ): Long? {
+        val server = CredentialScope.normalize(serverUrl) ?: return null
+        if (username.isBlank() || days <= 0 || !validCookie(cookie) || operation.whileCurrent(isCurrent) != true) return null
+        val created = now()
+        val expires = runCatching { Math.addExact(created, days * DAY_MILLIS) }.getOrNull() ?: return null
+        val write = prepareWrite(JSONObject().put("server", server).put("username", username.trim())
+            .put("cookie", cookie).put("createdAt", created).put("expiresAt", expires).put("days", days)
+            .put("trust", encodeTrust(trust)).toString(), operation) ?: return null
+        return operation.whileCurrent {
+            synchronized(this) {
+                if (!isCurrent()) return@synchronized null
+                write()
+                expires
+            }
+        }
+    }
+
+    fun get(serverUrl: String, username: String): Device? =
+        readDevice(serverUrl, username, CredentialOperation.unrestricted)
+
+    internal fun prepareSignIn(serverUrl: String, username: String, trust: RememberedDeviceTrust?,
+        operation: CredentialOperation): Long? =
+        readDevice(serverUrl, username, operation, checkTrust = true, expectedTrust = trust)?.expiresAt
+
+    private fun readDevice(
+        serverUrl: String, username: String, operation: CredentialOperation,
+        checkTrust: Boolean = false, expectedTrust: RememberedDeviceTrust? = null,
+    ): Device? {
+        val (snapshot, json) = readRecord(operation) ?: return null
         val expires = json.optLong("expiresAt", 0)
         val created = json.optLong("createdAt", Long.MAX_VALUE)
         val cookie = json.optText("cookie")
-        val trust = decodeTrust(json.optText("trust")) ?: run { clear(); return null }
-        if (now() >= expires || now() < created || !validCookie(cookie)) { clear(); return null }
-        if (!CredentialScope.matches(json.optText("server"), serverUrl) ||
-            json.optText("username") != username.trim()) return null
+        val trust = decodeTrust(json.optText("trust"))
+        if (trust == null || now() >= expires || now() < created || !validCookie(cookie)) {
+            discard(snapshot, operation)
+            return null
+        }
+        val sameAccount = CredentialScope.matches(json.optText("server"), serverUrl) &&
+            json.optText("username") == username.trim()
+        if (!sameAccount || (checkTrust && trust != expectedTrust)) {
+            if (checkTrust) discard(snapshot, operation)
+            return null
+        }
         return Device(cookie, expires, trust)
     }
 
@@ -65,18 +96,38 @@ class RememberedDeviceStore internal constructor(
     fun clear() = remove()
 
     /** Restoring the same saved pin at startup is not a new trust approval. */
-    @Synchronized
     fun bindTrust(trust: RememberedDeviceTrust?) {
-        val json = runCatching { read()?.let(::JSONObject) }.getOrElse { clear(); return } ?: return
-        if (trust == null || decodeTrust(json.optText("trust")) != trust) clear()
+        val operation = CredentialOperation.unrestricted
+        val (snapshot, json) = readRecord(operation) ?: return
+        if (trust == null || decodeTrust(json.optText("trust")) != trust) discard(snapshot, operation)
     }
 
     /** Switching endpoint/account must destroy the old record, including after a process restart. */
-    @Synchronized
     fun bind(serverUrl: String, username: String? = null) {
-        val json = runCatching { read()?.let(::JSONObject) }.getOrElse { clear(); return } ?: return
+        val operation = CredentialOperation.unrestricted
+        val (snapshot, json) = readRecord(operation) ?: return
         if (!CredentialScope.matches(json.optText("server"), serverUrl) ||
-            (username != null && json.optText("username") != username.trim())) clear()
+            (username != null && json.optText("username") != username.trim())) discard(snapshot, operation)
+    }
+
+    private fun readRecord(operation: CredentialOperation): Pair<String, JSONObject>? {
+        val snapshot = runCatching { operation.whileCurrent { synchronized(this) { read() } } }.getOrNull() ?: return null
+        // A failure to access Keystore is not evidence that the remembered device is invalid.
+        val payload = runCatching { decode(snapshot) }.getOrNull() ?: return null
+        val json = runCatching { JSONObject(payload) }.getOrElse {
+            discard(snapshot, operation)
+            return null
+        }
+        return snapshot to json
+    }
+
+    private fun discard(snapshot: String, operation: CredentialOperation) {
+        operation.whileCurrent {
+            synchronized(this) {
+                if (removeIfMatches != null) removeIfMatches.invoke(snapshot)
+                else if (read() == snapshot) remove()
+            }
+        }
     }
 
     companion object {

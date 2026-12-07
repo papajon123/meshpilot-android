@@ -31,4 +31,5 @@
     <string name="profile_empty_title">لا توجد ملفات تعريف خوادم</string>
     <string name="profile_empty_description">أضف خادمًا للاتصال بـ MeshCentral.</string>
     <string name="profile_unnamed">ملف تعريف بلا اسم</string>
+    <string name="server_confirm_restored_address">تمت استعادة الملف الشخصي من نسخة احتياطية. أكّد عنوان الخادم قبل تسجيل الدخول.</string>
 </resources>

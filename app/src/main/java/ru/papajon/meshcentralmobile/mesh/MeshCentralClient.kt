@@ -22,9 +22,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -64,6 +68,7 @@ import ru.papajon.meshcentralmobile.mesh.amt.amtNode
 import ru.papajon.meshcentralmobile.mesh.amt.readAmtSignedInSnapshot
 import ru.papajon.meshcentralmobile.model.ConnectionState
 import ru.papajon.meshcentralmobile.security.SecureVault
+import ru.papajon.meshcentralmobile.security.CredentialOperation
 import ru.papajon.meshcentralmobile.security.RememberedDeviceTrust
 import ru.papajon.meshcentralmobile.mesh.session.ManagedRelayConnection
 import ru.papajon.meshcentralmobile.mesh.session.RelayConnection
@@ -95,6 +100,7 @@ class MeshCentralClient(
     private var expectedSpkiSha256: String? = null
     val backgroundAccessRejected: Boolean get() = authRejected || certificateRejected
     val configuredServerAddress: String? get() = baseUrl?.toString()
+    internal val canRestoreSignIn: Boolean get() = sessionUsername == null && !certificateRejected
     private var allowSelfSignedCertificates = false
     @Volatile private var certificateRejected = false
     private val transportSockets = ConcurrentHashMap.newKeySet<WebSocket>()
@@ -173,8 +179,25 @@ class MeshCentralClient(
     private var sessionUsername: String? = null
     private var sessionPassword: String? = null
     private var sessionToken: String? = null
+    private var sessionCredentialRecord: SecureVault.CredentialRecord? = null
+    @Volatile private var sessionLoginKey: String? = null
+    private class SignInPreparation(
+        val job: Job, val operation: CredentialOperation, val source: CredentialOperation?,
+        val saved: SecureVault.CredentialRecord?,
+    ) {
+        var accessKey: SecureVault.LoginKeySnapshot? = null
+    }
+    private var signInPreparation: SignInPreparation? = null
+    private var profileCredentialOperation: CredentialOperation? = null
+    private var allowsAutomaticSignIn: () -> Boolean = { true }
+    private var explicitSignInChallenge: () -> String? = { null }
+    private var signInWasExplicit = false
+    private var explicitAttemptPending = false
+    private var sessionCredentialOperation = CredentialOperation()
     private var rememberDeviceRequested = false
     private var awaitingRememberCookie = false
+    private val rememberedDeviceRevision = AtomicLong()
+    private val rememberedDeviceMonitor = Any()
     private var rememberCookieDays = 30
     @Volatile private var authCookie: String? = null
     @Volatile private var relayCookie: String? = null
@@ -794,20 +817,26 @@ class MeshCentralClient(
         require(spkiSha256 == null || expected == null)
         require((spkiSha256 == null && expected == null) || baseUrl != null) { "Configure the endpoint before its key" }
         if (pinnedSpkiSha256 == spkiSha256 && expectedSpkiSha256 == expected) return
+        val previousTrust = tlsTransport.rememberedTrust
         pinnedSpkiSha256 = spkiSha256
         expectedSpkiSha256 = expected
         invalidateTlsConnections()
         replaceTlsTransport()
-        secureVault.rememberedDevice.bindTrust(tlsTransport.rememberedTrust)
+        // With no session, this can be the first restore of a saved pin. The next sign-in
+        // checks the remembered cookie against the resolved transport policy off Main.
+        if (sessionUsername != null && previousTrust != tlsTransport.rememberedTrust) forgetRememberedDevice()
         _clientState.update { it.copy(rememberedDeviceExpiresAt = null) }
     }
 
     /** Explicit confirmation reuses only the current attempt's in-memory credentials. */
-    fun retryAfterCertificateTrust() {
+    fun retryAfterCertificateTrust() = retryAfterCertificateTrust(null)
+
+    internal fun retryAfterCertificateTrust(source: CredentialOperation?) {
         val failure = _clientState.value.certificateFailure ?: return
         if (!failure.canApprove) return
         if (pinnedSpkiSha256 != failure.spkiSha256 || baseUrl?.toString() != failure.serverAddress) return
-        login(baseUrl?.toString() ?: return, sessionUsername ?: return, sessionPassword ?: return, sessionToken, rememberDeviceRequested)
+        loginFrom(source, baseUrl?.toString() ?: return, sessionUsername ?: return, sessionPassword ?: return,
+            sessionToken, rememberDeviceRequested, continuing = true)
     }
 
     fun dismissCertificateFailure() {
@@ -872,11 +901,20 @@ class MeshCentralClient(
         }
     }
 
+    internal fun configureProfileServer(
+        serverUrl: String, operation: CredentialOperation,
+        allowsAutomaticSignIn: () -> Boolean = { true }, explicitSignInChallenge: () -> String? = { null },
+    ) {
+        profileCredentialOperation = operation
+        this.allowsAutomaticSignIn = allowsAutomaticSignIn
+        this.explicitSignInChallenge = explicitSignInChallenge
+        configureServer(serverUrl)
+    }
+
     fun configureServer(serverUrl: String) {
         val parsed = serverUrl.toHttpUrlOrNullNormalized() ?: return
         if (baseUrl == parsed) return
         closeChats()
-        secureVault.rememberedDevice.bind(parsed.toString())
         // A different endpoint cannot inherit an earlier endpoint's trust decision.
         if (baseUrl != null) {
             pinnedSpkiSha256 = null
@@ -890,6 +928,9 @@ class MeshCentralClient(
         sessionUsername = null
         sessionPassword = null
         sessionToken = null
+        sessionLoginKey = null
+        sessionCredentialRecord = null
+        explicitAttemptPending = false
         rememberCookieDays = 30
         authCookie = null
         relayCookie = null
@@ -904,14 +945,20 @@ class MeshCentralClient(
         _clientState.value = MeshClientState(
             connectionState = ConnectionState.Offline,
             message = UiText.Resource(R.string.runtime_server_saved),
-            rememberedDeviceExpiresAt = secureVault.getCredentials(parsed.toString())?.let {
-                secureVault.rememberedDevice.get(parsed.toString(), it.username)?.expiresAt
-            },
         )
     }
 
     /** Signs in with `x-meshauth`. [token] carries a two-factor code, or a `**email**` request. */
-    fun login(serverUrl: String, username: String, password: String, token: String? = null, rememberDevice: Boolean = true) {
+    fun login(serverUrl: String, username: String, password: String, token: String? = null, rememberDevice: Boolean = true) =
+        loginFrom(null, serverUrl, username, password, token, rememberDevice)
+
+    internal fun loginFrom(
+        source: CredentialOperation?, serverUrl: String, username: String, password: String,
+        token: String? = null, rememberDevice: Boolean = true, checkSavedCredentials: Boolean = false,
+        automatic: Boolean = false, continuing: Boolean = false,
+    ) {
+        if (source != null && source.whileCurrent { true } == null) return
+        if (automatic && !allowsAutomaticSignIn()) return
         val parsed = serverUrl.toHttpUrlOrNullNormalized()
         if (parsed == null) {
             _clientState.value = MeshClientState(
@@ -930,15 +977,20 @@ class MeshCentralClient(
             return
         }
 
-        if (baseUrl != parsed || sessionUsername != username.trim()) closeChats()
+        val user = username.trim()
+        val operation = CredentialOperation(source ?: profileCredentialOperation)
+        // A continuation or reconnect belongs to the original attempt, even if another
+        // vault instance writes credentials while the user is completing authentication.
+        val previousRecord = if (continuing) sessionCredentialRecord ?: return else null
+        if (baseUrl != parsed || sessionUsername != user) closeChats()
         if (baseUrl != parsed) configureServer(serverUrl)
-        secureVault.rememberedDevice.bind(parsed.toString(), username.trim())
-        secureVault.rememberedDevice.bindTrust(tlsTransport.rememberedTrust)
-        closeAdditionalRelays()
-        if (baseUrl != parsed || sessionUsername != username.trim()) {
-            // Also compare saved credentials after process restart, before the in-memory user exists.
-            val previousUser = sessionUsername ?: secureVault.getCredentials(parsed.toString())?.username
-            if (previousUser != null && previousUser != username.trim()) forgetRememberedDevice()
+        disconnectControl(manual = true)
+        // A preceding save may finish just before cancellation. Capture that result as part
+        // of the new attempt instead of treating our own preceding write as a conflict.
+        val record = previousRecord ?: secureVault.snapshotCredentials(operation) ?: return
+        val previousUser = sessionUsername
+        if (previousUser != user) {
+            if (previousUser != null) rememberedDeviceRevision.incrementAndGet()
             rememberCookieDays = 30
             relay.disconnect()
             disconnectAmtDesktop()
@@ -951,11 +1003,16 @@ class MeshCentralClient(
         manualClose = false
         authRejected = false
         certificateRejected = false
+        waitingForNetwork = false
         controlRetry.reset()
         baseUrl = parsed
-        sessionUsername = username.trim()
+        sessionUsername = user
         sessionPassword = password
+        sessionCredentialRecord = record
         sessionToken = token?.takeIf { it.isNotBlank() }
+        sessionLoginKey = null
+        signInWasExplicit = !automatic
+        explicitAttemptPending = signInWasExplicit
         rememberDeviceRequested = rememberDevice && MeshAuth.isVerificationCode(sessionToken) && rememberCookieDays > 0
         cookieJar.clear()
         authCookie = null
@@ -965,36 +1022,69 @@ class MeshCentralClient(
         _clientState.update {
             it.copy(
                 connectionState = ConnectionState.Connecting,
+                requiresSignIn = it.requiresSignIn || !allowsAutomaticSignIn(),
                 message = UiText.Resource(R.string.runtime_connecting_server),
                 lastError = null,
                 twoFactorChallenge = null,
                 certificateFailure = null,
-                rememberedDeviceExpiresAt = secureVault.rememberedDevice.get(parsed.toString(), username.trim())?.expiresAt,
+                rememberedDeviceExpiresAt = null,
             )
         }
-        openControlSocket()
+        val server = parsed.toString()
+        val trust = tlsTransport.rememberedTrust
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val prepared = withContext(Dispatchers.IO) {
+                if (checkSavedCredentials) {
+                    val saved = secureVault.readCredentials(server, record)
+                    if (saved == null || saved.username != user || saved.password != password) return@withContext null
+                }
+                val key = secureVault.readLoginKey(server, operation) ?: return@withContext null
+                val expiry = secureVault.rememberedDevice.prepareSignIn(server, user, trust, operation)
+                key to expiry
+            }
+            val pending = signInPreparation?.takeIf { it.operation === operation } ?: return@launch
+            if (prepared == null || operation.whileCurrent { true } == null) {
+                cancelPreparingSignIn(source)
+                return@launch
+            }
+            pending.accessKey = prepared.first
+            sessionLoginKey = prepared.first.value
+            _clientState.update { it.copy(rememberedDeviceExpiresAt = prepared.second) }
+            openControlSocket()
+        }
+        signInPreparation = SignInPreparation(job, operation, source, record.takeIf { checkSavedCredentials })
+        job.start()
+        if (!networkAvailable) waitForNetwork()
     }
 
-    fun requestTwoFactorCode(channel: TwoFactorChannel) {
+    fun requestTwoFactorCode(channel: TwoFactorChannel) = requestTwoFactorCode(channel, null)
+
+    internal fun requestTwoFactorCode(channel: TwoFactorChannel, source: CredentialOperation?) {
         val username = sessionUsername ?: return
         val password = sessionPassword ?: return
-        login(
+        loginFrom(
+            source = source,
             serverUrl = baseUrl?.toString() ?: return,
             username = username,
             password = password,
             token = channel.requestToken,
+            continuing = true,
         )
     }
 
-    fun submitTwoFactorCode(code: String, rememberDevice: Boolean = true) {
+    fun submitTwoFactorCode(code: String, rememberDevice: Boolean = true) =
+        submitTwoFactorCode(code, rememberDevice, null)
+
+    internal fun submitTwoFactorCode(code: String, rememberDevice: Boolean, source: CredentialOperation?) {
         val username = sessionUsername ?: return
         val password = sessionPassword ?: return
-        login(baseUrl?.toString() ?: return, username, password, code, rememberDevice)
+        loginFrom(source, baseUrl?.toString() ?: return, username, password, code, rememberDevice, continuing = true)
     }
 
     fun loginWithStoredCredentials(serverUrl: String): Boolean {
+        if (!allowsAutomaticSignIn()) return false
         val credentials = secureVault.getCredentials(serverUrl) ?: return false
-        login(serverUrl, credentials.username, credentials.password, token = null)
+        loginFrom(null, serverUrl, credentials.username, credentials.password, checkSavedCredentials = true, automatic = true)
         return true
     }
 
@@ -1200,7 +1290,8 @@ class MeshCentralClient(
         relay.onNetworkLost()
         amtControlDisconnected()
         amtDesktop.onNetworkLost()
-        if (manualClose || authRejected || certificateRejected || controlRetry.exhausted || sessionUsername == null) return
+        if (signInPreparation != null || !canDispatchControlSignIn() || manualClose || authRejected || certificateRejected ||
+            controlRetry.exhausted || sessionUsername == null) return
         val previous = controlSocket
         disconnectControl(manual = false)
         previous?.cancel()
@@ -1936,6 +2027,9 @@ class MeshCentralClient(
         sessionUsername = null
         sessionPassword = null
         sessionToken = null
+        sessionLoginKey = null
+        sessionCredentialRecord = null
+        explicitAttemptPending = false
         authCookie = null
         relayCookie = null
         relay.updateRelayCredentials(null, null)
@@ -1949,13 +2043,26 @@ class MeshCentralClient(
         )
     }
 
+    internal fun cancelPreparingSignIn(source: CredentialOperation?) {
+        val preparing = signInPreparation ?: return
+        if (preparing.source === source) logout(clearStoredCredentials = false, clearRememberedDevice = false)
+    }
+
+    internal fun cancelPreparingSignIn() {
+        signInPreparation?.let { cancelPreparingSignIn(it.source) }
+    }
+
     /** Forget locally without ending an accepted session; a pending reply must not restore it. */
     fun forgetRememberedDevice() {
+        synchronized(rememberedDeviceMonitor) { rememberedDeviceRevision.incrementAndGet() }
         rememberDeviceRequested = false
         awaitingRememberCookie = false
         secureVault.rememberedDevice.clear()
         _clientState.update { it.copy(rememberedDeviceExpiresAt = null) }
     }
+
+    internal fun consumeSavedSignInWriteFailure(): Boolean =
+        _clientState.getAndUpdate { it.copy(savedSignInWriteFailed = false) }.savedSignInWriteFailed
 
     override fun close() {
         closeChats()
@@ -2170,10 +2277,34 @@ class MeshCentralClient(
     }
 
     private fun openControlSocket() {
+        signInPreparation?.let { pending ->
+            val accessKey = pending.accessKey ?: return
+            if (!networkAvailable) { waitForNetwork(); return }
+            val opened = pending.operation.whileCurrent {
+                fun open(): Boolean {
+                    if (!signInWasExplicit && !allowsAutomaticSignIn()) return false
+                    signInPreparation = null
+                    openControlSocket()
+                    return true
+                }
+                secureVault.whileSignInRecordsCurrent(pending.saved, accessKey, ::open)
+            }
+            if (opened != true) cancelPreparingSignIn(pending.source)
+            return
+        }
+        val profile = profileCredentialOperation
+        if (profile == null) openControlSocketForProfile()
+        else profile.whileCurrent { openControlSocketForProfile() }
+    }
+
+    private fun openControlSocketForProfile() {
+        if (!canDispatchControlSignIn()) return
         val request = controlRequest(sessionToken) ?: return
         disconnectControl(manual = true)
+        sessionCredentialOperation = CredentialOperation(profileCredentialOperation)
         manualClose = false
         if (!networkAvailable) { waitForNetwork(); return }
+        explicitAttemptPending = false
         chatControlNeedsRefresh = false
         waitingForNetwork = false
         _clientState.update {
@@ -2182,12 +2313,17 @@ class MeshCentralClient(
         controlSocket = socketFactory.newWebSocket(request, controlListenerForCurrentSession())
     }
 
+    // An explicit gesture permits the first dispatch. Automatic retry is restored only
+    // for an accepted in-memory session or after the recovery restriction is lifted.
+    private fun canDispatchControlSignIn(): Boolean =
+        explicitAttemptPending || !_clientState.value.requiresSignIn || allowsAutomaticSignIn()
+
     private fun controlRequest(token: String?, isolated: Boolean = false, passwordOverride: String? = null): Request? {
         val url = baseUrl ?: return null
         val username = sessionUsername ?: return null
         val password = passwordOverride ?: sessionPassword ?: return null
         return Request.Builder()
-            .url(MeshControlEndpoint.url(url, secureVault.getLoginKey(url.toString())))
+            .url(MeshControlEndpoint.url(url, sessionLoginKey))
             .header(HEADER_MESH_AUTH, MeshAuth.headerValue(username, password, token))
             .tag(ControlCookieScope::class.java, ControlCookieScope(url.toString(), username, isolated))
             .build()
@@ -2199,14 +2335,17 @@ class MeshCentralClient(
         val generation = sessionGeneration.get()
         val transport = okHttpClient
         val listener = ControlListener(tlsTransport.rememberedTrust)
-        fun dispatch(action: () -> Unit) {
+        val eventOrder = Mutex()
+        fun dispatch(action: suspend () -> Unit) {
             scope.launch {
-                if (generation == sessionGeneration.get() && transport === okHttpClient) action()
+                eventOrder.withLock {
+                    if (generation == sessionGeneration.get() && transport === okHttpClient) action()
+                }
             }
         }
         return object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = dispatch { listener.onOpen(webSocket, response) }
-            override fun onMessage(webSocket: WebSocket, text: String) = dispatch { listener.onMessage(webSocket, text) }
+            override fun onMessage(webSocket: WebSocket, text: String) = dispatch { listener.onFrame(webSocket, text) }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = dispatch { listener.onFailure(webSocket, t, response) }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = dispatch { listener.onClosing(webSocket, code, reason) }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dispatch { listener.onClosed(webSocket, code, reason) }
@@ -2214,6 +2353,10 @@ class MeshCentralClient(
     }
 
     private fun disconnectControl(manual: Boolean) {
+        sessionCredentialOperation.cancel()
+        signInPreparation?.operation?.cancel()
+        signInPreparation?.job?.cancel()
+        signInPreparation = null
         cancelMembershipChecks()
         eventRefresh.cancel()
         awaitingRememberCookie = false
@@ -2263,7 +2406,7 @@ class MeshCentralClient(
     }
 
     private fun reconnectControl(@StringRes reasonRes: Int, networkFailure: Boolean = false) {
-        if (singleAttempt || manualClose || authRejected || certificateRejected) return
+        if (singleAttempt || manualClose || authRejected || certificateRejected || !canDispatchControlSignIn()) return
         val backoff = controlRetry.nextDelay(networkFailure)
         if (backoff == null) {
             waitingForNetwork = false
@@ -2524,7 +2667,7 @@ class MeshCentralClient(
             requestControlSnapshot()
         }
 
-        override fun onMessage(webSocket: WebSocket, text: String) {
+        suspend fun onFrame(webSocket: WebSocket, text: String) {
             if (controlSocket !== webSocket || closing) return
             val frame = ru.papajon.meshcentralmobile.mesh.control.ControlFrameDecoder.decode(text) ?: return
             if (acceptNodesControl(frame)) return
@@ -2550,6 +2693,39 @@ class MeshCentralClient(
                 }
 
                 is UserInfo -> {
+                    // Acceptance consumes the code even if the socket changes while saving.
+                    val shouldRemember = rememberDeviceRequested && MeshAuth.isVerificationCode(sessionToken)
+                    val rememberRevision = rememberedDeviceRevision.get()
+                    rememberDeviceRequested = false
+                    sessionToken = null
+                    // Acceptance is the only place that persists a sign-in. Preserve callback
+                    // ordering and discard results from a replaced socket or a signed-out profile.
+                    val generation = sessionGeneration.get()
+                    val operation = sessionCredentialOperation
+                    val user = sessionUsername
+                    val pass = sessionPassword
+                    val server = baseUrl?.toString()
+                    val expected = sessionCredentialRecord
+                    val challenge = explicitSignInChallenge()
+                    val explicit = signInWasExplicit
+                    val saveFailed = if (user != null && pass != null && server != null && expected != null) {
+                        val saved = withContext(Dispatchers.IO) {
+                            try {
+                                secureVault.saveAcceptedCredentials(user, pass, server, expected, operation, challenge, explicit) {
+                                    generation == sessionGeneration.get()
+                                }
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                        if (generation != sessionGeneration.get() || controlSocket !== webSocket ||
+                            operation.whileCurrent { true } == null
+                        ) return
+                        if (saved != null) sessionCredentialRecord = saved
+                        saved == null && !singleAttempt
+                    } else false
                     if (event.userId != null) synchronized(phoneInfoLock) {
                         val first = amtConnection.login == null
                         val owner = amtConnection.login?.userId
@@ -2594,23 +2770,15 @@ class MeshCentralClient(
                             requiresSignIn = false,
                             agentInstallAllowed = event.agentInstallAllowed,
                             serverName = state.serverName ?: event.name,
+                            savedSignInWriteFailed = state.savedSignInWriteFailed || (saveFailed && state.requiresSignIn),
                         )
                     }
                     applyGroups(_clientState.value.groups)
-                    // Credentials are only persisted once the server accepted them.
-                    sessionUsername?.let { user ->
-                        sessionPassword?.let { pass ->
-                            baseUrl?.let { server -> secureVault.saveCredentials(user, pass, server.toString()) }
-                        }
-                    }
-                    if (rememberDeviceRequested) {
-                        rememberDeviceRequested = false
-                        if (rememberedTrust != null && MeshAuth.isVerificationCode(sessionToken)) {
+                    if (shouldRemember && rememberedTrust != null && rememberRevision == rememberedDeviceRevision.get()) {
+                        operation.whileCurrent {
                             awaitingRememberCookie = sendControlJson(MeshControlMessages.twoFactorCookie())
                         }
                     }
-                    // A one-time code must never be reused by a later automatic reconnect.
-                    sessionToken = null
                     sendAmtObservedMeshes()
                     if (DeviceListPolicy.needsInitialSnapshot(nodesPager.pending, _clientState.value.devicesCurrent)) requestNodes()
                 }
@@ -2701,11 +2869,24 @@ class MeshCentralClient(
                         awaitingRememberCookie = false
                         val server = baseUrl?.toString()
                         val user = sessionUsername
-                        if (server != null && user != null && event.cookie != null && rememberedTrust != null &&
-                            secureVault.rememberedDevice.save(server, user, event.cookie, rememberCookieDays, rememberedTrust)) {
-                            _clientState.update { it.copy(
-                                rememberedDeviceExpiresAt = secureVault.rememberedDevice.get(server, user)?.expiresAt,
-                            ) }
+                        if (server != null && user != null && event.cookie != null && rememberedTrust != null) {
+                            val days = rememberCookieDays
+                            val generation = sessionGeneration.get()
+                            val revision = rememberedDeviceRevision.get()
+                            val operation = CredentialOperation(sessionCredentialOperation, rememberedDeviceMonitor)
+                            fun isCurrent() = generation == sessionGeneration.get() && revision == rememberedDeviceRevision.get()
+                            val expires = withContext(Dispatchers.IO) {
+                                try {
+                                    secureVault.rememberedDevice.saveIfCurrent(server, user, event.cookie, days, rememberedTrust,
+                                        operation, ::isCurrent)
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            }
+                            if (expires != null && isCurrent() && controlSocket === webSocket)
+                                _clientState.update { it.copy(rememberedDeviceExpiresAt = expires) }
                         }
                     }
                 }

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.Monitor
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -41,8 +42,11 @@ fun OnboardingScreen(
     onServerUrlSaved: (String) -> Unit,
     onAllowHttpInDebugChanged: (Boolean) -> Unit,
     onTrustSelfSignedChanged: (Boolean) -> Unit,
-    initialLoginKey: String = "",
+    initialLoginKey: String? = "",
     onLoginKeySaved: ((String, String) -> Unit)? = null,
+    onSaveServer: (suspend (String, String?) -> Boolean)? = null,
+    recoveredAddress: String? = null,
+    onChooseProfile: () -> Unit = {},
 ) {
     ServerSettingsScreen(
         settings = settings,
@@ -51,11 +55,17 @@ fun OnboardingScreen(
         onTrustSelfSignedChanged = onTrustSelfSignedChanged,
         initialLoginKey = initialLoginKey,
         onLoginKeySaved = onLoginKeySaved,
+        onSaveServer = onSaveServer,
+        recoveredAddress = recoveredAddress,
         modifier = Modifier
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.systemBars),
         introductoryContent = {
             OnboardingIntroduction()
+            if (recoveredAddress != null) {
+                Text(stringResource(R.string.server_confirm_restored_address))
+                TextButton(onClick = onChooseProfile) { Text(stringResource(R.string.profile_sheet_title)) }
+            }
             if (!ru.papajon.meshcentralmobile.BuildConfig.EXTERNAL_UPDATES_ENABLED) {
                 ru.papajon.meshcentralmobile.ui.components.PlayPrivacyPolicyButton()
             }

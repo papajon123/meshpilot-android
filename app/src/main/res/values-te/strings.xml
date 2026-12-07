@@ -209,6 +209,9 @@
     <string name="session_options_fullscreen">పూర్తి స్క్రీన్</string>
     <string name="session_options_leave_fullscreen">పూర్తి స్క్రీన్ నుండి నిష్క్రమించు</string>
     <string name="login_title">సైన్ ఇన్</string>
+    <string name="login_saved_sign_in_unreadable">సేవ్ చేసిన సైన్-ఇన్ సమాచారాన్ని చదవలేకపోయాము. మళ్లీ సైన్ ఇన్ చేయండి.</string>
+    <string name="login_saved_sign_in_unavailable">సేవ్ చేసిన సైన్-ఇన్ సమాచారం తాత్కాలికంగా అందుబాటులో లేదు. యాప్‌ను మళ్లీ తెరవండి లేదా మళ్లీ సైన్ ఇన్ చేయండి.</string>
+    <string name="login_saved_sign_in_write_failed">మీరు సైన్ ఇన్ చేశారు. తదుపరి సారి కోసం సైన్-ఇన్ సమాచారాన్ని సేవ్ చేయలేకపోయాము.</string>
     <string name="login_edit_server">సర్వర్ చిరునామాను మార్చు</string>
     <string name="login_username">వినియోగదారు పేరు</string>
     <string name="login_password">పాస్వర్డ్ లేదా టోకెన్ పాస్వర్డ్</string>
@@ -307,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">స్థానిక పరీక్ష సర్వర్ యొక్క విశ్వసనీయం కాని సర్టిఫికెట్ను అంగీకరించు.</string>
     <string name="server_save">చిరునామాను సేవ్ చేయి</string>
     <string name="server_saved">సర్వర్ చిరునామా సేవ్ అయింది. తదుపరి సైన్-ఇన్లో క్లయింట్ దీన్ని ఉపయోగిస్తుంది.</string>
+    <string name="server_login_key_save_failed">సర్వర్ సెట్టింగ్‌లను సేవ్ చేయలేకపోయాము. మళ్లీ ప్రయత్నించండి.</string>
     <string name="server_https_note">డిఫాల్ట్గా HTTPS అవసరం. సాధారణ HTTPను డీబగ్ బిల్డ్లో మాత్రమే ఆన్ చేయవచ్చు.</string>
     <string name="onboarding_subtitle">మీ MeshCentral సర్వర్ కోసం నేటివ్ నియంత్రణ</string>
     <string name="onboarding_feature_desktop_title">నేటివ్ రిమోట్ డెస్క్టాప్</string>

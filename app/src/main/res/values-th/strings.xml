@@ -207,6 +207,9 @@
     <string name="session_options_fullscreen">เต็มหน้าจอ</string>
     <string name="session_options_leave_fullscreen">ออกจากเต็มหน้าจอ</string>
     <string name="login_title">เข้าสู่ระบบ</string>
+    <string name="login_saved_sign_in_unreadable">อ่านข้อมูลการเข้าสู่ระบบที่บันทึกไว้ไม่ได้ โปรดเข้าสู่ระบบอีกครั้ง</string>
+    <string name="login_saved_sign_in_unavailable">ข้อมูลการเข้าสู่ระบบที่บันทึกไว้ไม่พร้อมใช้งานชั่วคราว ลองเปิดแอปใหม่หรือเข้าสู่ระบบอีกครั้ง</string>
+    <string name="login_saved_sign_in_write_failed">คุณเข้าสู่ระบบแล้ว แต่บันทึกข้อมูลการเข้าสู่ระบบไว้ใช้ครั้งถัดไปไม่ได้</string>
     <string name="login_edit_server">แก้ไขที่อยู่เซิร์ฟเวอร์</string>
     <string name="login_username">ชื่อผู้ใช้</string>
     <string name="login_password">รหัสผ่านหรือรหัสผ่านโทเค็น</string>
@@ -305,6 +308,7 @@
     <string name="server_trust_self_signed_supporting">ยอมรับใบรับรองที่ไม่น่าเชื่อถือของเซิร์ฟเวอร์ทดสอบภายใน</string>
     <string name="server_save">บันทึกที่อยู่</string>
     <string name="server_saved">บันทึกที่อยู่เซิร์ฟเวอร์แล้ว ไคลเอนต์จะใช้ที่อยู่นี้ในการเข้าสู่ระบบครั้งถัดไป</string>
+    <string name="server_login_key_save_failed">บันทึกการตั้งค่าเซิร์ฟเวอร์ไม่ได้ ลองอีกครั้ง</string>
     <string name="server_https_note">ค่าเริ่มต้นต้องใช้ HTTPS เปิด HTTP แบบไม่เข้ารหัสได้เฉพาะในบิลด์ดีบัก</string>
     <string name="onboarding_subtitle">การควบคุมแบบเนทีฟสำหรับเซิร์ฟเวอร์ MeshCentral ของคุณ</string>
     <string name="onboarding_feature_desktop_title">เดสก์ท็อประยะไกลแบบเนทีฟ</string>

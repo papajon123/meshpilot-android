@@ -281,6 +281,7 @@ data class MeshClientState(
     val deviceBrowserSearch: String? = null,
     val serverCapabilities: MeshServerCapabilities = MeshServerCapabilities(),
     val agentInstallAllowed: Boolean = false,
+    val savedSignInWriteFailed: Boolean = false,
 ) {
     val authenticated: Boolean
         get() = connectionState == ConnectionState.Authenticated ||

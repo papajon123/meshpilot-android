@@ -31,4 +31,5 @@
     <string name="profile_empty_title">서버 프로필이 없습니다</string>
     <string name="profile_empty_description">MeshCentral에 연결할 서버를 추가하세요.</string>
     <string name="profile_unnamed">이름 없는 프로필</string>
+    <string name="server_confirm_restored_address">백업에서 프로필을 복원했습니다. 로그인하기 전에 서버 주소를 확인하세요.</string>
 </resources>

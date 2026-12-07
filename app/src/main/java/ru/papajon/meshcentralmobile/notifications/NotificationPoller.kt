@@ -42,6 +42,7 @@ class NotificationPoller(
             NotificationController.disableLocal(appContext, profileId)
             return NotificationPollResult.PROFILE_MISSING
         }
+        if (!profiles.allowsAutomaticSignIn(profileId)) return NotificationPollResult.UNAVAILABLE
         val vault = SecureVault(appContext, profileId)
         val raw = try {
             vault.getScopedSecret(NotificationContract.LABEL, profile.serverUrl)
@@ -96,11 +97,12 @@ class NotificationPoller(
         val policyInvalidated = AtomicBoolean(false)
         fun matchesPolicy(current: ru.papajon.meshcentralmobile.model.ServerProfile?) = current != null &&
             current.serverUrl == profile.serverUrl && current.pinnedSpkiSha256 == profile.pinnedSpkiSha256 && current.expectedSpkiSha256 == profile.expectedSpkiSha256
-        fun isCurrentPolicy() = !policyInvalidated.get() && matchesPolicy(profiles.currentProfile(profileId))
+        fun isCurrentPolicy() = !policyInvalidated.get() && profiles.allowsAutomaticSignIn(profileId) &&
+            matchesPolicy(profiles.currentProfile(profileId))
         val transport = httpClient ?: NotificationHttpClient.forServer(support.server, support.pinnedSpkiSha256,
             isCurrentPolicy = ::isCurrentPolicy)
         val observation = profiles.observeProfile(profileId) { current ->
-            if (!matchesPolicy(current)) {
+            if (!matchesPolicy(current) || !profiles.allowsAutomaticSignIn(profileId)) {
                 policyInvalidated.set(true)
                 transport.cancel()
             }

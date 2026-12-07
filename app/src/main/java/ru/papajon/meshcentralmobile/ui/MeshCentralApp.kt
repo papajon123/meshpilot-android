@@ -30,6 +30,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,6 +48,7 @@ import ru.papajon.meshcentralmobile.BuildConfig
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.model.AppDestination
 import ru.papajon.meshcentralmobile.security.SecureVault
+import ru.papajon.meshcentralmobile.security.CredentialOperation
 import ru.papajon.meshcentralmobile.settings.AppLockController
 import ru.papajon.meshcentralmobile.settings.ServerCertificateApproval
 import ru.papajon.meshcentralmobile.ui.screens.ForgetServerKeyDialog
@@ -81,7 +84,11 @@ import ru.papajon.meshcentralmobile.background.FileTransferService
 import androidx.core.content.ContextCompat
 import ru.papajon.meshcentralmobile.notifications.NotificationController
 import ru.papajon.meshcentralmobile.ui.screens.notifications.NotificationSettingsSheet
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.papajon.meshcentralmobile.update.AppUpdateViewModel
 import ru.papajon.meshcentralmobile.ui.components.UpdateConsentDialog
 import ru.papajon.meshcentralmobile.ui.components.UpdateLifecycle
@@ -98,11 +105,14 @@ fun MeshCentralApp(
     onBiometricUnlockRequested: ((Boolean, String?) -> Unit) -> Unit,
     onRemoteFullscreenChanged: (Boolean) -> Unit,
 ) {
-    var currentDestination by rememberSaveable { mutableStateOf(AppDestination.Devices) }
-    var remoteFullscreen by rememberSaveable { mutableStateOf(false) }
-    var loginDismissed by rememberSaveable { mutableStateOf(false) }
-    var editingServer by rememberSaveable { mutableStateOf(false) }
-    var managingProfiles by rememberSaveable { mutableStateOf(false) }
+    val activeProfileId by settingsRepository.activeProfileIdState
+    val profileGeneration by settingsRepository.profileGenerationState
+    var currentDestination by rememberSaveable(activeProfileId) { mutableStateOf(AppDestination.Devices) }
+    var remoteFullscreen by rememberSaveable(activeProfileId) { mutableStateOf(false) }
+    var loginDismissed by rememberSaveable(activeProfileId) { mutableStateOf(false) }
+    var editingServer by rememberSaveable(activeProfileId) { mutableStateOf(false) }
+    var serverEditorVersion by rememberSaveable(activeProfileId) { mutableIntStateOf(0) }
+    var managingProfiles by rememberSaveable(activeProfileId) { mutableStateOf(false) }
     var managingSessions by rememberSaveable { mutableStateOf(false) }
     var managingTransfers by rememberSaveable { mutableStateOf(false) }
     var managingNotifications by rememberSaveable { mutableStateOf(false) }
@@ -111,11 +121,10 @@ fun MeshCentralApp(
     val settings by settingsRepository.settingsState
     val favorites by settingsRepository.favoritesState
     val profiles by settingsRepository.profilesState
-    val activeProfileId by settingsRepository.activeProfileIdState
     val sessionViewModel: MeshSessionViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val meshClient = sessionViewModel.client
     val activeProfile = profiles.first { it.id == activeProfileId }
-    val certificateApproval = remember(meshClient, activeProfileId, settings.serverUrl) {
+    val certificateApproval = remember(meshClient, activeProfileId, settings.serverUrl, profileGeneration) {
         ServerCertificateApproval(settingsRepository, appLockController)
     }
     val workspace = sessionViewModel.workspace
@@ -132,6 +141,11 @@ fun MeshCentralApp(
     val transfers by workspace.transfers.state.collectAsState()
     val profileVault = sessionViewModel.credentialVault
     val clientState by meshClient.clientState.collectAsState()
+    LaunchedEffect(meshClient, clientState.savedSignInWriteFailed) {
+        if (workspace.client === meshClient && clientState.savedSignInWriteFailed && meshClient.consumeSavedSignInWriteFailure()) {
+            workspace.message = ru.papajon.meshcentralmobile.localization.UiText.Resource(R.string.login_saved_sign_in_write_failed)
+        }
+    }
     val amtSignIn by meshClient.amtSignInPrompt.collectAsState()
     val amtSignInResult by meshClient.amtSignInResult.collectAsState()
     LaunchedEffect(meshClient, amtSignInResult) {
@@ -143,6 +157,35 @@ fun MeshCentralApp(
     ) { /* Denying notifications does not revoke a user-started foreground connection. */ }
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    val signInServer = activeProfile.serverUrl
+    val recoveredAddress = settingsRepository.recoveredServerAddress(activeProfileId)
+    val profileOperation = remember(meshClient, activeProfile.id, signInServer, profileGeneration) {
+        workspace.credentialOperation(meshClient, settingsRepository, activeProfile)
+    }
+    val started = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+    var windowGeneration by remember(lifecycleOwner) { mutableStateOf(0) }
+    val windowOperation = remember(profileOperation, lifecycleOwner, started, windowGeneration) {
+        if (started) profileOperation?.let { CredentialOperation(it) } else null
+    }
+    DisposableEffect(windowOperation, lifecycleOwner) {
+        fun cancelWindowOperations() {
+            windowOperation?.let {
+                it.cancel()
+                meshClient.cancelPreparingSignIn(it)
+            }
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                cancelWindowOperations()
+                windowGeneration++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            cancelWindowOperations()
+        }
+    }
     val updateModel: AppUpdateViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val updateState by updateModel.state.collectAsState()
     val notificationController = remember(activeProfileId, settings.serverUrl, clientState.userId, meshClient) {
@@ -225,20 +268,25 @@ fun MeshCentralApp(
         if (fileOperationBusy) pendingFileClose = action else action()
     }
     fun activateProfile(id: String, fromDestination: Boolean = false) {
-        if (!fromDestination) workspace.cancelPendingDestinations()
-        changeDeviceScreen {
-            sessionViewModel.switchProfile(id)
-            settingsRepository.activateProfile(id)
-            managingProfiles = false
-            editingServer = false
-            loginDismissed = false
-            currentDestination = AppDestination.Devices
-            remoteFullscreen = false
-            onRemoteFullscreenChanged(false)
+        val operation = if (fromDestination) profileOperation else windowOperation
+        operation?.whileCurrent {
+            if (!fromDestination) workspace.cancelPendingDestinations()
+            changeDeviceScreen {
+                operation.whileCurrent activate@{
+                    if (!settingsRepository.activateProfile(id)) return@activate
+                    sessionViewModel.switchProfile(id)
+                    managingProfiles = false
+                    editingServer = false
+                    loginDismissed = false
+                    currentDestination = AppDestination.Devices
+                    remoteFullscreen = false
+                    onRemoteFullscreenChanged(false)
+                }
+            }
         }
     }
-    LaunchedEffect(meshClient, settings.serverUrl, clientState.userId) {
-        sessionViewModel.bindIdentity(settings.serverUrl, clientState.userId)
+    LaunchedEffect(windowOperation, signInServer, clientState.userId) {
+        windowOperation?.whileCurrent { sessionViewModel.bindIdentity(signInServer, clientState.userId) }
         pendingFileClose = null
     }
     BackHandler(enabled = currentDestination == AppDestination.Settings && !editingServer) {
@@ -259,29 +307,74 @@ fun MeshCentralApp(
             ) == null
     }
 
-    LaunchedEffect(meshClient, activeProfileId, settings.serverUrl, settings.allowHttpInDebug,
+    LaunchedEffect(windowOperation, signInServer, settings.onboardingCompleted, recoveredAddress, settings.allowHttpInDebug,
         settings.trustSelfSignedCertificates, activeProfile.pinnedSpkiSha256, activeProfile.expectedSpkiSha256) {
-        if (serverUrlIsValid) {
-            meshClient.configureServer(settings.serverUrl)
-            meshClient.setAllowSelfSignedCertificates(settings.trustSelfSignedCertificates)
-            meshClient.setServerKeyPolicy(activeProfile.pinnedSpkiSha256, activeProfile.expectedSpkiSha256)
+        windowOperation?.whileCurrent {
+            workspace.configureSelectedProfile(settingsRepository, activeProfile)
+        }
+    }
+    DisposableEffect(settingsRepository, lifecycleOwner, started) {
+        if (!started) return@DisposableEffect onDispose {}
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val refresh = Runnable {
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && !workspace.clearingSession) {
+                workspace.refreshProfile(settingsRepository)
+            }
+        }
+        val observation = settingsRepository.observeCatalog {
+            // Apply after the settings transaction and its synchronous listeners have finished.
+            main.removeCallbacks(refresh)
+            main.post(refresh)
+        }
+        main.post(refresh)
+        onDispose {
+            observation.close()
+            main.removeCallbacks(refresh)
         }
     }
 
-    // A control client should not ask for the password again on every launch: try the stored
-    // credentials once, and fall back to the sign-in screen only if that fails.
-    LaunchedEffect(meshClient, settings.serverUrl, settings.allowHttpInDebug, settings.onboardingCompleted) {
-        if (settings.onboardingCompleted && serverUrlIsValid && !clientState.socketConnected &&
-            !meshClient.certificateTrustRequired &&
-            profileVault.getCredentials(settings.serverUrl) != null
-        ) {
-            // Install the active profile's complete trust policy before any stored-credential attempt.
-            meshClient.configureServer(settings.serverUrl)
-            meshClient.setAllowSelfSignedCertificates(settings.trustSelfSignedCertificates)
-            meshClient.setServerKeyPolicy(activeProfile.pinnedSpkiSha256, activeProfile.expectedSpkiSha256)
-            meshClient.loginWithStoredCredentials(settings.serverUrl)
+    fun canNavigateProfile() = windowOperation?.whileCurrent { !appLockController.isLocked } == true
+    fun openServerEditor() {
+        if (canNavigateProfile() && !editingServer) {
+            serverEditorVersion++
+            editingServer = true
         }
     }
+
+    fun profileIsCurrent() = canNavigateProfile() && recoveredAddress == null &&
+        CredentialScope.matches(meshClient.configuredServerAddress, signInServer)
+
+    val signInVisible = !loginDismissed && !editingServer && currentDestination != AppDestination.Settings
+    val signInOperation = remember(windowOperation, signInVisible) {
+        if (signInVisible) windowOperation?.let { CredentialOperation(it) } else null
+    }
+    DisposableEffect(signInOperation) {
+        onDispose {
+            signInOperation?.let {
+                it.cancel()
+                meshClient.cancelPreparingSignIn(it)
+            }
+        }
+    }
+
+    val savedSignIn = rememberSavedSignIn(
+        vault = profileVault,
+        server = signInServer,
+        enabled = recoveredAddress == null && settings.onboardingCompleted && serverUrlIsValid &&
+            windowOperation != null && !appLockController.isLocked,
+        started = started,
+        operation = windowOperation,
+        isCurrent = ::profileIsCurrent,
+        canAutoSignIn = {
+            signInOperation != null && !loginDismissed && settingsRepository.allowsAutomaticSignIn(activeProfileId) &&
+                meshClient.canRestoreSignIn &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        },
+        onAutoSignIn = { credentials ->
+            meshClient.loginFrom(signInOperation, signInServer, credentials.username, credentials.password,
+                checkSavedCredentials = true, automatic = true)
+        },
+    )
 
     DisposableEffect(meshClient) {
         // The client lives in a ViewModel: only stop the network work here, do not close it on
@@ -331,10 +424,13 @@ fun MeshCentralApp(
             ru.papajon.meshcentralmobile.ui.screens.session.LockedDesktopPip()
             return
         }
+        val pinLength by produceState<Int?>(initialValue = null, secureVault) {
+            value = withContext(Dispatchers.IO) { runCatching { secureVault.pinLength() }.getOrNull() }
+        }
         LockScreen(
             biometricEnabled = settings.biometricUnlockEnabled,
             pinEnabled = secureVault.hasPin(),
-            pinLength = remember(secureVault) { secureVault.pinLength() },
+            pinLength = pinLength,
             onPinSubmit = appLockController::unlockWithPinAsync,
             onBiometricUnlockRequested = { callback ->
                 onBiometricUnlockRequested { success, error ->
@@ -354,13 +450,16 @@ fun MeshCentralApp(
 
     // Deliberately below the lock gate. Only opaque local tokens can address a cached device;
     // the current server snapshot and account must authorize it again before opening anything.
-    LaunchedEffect(workspace.launcherDestination, activeProfileId, clientState.devicesCurrent, clientState.userId) {
+    // Incoming destinations belong to the workspace, including when Android saves window state.
+    fun canHandleDestination() = profileOperation?.whileCurrent { !appLockController.isLocked } == true
+    LaunchedEffect(workspace.launcherDestination, profileOperation, clientState.devicesCurrent, clientState.userId) {
+        if (!canHandleDestination()) return@LaunchedEffect
         val token = workspace.launcherDestination ?: return@LaunchedEffect
         val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             ru.papajon.meshcentralmobile.integration.LauncherStore(context).find(token)
         }
         // A new intent/manual cancellation may arrive before Compose cancels this IO lookup.
-        if (workspace.launcherDestination != token) return@LaunchedEffect
+        if (workspace.launcherDestination != token || !canHandleDestination()) return@LaunchedEffect
         val entry = cached?.devices?.firstOrNull { it.token == token }
         if (cached == null || entry == null || profiles.none { it.id == cached.profileId }) {
             workspace.launcherDestination = null
@@ -383,14 +482,17 @@ fun MeshCentralApp(
         if (device == null) {
             workspace.message = ru.papajon.meshcentralmobile.localization.UiText.resource(R.string.integration_unavailable)
         } else changeDeviceScreen {
-            recordRecent(device)
-            sessionViewModel.openDevice(device)
-            sessionViewModel.showOverview()
-            currentDestination = AppDestination.Devices
+            profileOperation?.whileCurrent {
+                recordRecent(device)
+                sessionViewModel.openDevice(device)
+                sessionViewModel.showOverview()
+                currentDestination = AppDestination.Devices
+            }
         }
     }
 
-    LaunchedEffect(workspace.eventDestination, activeProfileId, clientState.devicesCurrent, clientState.userId) {
+    LaunchedEffect(workspace.eventDestination, profileOperation, clientState.devicesCurrent, clientState.userId) {
+        if (!canHandleDestination()) return@LaunchedEffect
         val target = workspace.eventDestination ?: return@LaunchedEffect
         if (target.profileId != activeProfileId) { activateProfile(target.profileId, fromDestination = true); return@LaunchedEffect }
         if (target.nodeId == null) { managingNotifications = true; workspace.eventDestination = null; return@LaunchedEffect }
@@ -400,7 +502,7 @@ fun MeshCentralApp(
         catch (_: kotlinx.coroutines.TimeoutCancellationException) { null }
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { return@LaunchedEffect }
-        if (workspace.client !== expectedClient || workspace.eventDestination != target) return@LaunchedEffect
+        if (workspace.client !== expectedClient || workspace.eventDestination != target || !canHandleDestination()) return@LaunchedEffect
         if (device != null) {
             sessionViewModel.openDevice(device)
             if (target.chatSession != null) {
@@ -429,37 +531,43 @@ fun MeshCentralApp(
         activeProfileId = activeProfileId,
         onActivate = { activateProfile(it) },
         onCreate = { name, url ->
-            val validation = ServerUrlValidator.validate(url, allowHttpInDebug = false)
-            when {
-                validation != null -> profileError = validation
-                profiles.size >= ProfileCatalog.MAX_PROFILES -> profileError = ru.papajon.meshcentralmobile.localization.UiText.resource(R.string.workspace_profile_limit, ProfileCatalog.MAX_PROFILES)
-                name.isBlank() || name.trim().length > 80 -> profileError = ru.papajon.meshcentralmobile.localization.UiText.resource(R.string.workspace_profile_error)
-                else -> {
-                    profileError = null
-                    val profile = settingsRepository.createProfile(name, url, onboardingCompleted = true)
-                    activateProfile(profile.id)
+            windowOperation?.whileCurrent {
+                val validation = ServerUrlValidator.validate(url, allowHttpInDebug = false)
+                when {
+                    validation != null -> profileError = validation
+                    profiles.size >= ProfileCatalog.MAX_PROFILES -> profileError = ru.papajon.meshcentralmobile.localization.UiText.resource(R.string.workspace_profile_limit, ProfileCatalog.MAX_PROFILES)
+                    name.isBlank() || name.trim().length > 80 -> profileError = ru.papajon.meshcentralmobile.localization.UiText.resource(R.string.workspace_profile_error)
+                    else -> {
+                        profileError = null
+                        val profile = settingsRepository.createProfile(name, url, onboardingCompleted = true)
+                        activateProfile(profile.id)
+                    }
                 }
             }
         },
         onRename = { id, name ->
-            profileError = if (settingsRepository.renameProfile(id, name)) null else
-                ru.papajon.meshcentralmobile.localization.UiText.resource(R.string.workspace_profile_error)
+            windowOperation?.whileCurrent {
+                profileError = if (settingsRepository.renameProfile(id, name)) null else
+                    ru.papajon.meshcentralmobile.localization.UiText.resource(R.string.workspace_profile_error)
+            }
         },
         onDelete = { id ->
             if (profiles.size > 1 && profiles.any { it.id == id }) changeDeviceScreen {
-                if (!ru.papajon.meshcentralmobile.forward.PortForwardStore(context).deleteProfile(id)) {
-                    profileError = ru.papajon.meshcentralmobile.localization.UiText.resource(R.string.workspace_profile_error)
-                    return@changeDeviceScreen
+                windowOperation?.whileCurrent delete@{
+                    if (!ru.papajon.meshcentralmobile.forward.PortForwardStore(context).deleteProfile(id)) {
+                        profileError = ru.papajon.meshcentralmobile.localization.UiText.resource(R.string.workspace_profile_error)
+                        return@delete
+                    }
+                    workspace.cancelPendingDestinations()
+                    if (activeProfileId == id) {
+                        sessionViewModel.switchProfile(profiles.first { it.id != id }.id)
+                        loginDismissed = false
+                    }
+                    SecureVault(context, id).apply { clearCredentials(); clearLoginKey() }
+                    NotificationController.disableLocal(context, id)
+                    RecentDevicesStore(context, id).clearProfile()
+                    settingsRepository.removeProfile(id)
                 }
-                workspace.cancelPendingDestinations()
-                if (activeProfileId == id) {
-                    sessionViewModel.switchProfile(profiles.first { it.id != id }.id)
-                    loginDismissed = false
-                }
-                SecureVault(context, id).apply { clearCredentials(); clearLoginKey() }
-                NotificationController.disableLocal(context, id)
-                RecentDevicesStore(context, id).clearProfile()
-                settingsRepository.removeProfile(id)
             }
         },
         onClose = { managingProfiles = false; profileError = null },
@@ -498,48 +606,83 @@ fun MeshCentralApp(
         )
     }
 
-    if (!settings.onboardingCompleted || !serverUrlIsValid) {
-        OnboardingScreen(
-            settings = settings,
-            initialLoginKey = profileVault.getLoginKey(settings.serverUrl).orEmpty(),
-            onLoginKeySaved = { url, key -> profileVault.saveLoginKey(url, key) },
-            // Saving the server is the single action of the onboarding flow: it also ends it.
-            onServerUrlSaved = { url ->
-                settingsRepository.updateServerUrl(url)
-                settingsRepository.completeOnboarding()
-            },
-            onAllowHttpInDebugChanged = settingsRepository::updateAllowHttpInDebug,
-            onTrustSelfSignedChanged = settingsRepository::updateTrustSelfSignedCertificates,
-        )
+    val onboarding = recoveredAddress != null || !settings.onboardingCompleted || !serverUrlIsValid
+    val editorVersion = serverEditorVersion
+    val serverFormOperation = remember(windowOperation, onboarding, editingServer, editorVersion) {
+        if (onboarding || editingServer) windowOperation?.let { CredentialOperation(it) } else null
+    }
+    DisposableEffect(serverFormOperation) { onDispose { serverFormOperation?.cancel() } }
+    fun closeServerEditor() {
+        if (serverEditorVersion == editorVersion && settingsRepository.activeProfile.id == activeProfile.id) {
+            serverFormOperation?.cancel()
+            editingServer = false
+        }
+    }
+
+    suspend fun saveServer(url: String, key: String?): Boolean {
+        val operation = serverFormOperation ?: return false
+        val sameServer = CredentialScope.matches(signInServer, url)
+        return withContext(Dispatchers.IO) {
+            var reconnect = false
+            val saved = try {
+                profileVault.saveServerSettings(url, key, operation) { changedKey ->
+                    if (!onboarding && !sameServer) NotificationController.disableLocal(context, activeProfile.id)
+                    settingsRepository.saveServerAddress(url, completeSetup = onboarding)
+                    reconnect = !onboarding && sameServer && changedKey
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            if (saved && !onboarding) withContext(NonCancellable + Dispatchers.Main.immediate) {
+                closeServerEditor()
+                if (reconnect) profileOperation?.whileCurrent { meshClient.logout(clearStoredCredentials = false) }
+            }
+            saved
+        }
+    }
+
+    if (onboarding) {
+        key(activeProfileId, recoveredAddress) {
+            OnboardingScreen(
+                settings = settings,
+                initialLoginKey = if (recoveredAddress == null) rememberServerLoginKey(profileVault, signInServer, serverFormOperation) else null,
+                onSaveServer = ::saveServer,
+                onServerUrlSaved = {},
+                recoveredAddress = recoveredAddress,
+                onChooseProfile = { if (canNavigateProfile()) managingProfiles = true },
+                onAllowHttpInDebugChanged = { value -> serverFormOperation?.whileCurrent { settingsRepository.updateAllowHttpInDebug(value) } },
+                onTrustSelfSignedChanged = { value -> serverFormOperation?.whileCurrent { settingsRepository.updateTrustSelfSignedCertificates(value) } },
+            )
+        }
         return
     }
 
     if (editingServer) {
-        ModalBottomSheet(onDismissRequest = { editingServer = false }) {
-            ServerSettingsScreen(
-                settings = settings,
-                initialLoginKey = profileVault.getLoginKey(settings.serverUrl).orEmpty(),
-                onLoginKeySaved = { url, key ->
-                    if (profileVault.getLoginKey(url).orEmpty() != key) meshClient.logout(clearStoredCredentials = false)
-                    profileVault.saveLoginKey(url, key)
-                },
-                pinnedSpkiSha256 = activeProfile.pinnedSpkiSha256,
-                onForgetServerKey = certificateApproval::requestForget,
-                rememberedDeviceExpiresAt = clientState.rememberedDeviceExpiresAt,
-                onForgetRememberedDevice = meshClient::forgetRememberedDevice,
-                onServerUrlSaved = { url ->
-                    if (CredentialScope.normalize(url) != CredentialScope.normalize(settings.serverUrl)) NotificationController.disableLocal(context, activeProfileId)
-                    settingsRepository.updateServerUrl(url); editingServer = false
-                },
-                onAllowHttpInDebugChanged = settingsRepository::updateAllowHttpInDebug,
-                onTrustSelfSignedChanged = settingsRepository::updateTrustSelfSignedCertificates,
-            )
+        key(editorVersion) {
+            ModalBottomSheet(onDismissRequest = ::closeServerEditor) {
+                ServerSettingsScreen(
+                    settings = settings,
+                    initialLoginKey = rememberServerLoginKey(profileVault, signInServer, serverFormOperation),
+                    onSaveServer = ::saveServer,
+                    pinnedSpkiSha256 = activeProfile.pinnedSpkiSha256,
+                    onForgetServerKey = { serverFormOperation?.whileCurrent { certificateApproval.requestForget() } },
+                    rememberedDeviceExpiresAt = clientState.rememberedDeviceExpiresAt,
+                    onForgetRememberedDevice = { serverFormOperation?.whileCurrent { meshClient.forgetRememberedDevice() } },
+                    onServerUrlSaved = {},
+                    onAllowHttpInDebugChanged = { value -> serverFormOperation?.whileCurrent { settingsRepository.updateAllowHttpInDebug(value) } },
+                    onTrustSelfSignedChanged = { value -> serverFormOperation?.whileCurrent { settingsRepository.updateTrustSelfSignedCertificates(value) } },
+                )
+            }
         }
     }
 
     if (certificateApproval.pendingForget) ForgetServerKeyDialog(
         onConfirm = {
-            if (certificateApproval.confirmForget()) meshClient.setPinnedServerKey(null)
+            windowOperation?.whileCurrent {
+                if (certificateApproval.confirmForget()) workspace.configureSelectedProfile(settingsRepository, activeProfile)
+            }
         },
         onDismiss = certificateApproval::dismiss,
     )
@@ -548,17 +691,32 @@ fun MeshCentralApp(
         key(activeProfileId) { LoginScreen(
             meshClient = meshClient,
             secureVault = profileVault,
-            serverUrl = settings.serverUrl,
-            onContinueWithoutSignIn = { workspace.cancelPendingDestinations(); loginDismissed = true },
+            serverUrl = signInServer,
+            storedUsername = savedSignIn.username,
+            savedSignInNotice = savedSignIn.notice,
+            operation = signInOperation,
+            canAct = {
+                profileIsCurrent() && !appLockController.isLocked && !loginDismissed &&
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                    currentDestination != AppDestination.Settings && meshClient.clientState.value.requiresSignIn
+            },
+            canNavigate = ::canNavigateProfile,
+            onStoredCredentialsChanged = savedSignIn.refresh,
+            onContinueWithoutSignIn = {
+                loginDismissed = true
+                signInOperation?.cancel()
+                meshClient.cancelPreparingSignIn()
+                workspace.cancelPendingDestinations()
+            },
             onEditServer = { managingProfiles = true },
-            onEditServerSettings = { editingServer = true },
+            onEditServerSettings = ::openServerEditor,
             confirmingCertificateReplacement = certificateApproval.pendingReplacement == clientState.certificateFailure &&
                 clientState.certificateFailure != null,
             onTrustCertificate = { failure ->
                 // Reject a stale dialog or an attempt that changed while the app was locked.
                 if (meshClient.clientState.value.certificateFailure == failure && certificateApproval.approve(failure)) {
-                    meshClient.setPinnedServerKey(failure.spkiSha256)
-                    meshClient.retryAfterCertificateTrust()
+                    workspace.configureSelectedProfile(settingsRepository, activeProfile)
+                    meshClient.retryAfterCertificateTrust(signInOperation)
                 }
             },
             onReplaceCertificate = { failure ->
@@ -909,10 +1067,10 @@ fun MeshCentralApp(
                             appLockController.refreshLockRequirement()
                         },
                         onLockNow = appLockController::lockNow,
-                        onClearSession = { workspace.clearSavedSession(notificationController::disable) },
+                        onClearSession = { windowOperation?.whileCurrent { workspace.clearSavedSession(notificationController::disable) } },
                         activeProfileName = settingsRepository.activeProfile.name,
-                        onManageProfiles = { profileError = null; managingProfiles = true },
-                        onEditServer = { editingServer = true },
+                        onManageProfiles = { if (canNavigateProfile()) { profileError = null; managingProfiles = true } },
+                        onEditServer = ::openServerEditor,
                         onNotifications = { managingNotifications = true },
                         forwarding = {
                             val savedRulesStore = remember(context) {
@@ -938,6 +1096,21 @@ fun MeshCentralApp(
         }
         }
     }
+}
+
+@Composable
+private fun rememberServerLoginKey(
+    vault: SecureVault, server: String, operation: CredentialOperation?,
+): String? {
+    var value by remember(vault, server, operation) { mutableStateOf<String?>(null) }
+    LaunchedEffect(vault, server, operation) {
+        if (operation == null) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) { vault.getAvailableLoginKey(server, operation) }
+        withContext(Dispatchers.Main.immediate) {
+            operation.whileCurrent { value = loaded }
+        }
+    }
+    return value
 }
 
 @Composable

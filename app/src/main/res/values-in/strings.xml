@@ -207,6 +207,9 @@
     <string name="session_options_fullscreen">Layar penuh</string>
     <string name="session_options_leave_fullscreen">Keluar dari layar penuh</string>
     <string name="login_title">Masuk</string>
+    <string name="login_saved_sign_in_unreadable">Data login yang tersimpan tidak dapat dibaca. Silakan login lagi.</string>
+    <string name="login_saved_sign_in_unavailable">Data login yang tersimpan untuk sementara tidak tersedia. Coba buka kembali aplikasi atau login lagi.</string>
+    <string name="login_saved_sign_in_write_failed">Anda sudah masuk. Data login tidak dapat disimpan untuk lain kali.</string>
     <string name="login_edit_server">Ubah alamat server</string>
     <string name="login_username">Nama pengguna</string>
     <string name="login_password">Kata sandi atau kata sandi token</string>
@@ -305,6 +308,7 @@
     <string name="server_trust_self_signed_supporting">Terima sertifikat server uji lokal yang tidak tepercaya.</string>
     <string name="server_save">Simpan alamat</string>
     <string name="server_saved">Alamat server disimpan. Klien akan menggunakannya saat login berikutnya.</string>
+    <string name="server_login_key_save_failed">Pengaturan server tidak dapat disimpan. Coba lagi.</string>
     <string name="server_https_note">HTTPS diperlukan secara default. HTTP biasa hanya dapat diaktifkan dalam build debug.</string>
     <string name="onboarding_subtitle">Kontrol native untuk server MeshCentral Anda</string>
     <string name="onboarding_feature_desktop_title">Desktop jarak jauh native</string>

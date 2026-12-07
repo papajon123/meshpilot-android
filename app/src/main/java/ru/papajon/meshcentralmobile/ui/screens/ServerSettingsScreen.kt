@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import ru.papajon.meshcentralmobile.BuildConfig
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
@@ -92,17 +94,24 @@ fun ServerSettingsScreen(
     onForgetServerKey: () -> Unit = {},
     rememberedDeviceExpiresAt: Long? = null,
     onForgetRememberedDevice: () -> Unit = {},
-    initialLoginKey: String = "",
+    initialLoginKey: String? = "",
     onLoginKeySaved: ((String, String) -> Unit)? = null,
+    onSaveServer: (suspend (String, String?) -> Boolean)? = null,
+    recoveredAddress: String? = null,
 ) {
     var serverUrl by rememberSaveable(settings.serverUrl, stateSaver = ServerAddressDraftSaver) { mutableStateOf(settings.serverUrl) }
     // Keep a draft bound to its endpoint even when the user edits the address away and back.
     // Neither this key nor its scope enters SavedState/Bundle.
-    var loginKey by remember(settings.serverUrl) { mutableStateOf(initialLoginKey) }
+    var loginKeyDraft by remember(settings.serverUrl) { mutableStateOf<String?>(null) }
     var loginKeyServer by remember(settings.serverUrl) { mutableStateOf(settings.serverUrl) }
-    val scopedLoginKey = loginKey.takeIf { CredentialScope.matches(loginKeyServer, serverUrl) }.orEmpty()
+    val scopedLoginKey = (loginKeyDraft ?: initialLoginKey)
+        .takeIf { CredentialScope.matches(loginKeyServer, serverUrl) }.orEmpty()
     var validationMessageId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var saveFailed by remember { mutableStateOf(false) }
     var savedMessageId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val canEditLoginKey = onLoginKeySaved != null || onSaveServer != null
     val validationMessage = validationMessageId?.let { UiText.Resource(it) }
     val savedMessage = savedMessageId?.let { UiText.Resource(it) }
     val spacing = MeshTheme.spacing
@@ -130,30 +139,45 @@ fun ServerSettingsScreen(
                     onUrlChange = {
                         // Import a pasted link, while ordinary typing keeps the validator's feedback.
                         val replacesAddress = it.length - serverUrl.length > 1 || !it.startsWith(serverUrl)
-                        val input = if (onLoginKeySaved != null && replacesAddress) ServerAddressInput.split(it)
+                        val input = if (canEditLoginKey && replacesAddress) ServerAddressInput.split(it)
                             else ServerAddressInput.Parsed(it, null)
                         serverUrl = input.address
                         if (input.loginKey != null) {
                             loginKeyServer = input.address
-                            loginKey = input.loginKey
+                            loginKeyDraft = input.loginKey
                         }
                         validationMessageId = null
                         savedMessageId = null
                     },
                 )
+                if (!recoveredAddress.isNullOrBlank() && !CredentialScope.matches(recoveredAddress, serverUrl)) {
+                    TextButton(onClick = { serverUrl = recoveredAddress; validationMessageId = null }) {
+                        Text(recoveredAddress)
+                    }
+                }
 
-                if (onLoginKeySaved != null) {
+                if (canEditLoginKey) {
                     OutlinedTextField(
                         value = scopedLoginKey,
-                        onValueChange = { if (it.length <= 8192) { loginKeyServer = serverUrl; loginKey = it } },
+                        onValueChange = { if (it.length <= 8192) { loginKeyServer = serverUrl; loginKeyDraft = it } },
                         modifier = Modifier.fillMaxWidth().testTag("server-login-key"),
                         label = { Text(stringResource(R.string.server_login_key_label)) },
                         supportingText = { Text(stringResource(R.string.server_login_key_help)) },
                         singleLine = true,
+                        enabled = !saving,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
                         shape = MaterialTheme.shapes.small,
+                    )
+                }
+
+                if (saveFailed) {
+                    Text(
+                        stringResource(R.string.server_login_key_save_failed),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
 
@@ -165,12 +189,32 @@ fun ServerSettingsScreen(
                         )
                         validationMessageId = (error as? UiText.Resource)?.id
                         savedMessageId = null
+                        saveFailed = false
                         if (error == null) {
-                            onLoginKeySaved?.invoke(serverUrl.trim(), scopedLoginKey)
-                            onServerUrlSaved(serverUrl.trim())
-                            savedMessageId = R.string.server_saved
+                            val address = serverUrl.trim()
+                            val addressChanged = !CredentialScope.matches(settings.serverUrl, address)
+                            if (onSaveServer == null) {
+                                if (loginKeyDraft != null || initialLoginKey != null || addressChanged)
+                                    onLoginKeySaved?.invoke(address, scopedLoginKey)
+                                onServerUrlSaved(address)
+                                savedMessageId = R.string.server_saved
+                            } else if (!saving) {
+                                val changedKey = scopedLoginKey.takeIf {
+                                    loginKeyDraft != null || (addressChanged && recoveredAddress == null)
+                                }
+                                saving = true
+                                scope.launch {
+                                    try {
+                                        if (onSaveServer(address, changedKey)) {
+                                            onServerUrlSaved(address)
+                                            savedMessageId = R.string.server_saved
+                                        } else saveFailed = true
+                                    } finally { saving = false }
+                                }
+                            }
                         }
                     },
+                    enabled = !saving,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 56.dp),

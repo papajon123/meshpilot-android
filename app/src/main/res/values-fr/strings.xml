@@ -209,6 +209,9 @@
     <string name="session_options_fullscreen">Plein écran</string>
     <string name="session_options_leave_fullscreen">Quitter le plein écran</string>
     <string name="login_title">Connexion</string>
+    <string name="login_saved_sign_in_unreadable">Les identifiants enregistrés sont illisibles. Connectez-vous de nouveau.</string>
+    <string name="login_saved_sign_in_unavailable">Les identifiants enregistrés sont temporairement indisponibles. Essayez de rouvrir l’application ou connectez-vous de nouveau.</string>
+    <string name="login_saved_sign_in_write_failed">Vous êtes connecté. Vos identifiants n’ont pas pu être enregistrés pour la prochaine connexion.</string>
     <string name="login_edit_server">Modifier l’adresse du serveur</string>
     <string name="login_username">Nom d’utilisateur</string>
     <string name="login_password">Mot de passe ou mot de passe du jeton</string>
@@ -307,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">Accepte le certificat non approuvé d’un serveur de test local.</string>
     <string name="server_save">Enregistrer l’adresse</string>
     <string name="server_saved">Adresse du serveur enregistrée. Le client l’utilisera à la prochaine connexion.</string>
+    <string name="server_login_key_save_failed">Impossible d’enregistrer les paramètres du serveur. Réessayez.</string>
     <string name="server_https_note">HTTPS est requis par défaut. HTTP non chiffré ne peut être activé qu’en version de débogage.</string>
     <string name="onboarding_subtitle">Contrôle natif de votre serveur MeshCentral</string>
     <string name="onboarding_feature_desktop_title">Bureau à distance natif</string>

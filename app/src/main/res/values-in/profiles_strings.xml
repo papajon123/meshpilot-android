@@ -31,4 +31,5 @@
     <string name="profile_empty_title">Tidak ada profil server</string>
     <string name="profile_empty_description">Tambahkan server untuk terhubung ke MeshCentral.</string>
     <string name="profile_unnamed">Profil tanpa nama</string>
+    <string name="server_confirm_restored_address">Profil dipulihkan dari cadangan. Konfirmasikan alamat server sebelum masuk.</string>
 </resources>

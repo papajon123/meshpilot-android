@@ -209,6 +209,9 @@
     <string name="session_options_fullscreen">முழுத் திரை</string>
     <string name="session_options_leave_fullscreen">முழுத் திரையிலிருந்து வெளியேறு</string>
     <string name="login_title">உள்நுழை</string>
+    <string name="login_saved_sign_in_unreadable">சேமித்த உள்நுழைவுத் தகவலைப் படிக்க முடியவில்லை. மீண்டும் உள்நுழையவும்.</string>
+    <string name="login_saved_sign_in_unavailable">சேமித்த உள்நுழைவுத் தகவல் தற்காலிகமாகக் கிடைக்கவில்லை. செயலியை மீண்டும் திறக்கவும் அல்லது மீண்டும் உள்நுழையவும்.</string>
+    <string name="login_saved_sign_in_write_failed">உள்நுழைந்துவிட்டீர்கள். அடுத்த முறைக்கான உள்நுழைவுத் தகவலைச் சேமிக்க முடியவில்லை.</string>
     <string name="login_edit_server">சேவையக முகவரியை மாற்று</string>
     <string name="login_username">பயனர் பெயர்</string>
     <string name="login_password">கடவுச்சொல் அல்லது டோக்கன் கடவுச்சொல்</string>
@@ -307,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">உள்ளூர் சோதனை சேவையகத்தின் நம்பகமற்ற சான்றிதழை ஏற்றுக்கொள்.</string>
     <string name="server_save">முகவரியைச் சேமி</string>
     <string name="server_saved">சேவையக முகவரி சேமிக்கப்பட்டது. அடுத்த உள்நுழைவில் கிளையண்ட் இதைப் பயன்படுத்தும்.</string>
+    <string name="server_login_key_save_failed">சேவையக அமைப்புகளைச் சேமிக்க முடியவில்லை. மீண்டும் முயலவும்.</string>
     <string name="server_https_note">இயல்பாக HTTPS தேவை. சாதாரண HTTP-ஐ பிழைத்திருத்த பில்ட்டில் மட்டுமே இயக்க முடியும்.</string>
     <string name="onboarding_subtitle">உங்கள் MeshCentral சேவையகத்திற்கான நேட்டிவ் கட்டுப்பாடு</string>
     <string name="onboarding_feature_desktop_title">நேட்டிவ் தொலை டெஸ்க்டாப்</string>

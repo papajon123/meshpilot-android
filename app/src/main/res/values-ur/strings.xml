@@ -209,6 +209,9 @@
     <string name="session_options_fullscreen">پوری اسکرین</string>
     <string name="session_options_leave_fullscreen">فل اسکرین سے باہر نکلیں</string>
     <string name="login_title">لاگ ان</string>
+    <string name="login_saved_sign_in_unreadable">محفوظ کردہ سائن ان کی معلومات پڑھی نہیں جا سکیں۔ دوبارہ سائن ان کریں۔</string>
+    <string name="login_saved_sign_in_unavailable">محفوظ کردہ سائن ان کی معلومات عارضی طور پر دستیاب نہیں۔ ایپ دوبارہ کھول کر دیکھیں یا دوبارہ سائن ان کریں۔</string>
+    <string name="login_saved_sign_in_write_failed">آپ سائن ان ہو گئے ہیں۔ اگلی بار کے لیے سائن ان کی معلومات محفوظ نہیں ہو سکیں۔</string>
     <string name="login_edit_server">سرور کا پتہ تبدیل کریں</string>
     <string name="login_username">صارف نام</string>
     <string name="login_password">پاس ورڈ یا ٹوکن پاس ورڈ</string>
@@ -307,6 +310,7 @@
     <string name="server_trust_self_signed_supporting">مقامی ٹیسٹ سرور کا غیر معتبر سرٹیفکیٹ قبول کریں۔</string>
     <string name="server_save">پتہ محفوظ کریں</string>
     <string name="server_saved">سرور کا پتہ محفوظ ہو گیا۔ کلائنٹ اگلی لاگ ان پر اسے استعمال کرے گا۔</string>
+    <string name="server_login_key_save_failed">سرور کی ترتیبات محفوظ نہیں ہو سکیں۔ دوبارہ کوشش کریں۔</string>
     <string name="server_https_note">بطور طے شدہ HTTPS درکار ہے۔ عام HTTP صرف ڈی بگ بلڈ میں فعال کیا جا سکتا ہے۔</string>
     <string name="onboarding_subtitle">اپنے MeshCentral سرور کا اصل کنٹرول</string>
     <string name="onboarding_feature_desktop_title">اصل ریموٹ ڈیسک ٹاپ</string>
