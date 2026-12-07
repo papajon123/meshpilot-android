@@ -60,6 +60,7 @@ class SecureVault internal constructor(
     private val recoveryNotice = "recovery.$credentialKey"
     private val rememberedKey = "remembered.$credentialKey"
     private val loginKey = "secret.$credentialKey.login_key"
+    private val explicitSignInProof = "explicit_sign_in_proof.$credentialKey"
 
     val rememberedDevice = RememberedDeviceStore(
         read = { prefs.all[rememberedKey] as? String },
@@ -85,7 +86,8 @@ class SecureVault internal constructor(
 
     internal fun saveCredentialsIfCurrent(
         username: String, password: String, serverUrl: String,
-        operation: CredentialOperation = CredentialOperation.unrestricted, isCurrent: () -> Boolean,
+        operation: CredentialOperation = CredentialOperation.unrestricted, recoveryProof: String? = null,
+        isCurrent: () -> Boolean,
     ): Boolean {
         if (readOnly || operation.whileCurrent(isCurrent) != true) return false
         val server = requireNotNull(CredentialScope.normalize(serverUrl)) { "Invalid credential server" }
@@ -100,6 +102,9 @@ class SecureVault internal constructor(
                 if (!isCurrent()) return@synchronized false
                 val editor = prefs.edit().putString(credentialKey, encrypted).remove(recoveryNotice)
                 if (credentialNamespace == "default") editor.putBoolean(migrationMarker, true)
+                // Keep the proof and the accepted record in the same preference transaction.
+                // A restart after a failed write must never authorize the previous record.
+                if (recoveryProof != null) editor.putString(explicitSignInProof, recoveryProof)
                 editor.apply()
                 true
             }
@@ -108,6 +113,11 @@ class SecureVault internal constructor(
 
     fun getCredentials(serverUrl: String): StoredCredentials? =
         readCredentials(serverUrl, CredentialOperation.unrestricted)?.credentials
+
+    internal fun hasExplicitSignInProof(proof: String): Boolean {
+        val stored = prefs.all
+        return stored[credentialKey] is String && stored[explicitSignInProof] == proof
+    }
 
     internal class CredentialSnapshot(val credentials: StoredCredentials, internal val encrypted: String)
 
@@ -218,7 +228,7 @@ class SecureVault internal constructor(
         if (readOnly) return
         rememberedDevice.clear()
         synchronized(prefs) {
-            val editor = prefs.edit().remove(credentialKey).remove(recoveryNotice)
+            val editor = prefs.edit().remove(credentialKey).remove(recoveryNotice).remove(explicitSignInProof)
             if (credentialNamespace != null) editor.putBoolean(migrationMarker, true)
             if (credentialNamespace == "default") editor.remove(KEY_CREDENTIALS)
             editor.apply()

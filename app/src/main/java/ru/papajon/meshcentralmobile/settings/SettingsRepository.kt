@@ -121,13 +121,27 @@ class SettingsRepository(context: Context, private val preferencesName: String =
     internal fun recoveredServerAddress(profileId: String): String? =
         prefs.getString(recoveredAddressKey(profileId), null)
 
+    internal fun allowsAutomaticSignIn(profileId: String): Boolean = synchronized(connectionScope) {
+        !prefs.contains(recoveredAddressKey(profileId)) && pendingExplicitSignIn(profileId) == null
+    }
+
+    internal fun pendingExplicitSignIn(profileId: String): String? = synchronized(connectionScope) {
+        prefs.getString(explicitSignInKey(profileId), null)?.takeUnless {
+            SecureVault(appContext, profileId).hasExplicitSignInProof(it)
+        }
+    }
+
     /** Read persisted policy, including changes made by another repository instance. */
     fun currentProfile(id: String): ServerProfile? = loadProfiles().firstOrNull { it.id == id }
 
     /** Keep the listener strongly referenced until the caller closes its in-flight operation. */
     fun observeProfile(id: String, onChanged: (ServerProfile?) -> Unit): AutoCloseable {
+        return observeCatalog { onChanged(currentProfile(id)) }
+    }
+
+    internal fun observeCatalog(onChanged: () -> Unit): AutoCloseable {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == KEY_PROFILES || key == null) onChanged(currentProfile(id))
+            if (key == KEY_PROFILES || key == KEY_ACTIVE_PROFILE || key == null) onChanged()
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         return AutoCloseable { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -176,7 +190,6 @@ class SettingsRepository(context: Context, private val preferencesName: String =
                 }
             }
         }
-        updateActiveProfile { it.withServerUrl(url) }
     }
 
     fun updatePinnedServerKey(spkiSha256: String?) {
@@ -392,6 +405,7 @@ class SettingsRepository(context: Context, private val preferencesName: String =
             sameAddress(prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL).orEmpty(), current.serverUrl)
 
     private fun recoveredAddressKey(id: String) = "profile_recovered_server.$id"
+    private fun explicitSignInKey(id: String) = "profile_explicit_sign_in.$id"
 
     /** A recovered catalog is a draft when the last active endpoint disagrees with it. */
     private fun restoreCatalogAddress() {
@@ -450,13 +464,21 @@ class SettingsRepository(context: Context, private val preferencesName: String =
                 recoveredAddress != null || (confirmAddress && recoveredServerAddress(activeId) != null)) {
                 connectionScope.generation++
             }
-            val old = prefs.getString(KEY_PROFILES, null)
+            val previousProfiles = ProfileCatalog.decode(prefs.getString(KEY_PROFILES, null))
             val favorites = loadFavorites(profile)
             val editor = prefs.edit()
-            if (removedId != null) editor.remove(recoveredAddressKey(removedId))
+            if (removedId != null) editor.remove(recoveredAddressKey(removedId)).remove(explicitSignInKey(removedId))
             if (recoveredAddress != null) editor.putString(recoveredAddressKey(activeId), recoveredAddress)
-            else if (confirmAddress) editor.remove(recoveredAddressKey(activeId))
-            val backup = ProfileCatalog.decode(old).filterNot { it.id == removedId }.map { previous ->
+            else if (confirmAddress && recoveredServerAddress(activeId) != null) {
+                editor.remove(recoveredAddressKey(activeId)).putString(explicitSignInKey(activeId), UUID.randomUUID().toString())
+            } else if (prefs.contains(explicitSignInKey(activeId)) &&
+                previousProfiles.any { it.id == activeId && !sameAddress(it.serverUrl, profile.serverUrl) }
+            ) {
+                // A new endpoint cannot use proof from the previous address.
+                if (pendingExplicitSignIn(activeId) != null) editor.putString(explicitSignInKey(activeId), UUID.randomUUID().toString())
+                else editor.remove(explicitSignInKey(activeId))
+            }
+            val backup = previousProfiles.filterNot { it.id == removedId }.map { previous ->
                 val current = profiles.firstOrNull { it.id == previous.id }
                 // Recovery may restore old display metadata, but never resurrect revoked trust or
                 // apply a new endpoint's key to the previous endpoint.
@@ -464,7 +486,9 @@ class SettingsRepository(context: Context, private val preferencesName: String =
                     CredentialScope.matches(previous.serverUrl, current.serverUrl)
                 }, expectedSpkiSha256 = current?.expectedSpkiSha256?.takeIf { CredentialScope.matches(previous.serverUrl, current.serverUrl) })
             }
-            if (backup.isNotEmpty()) editor.putString(KEY_PROFILES_BACKUP, ProfileCatalog.encode(backup))
+            if (backup.isNotEmpty() && previousProfiles != profiles) {
+                editor.putString(KEY_PROFILES_BACKUP, ProfileCatalog.encode(backup))
+            }
             editor.putString(KEY_PROFILES, ProfileCatalog.encode(profiles))
                 .putString(KEY_ACTIVE_PROFILE, activeId)
                 .putString(KEY_SERVER_URL, profile.serverUrl)

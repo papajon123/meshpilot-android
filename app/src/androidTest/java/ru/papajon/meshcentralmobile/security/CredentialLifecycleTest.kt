@@ -87,12 +87,14 @@ class CredentialLifecycleTest {
                 val w = checkNotNull(ConnectionWorkspace.existing())
                 compose.waitUntil(10_000) { CredentialScope.matches(w.client.configuredServerAddress, a.serverUrl) }
                 assertTrue(prefs.contains(key))
-                // Same two operations as activateProfile in another Activity, while the first
-                // Activity's per-window SettingsRepository is still showing A.
-                inst.runOnMainSync { w.switchProfile(b.id); settings.activateProfile(b.id) }
-                compose.waitForIdle()
-                assertTrue("An outdated window must leave the new profile's record untouched", prefs.contains(key))
-                assertFalse(CredentialScope.matches(w.client.configuredServerAddress, a.serverUrl))
+                inst.runOnMainSync {
+                    w.switchProfile(b.id)
+                    settings.activateProfile(b.id)
+                    assertTrue("The record is untouched until the window observes profile B", prefs.contains(key))
+                }
+                val notice = ctx.getString(R.string.login_saved_sign_in_unreadable)
+                compose.waitUntil(10_000) { compose.onNodeWithText(notice).isDisplayed() }
+                assertTrue(CredentialScope.matches(w.client.configuredServerAddress, b.serverUrl))
                 assertEquals(b.id, SettingsRepository(ctx).activeProfile.id)
             }
             ActivityScenario.launch(MainActivity::class.java).use {
@@ -122,13 +124,15 @@ class CredentialLifecycleTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
                 compose.onNodeWithTag("server-login-key").performScrollTo().performTextInput("stale-fixture-key")
+                val staleSave = compose.onNodeWithText(ctx.getString(R.string.server_save))
+                    .performScrollTo().fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
                 val newerWindow = SettingsRepository(ctx)
                 inst.runOnMainSync {
                     checkNotNull(ConnectionWorkspace.existing()).switchProfile(second.id)
                     newerWindow.activateProfile(second.id)
+                    staleSave()
                 }
-                save()
-                expectSaveError()
+                compose.waitForIdle()
                 assertTrue(secondVault.getLoginKey(second.serverUrl) == "other-fixture-key")
                 assertNull(firstVault.getLoginKey(first.serverUrl))
                 assertEquals(second.id, SettingsRepository(ctx).activeProfile.id)

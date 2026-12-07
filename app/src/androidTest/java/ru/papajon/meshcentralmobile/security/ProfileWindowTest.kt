@@ -19,6 +19,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
@@ -26,7 +30,15 @@ import org.junit.Rule
 import org.junit.Test
 import ru.papajon.meshcentralmobile.MainActivity
 import ru.papajon.meshcentralmobile.R
+import ru.papajon.meshcentralmobile.integration.LauncherCoordinator
+import ru.papajon.meshcentralmobile.integration.LauncherStore
+import ru.papajon.meshcentralmobile.integration.WidgetRefreshWorker
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
+import ru.papajon.meshcentralmobile.mesh.MeshDevice
+import ru.papajon.meshcentralmobile.model.ConnectionState
+import ru.papajon.meshcentralmobile.model.ProfileCatalog
+import ru.papajon.meshcentralmobile.notifications.NotificationPollResult
+import ru.papajon.meshcentralmobile.notifications.NotificationPoller
 import ru.papajon.meshcentralmobile.settings.SettingsRepository
 import ru.papajon.meshcentralmobile.ui.screens.profiles.ServerProfilesTestTags
 import ru.papajon.meshcentralmobile.workspace.ConnectionWorkspace
@@ -84,7 +96,13 @@ class ProfileWindowTest {
         }
     }
 
-    @Test fun returningWindowUsesTheCurrentProfileAndCanChooseGuestOrSwitchAgain() {
+    @Test fun returningWindowUsesTheCurrentProfileAndCanChooseGuestOrSwitchAgain() =
+        verifyProfileSwitchWhileWindowRemains(keepResumed = false)
+
+    @Test fun resumedWindowUsesTheCurrentProfileAndCanChooseGuestOrSwitchAgain() =
+        verifyProfileSwitchWhileWindowRemains(keepResumed = true)
+
+    private fun verifyProfileSwitchWhileWindowRemains(keepResumed: Boolean) {
         val originalId = settings.activeProfile.id
         val a = settings.createProfile("Window fixture A", "https://window-a.example.invalid/", true)
         val b = settings.createProfile("Window fixture B", "https://window-b.example.invalid/", true)
@@ -95,12 +113,13 @@ class ProfileWindowTest {
                 lateinit var window: MainActivity
                 scenario.onActivity { window = it }
                 compose.onNodeWithText(a.serverUrl).assertIsDisplayed()
-                scenario.moveToState(Lifecycle.State.CREATED)
+                if (!keepResumed) scenario.moveToState(Lifecycle.State.CREATED)
                 instrumentation.runOnMainSync {
-                    workspace.switchProfile(b.id)
                     SettingsRepository(context).activateProfile(b.id)
                 }
-                scenario.moveToState(Lifecycle.State.RESUMED)
+                if (!keepResumed) scenario.moveToState(Lifecycle.State.RESUMED)
+                assertEquals(Lifecycle.State.RESUMED, scenario.state)
+                compose.waitUntil(7_500) { workspace.profileId == b.id }
                 scenario.onActivity { assertSame(window, it) }
                 compose.onNodeWithText(b.serverUrl).assertIsDisplayed()
                 assertTrue(CredentialScope.matches(workspace.client.configuredServerAddress, b.serverUrl))
@@ -117,57 +136,139 @@ class ProfileWindowTest {
         }
     }
 
-    @Test fun recoveredAddressAllowsProfileSelectionAndExplicitConfirmationWithoutAutoSignIn() {
+    @Test fun recoveredAddressRequiresSuccessfulExplicitSignInAfterConfirmation() =
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setResponseCode(401))
-            val originalId = settings.activeProfile.id
-            val restored = settings.createProfile("Restored fixture", "https://restored.example.invalid/", true)
-            val other = settings.createProfile("Other fixture", "https://other.example.invalid/", true)
-            val latest = server.url("/").toString()
-            val vault = SecureVault(context, restored.id)
-            val prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
-            try {
-                lateinit var previousCatalog: String
-                instrumentation.runOnMainSync {
-                    settings.activateProfile(restored.id)
-                    settings.updateAllowHttpInDebug(true)
-                    previousCatalog = checkNotNull(prefs.getString("server_profiles_v1", null))
-                    settings.updateServerUrl(latest)
-                }
-                vault.saveCredentials("fixture", "synthetic", latest)
-                assertEquals(latest, prefs.getString("server_url", null))
-                assertTrue(prefs.edit().putString("server_profiles_v1", "{")
-                    .putString("server_profiles_v1_previous", previousCatalog).commit())
-                ActivityScenario.launch(MainActivity::class.java).use {
-                    val awaitingConfirmation = SettingsRepository(context)
-                    assertEquals(restored.serverUrl, awaitingConfirmation.activeProfile.serverUrl)
-                    assertEquals(latest, awaitingConfirmation.recoveredServerAddress(restored.id))
-                    compose.onNodeWithText(context.getString(R.string.server_confirm_restored_address))
-                        .performScrollTo().assertIsDisplayed()
-                    assertEquals(0, server.requestCount)
-                    compose.onNodeWithText(context.getString(R.string.profile_sheet_title))
-                        .performScrollTo().performClick()
-                    chooseProfile(other.id)
-                    compose.onNodeWithText(other.serverUrl).assertIsDisplayed()
-                    assertEquals(latest, SettingsRepository(context).recoveredServerAddress(restored.id))
-                    openProfilesFromLogin()
-                    chooseProfile(restored.id)
-                    compose.onNodeWithText(latest).performScrollTo().performClick()
-                    compose.onNodeWithText(context.getString(R.string.server_save)).performScrollTo().performClick()
-                    val signIn = context.getString(R.string.login_saved_credentials, "fixture")
-                    compose.waitUntil(7_500) { compose.onAllNodes(hasText(signIn)).fetchSemanticsNodes().isNotEmpty() }
-                    val confirmed = SettingsRepository(context)
-                    assertTrue(confirmed.activeProfile.onboardingCompleted)
-                    assertEquals(latest, confirmed.activeProfile.serverUrl)
-                    assertNull(confirmed.recoveredServerAddress(restored.id))
-                    assertNull(server.takeRequest(500, MILLISECONDS))
-                    compose.onNodeWithText(signIn).performScrollTo().performClick()
-                    assertNotNull(server.takeRequest(5, SECONDS))
-                }
-            } finally {
-                restoreProfiles(originalId, restored.id, other.id)
-                vault.clearCredentials()
+            MockWebServer().use { ordinary -> verifyExplicitSignInAfterRecovery(server, ordinary) }
+        }
+
+    private fun verifyExplicitSignInAfterRecovery(server: MockWebServer, ordinary: MockWebServer) {
+        ordinary.enqueue(MockResponse().setResponseCode(401))
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.send("""{"action":"userinfo","userinfo":{"_id":"user/test/fixture","name":"fixture"}}""")
+                webSocket.send("""{"action":"nodes","nodes":{}}""")
             }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, reason)
+            }
+        }))
+        val originalId = settings.activeProfile.id
+        val restored = settings.createProfile("Restored fixture", "https://restored.example.invalid/", true)
+        val other = settings.createProfile("Other fixture", ordinary.url("/").toString(), true)
+        val latest = server.url("/").toString()
+        val vault = SecureVault(context, restored.id)
+        val ordinaryVault = SecureVault(context, other.id)
+        val prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+        try {
+            instrumentation.runOnMainSync {
+                settings.activateProfile(other.id)
+                settings.updateAllowHttpInDebug(true)
+                settings.activateProfile(restored.id)
+                settings.updateAllowHttpInDebug(true)
+                settings.updateServerUrl(latest)
+            }
+            ordinaryVault.saveCredentials("other-fixture", "synthetic", other.serverUrl)
+            vault.saveCredentials("fixture", "synthetic", latest)
+            assertEquals(latest, prefs.getString("server_url", null))
+            fun addressIn(key: String) =
+                ProfileCatalog.decode(prefs.getString(key, null)).single { it.id == restored.id }.serverUrl
+            assertEquals(latest, addressIn("server_profiles_v1"))
+            assertEquals(restored.serverUrl, addressIn("server_profiles_v1_previous"))
+        instrumentation.runOnMainSync {
+            settings.activateProfile(other.id)
+            settings.activateProfile(restored.id)
+        }
+        assertEquals(restored.serverUrl, addressIn("server_profiles_v1_previous"))
+            assertTrue(prefs.edit().putString("server_profiles_v1", "{").commit())
+            val signIn = context.getString(R.string.login_saved_credentials, "fixture")
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val awaitingConfirmation = SettingsRepository(context)
+                assertEquals(restored.serverUrl, awaitingConfirmation.activeProfile.serverUrl)
+                assertEquals(latest, awaitingConfirmation.recoveredServerAddress(restored.id))
+                compose.onNodeWithText(context.getString(R.string.server_confirm_restored_address))
+                    .performScrollTo().assertIsDisplayed()
+                assertEquals(0, server.requestCount)
+                compose.onNodeWithText(context.getString(R.string.profile_sheet_title))
+                    .performScrollTo().performClick()
+                chooseProfile(other.id)
+                compose.onNodeWithText(other.serverUrl).assertIsDisplayed()
+                assertTrue(ordinary.takeRequest(5, SECONDS)?.getHeader("x-meshauth") != null)
+                assertEquals(latest, SettingsRepository(context).recoveredServerAddress(restored.id))
+                openProfilesFromLogin()
+                chooseProfile(restored.id)
+                compose.onNodeWithText(latest).performScrollTo().performClick()
+                compose.onNodeWithText(context.getString(R.string.server_save)).performScrollTo().performClick()
+                compose.waitUntil(7_500) { compose.onAllNodes(hasText(signIn)).fetchSemanticsNodes().isNotEmpty() }
+                val confirmed = SettingsRepository(context)
+                assertTrue(confirmed.activeProfile.onboardingCompleted)
+                assertEquals(latest, confirmed.activeProfile.serverUrl)
+                assertNull(confirmed.recoveredServerAddress(restored.id))
+                assertFalse(confirmed.allowsAutomaticSignIn(restored.id))
+                assertNull(server.takeRequest(500, MILLISECONDS))
+                runBlocking {
+                    LauncherCoordinator.awaitIdle()
+                    LauncherStore(context).publish(restored.id,
+                        LauncherStore.scope(restored.id, latest, "user/test/fixture"),
+                        listOf(MeshDevice("node/test/fixture", "mesh/test/fixture", "Device fixture", conn = 1)),
+                        emptySet(), emptyList())
+                    assertEquals(WidgetRefreshWorker.RefreshOutcome.UNAVAILABLE, WidgetRefreshWorker.runRefresh(context))
+                    assertEquals(NotificationPollResult.UNAVAILABLE, NotificationPoller(context, restored.id).poll())
+                }
+                assertEquals(0, server.requestCount)
+            }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                compose.waitUntil(7_500) { compose.onAllNodes(hasText(signIn)).fetchSemanticsNodes().isNotEmpty() }
+                assertNull(server.takeRequest(500, MILLISECONDS))
+                compose.onNodeWithText(signIn).performScrollTo().performClick()
+                assertTrue(server.takeRequest(5, SECONDS)?.getHeader("x-meshauth") != null)
+                val client = checkNotNull(ConnectionWorkspace.existing()).client
+                compose.waitUntil(7_500) { client.clientState.value.connectionState == ConnectionState.Failed }
+                assertNull(server.takeRequest(1_500, MILLISECONDS))
+                assertFalse(SettingsRepository(context).allowsAutomaticSignIn(restored.id))
+                compose.onNodeWithText(signIn).performScrollTo().performClick()
+                assertTrue(server.takeRequest(5, SECONDS)?.getHeader("x-meshauth") != null)
+                compose.waitUntil(7_500) { !client.clientState.value.requiresSignIn }
+                assertTrue(SettingsRepository(context).allowsAutomaticSignIn(restored.id))
+            }
+        } finally {
+            restoreProfiles(originalId, restored.id, other.id)
+            vault.clearCredentials()
+            ordinaryVault.clearCredentials()
+        }
+    }
+
+    @Test fun changingAConfirmedAddressKeepsSignInRequiredForTheNewEndpoint() {
+        val name = "recovered-address-" + UUID.randomUUID()
+        val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+        val initial = SettingsRepository(context, name)
+        val previous = "https://previous.example.invalid/"
+        val confirmed = "https://confirmed.example.invalid/"
+        val changed = "https://changed.example.invalid/"
+        val profile = initial.createProfile("Address scope fixture", previous, true)
+        val vault = SecureVault(context, profile.id)
+        try {
+            initial.activateProfile(profile.id)
+            initial.updateServerUrl(confirmed)
+            assertTrue(prefs.edit().putString("server_profiles_v1", "{").commit())
+            val recovered = SettingsRepository(context, name)
+            assertEquals(previous, recovered.activeProfile.serverUrl)
+            recovered.saveServerAddress(confirmed, completeSetup = true)
+            val previousProof = checkNotNull(recovered.pendingExplicitSignIn(profile.id))
+            val operation = recovered.credentialOperation(CredentialOperation(), recovered.activeProfile)
+
+            recovered.updateServerUrl(changed)
+            assertFalse(vault.saveCredentialsIfCurrent("fixture", "synthetic", confirmed, operation, previousProof) { true })
+            assertFalse(SettingsRepository(context, name).allowsAutomaticSignIn(profile.id))
+            val currentProof = checkNotNull(recovered.pendingExplicitSignIn(profile.id))
+            assertFalse(previousProof == currentProof)
+
+            val currentOperation = recovered.credentialOperation(CredentialOperation(), recovered.activeProfile)
+            assertTrue(vault.saveCredentialsIfCurrent("fixture", "synthetic", changed, currentOperation, currentProof) { true })
+            assertTrue(SettingsRepository(context, name).allowsAutomaticSignIn(profile.id))
+        } finally {
+            vault.clearCredentials()
+            context.deleteSharedPreferences(name)
         }
     }
 

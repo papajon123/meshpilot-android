@@ -323,7 +323,10 @@ class ConnectionWorkspace private constructor(private val application: Applicati
                 if (!current.onboardingCompleted || settings.recoveredServerAddress(current.id) != null ||
                     ServerUrlValidator.validate(current.serverUrl, BuildConfig.DEBUG && current.allowHttpInDebug) != null
                 ) return@withSelectedProfile
-                owner.configureProfileServer(current.serverUrl, operation)
+                owner.configureProfileServer(current.serverUrl, operation,
+                    allowsAutomaticSignIn = { settings.allowsAutomaticSignIn(current.id) },
+                    pendingExplicitSignIn = { settings.pendingExplicitSignIn(current.id) },
+                )
                 owner.setAllowSelfSignedCertificates(current.trustSelfSignedCertificates)
                 owner.setServerKeyPolicy(current.pinnedSpkiSha256, current.expectedSpkiSha256)
             }

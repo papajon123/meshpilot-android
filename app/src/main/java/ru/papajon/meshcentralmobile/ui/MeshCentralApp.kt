@@ -110,7 +110,6 @@ fun MeshCentralApp(
     var currentDestination by rememberSaveable(activeProfileId) { mutableStateOf(AppDestination.Devices) }
     var remoteFullscreen by rememberSaveable(activeProfileId) { mutableStateOf(false) }
     var loginDismissed by rememberSaveable(activeProfileId) { mutableStateOf(false) }
-    var suppressAutomaticSignIn by rememberSaveable(activeProfileId) { mutableStateOf(false) }
     var editingServer by rememberSaveable(activeProfileId) { mutableStateOf(false) }
     var serverEditorVersion by rememberSaveable(activeProfileId) { mutableIntStateOf(0) }
     var managingProfiles by rememberSaveable(activeProfileId) { mutableStateOf(false) }
@@ -314,16 +313,24 @@ fun MeshCentralApp(
             workspace.configureSelectedProfile(settingsRepository, activeProfile)
         }
     }
-    DisposableEffect(windowOperation, activeProfileId) {
-        val observation = windowOperation?.let { operation ->
-            settingsRepository.observeProfile(activeProfileId) {
-                operation.whileCurrent {
-                    val current = settingsRepository.refreshSelection()
-                    workspace.configureSelectedProfile(settingsRepository, current)
-                }
+    DisposableEffect(settingsRepository, lifecycleOwner, started) {
+        if (!started) return@DisposableEffect onDispose {}
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val refresh = Runnable {
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && !workspace.clearingSession) {
+                workspace.refreshProfile(settingsRepository)
             }
         }
-        onDispose { observation?.close() }
+        val observation = settingsRepository.observeCatalog {
+            // Apply after the settings transaction and its synchronous listeners have finished.
+            main.removeCallbacks(refresh)
+            main.post(refresh)
+        }
+        main.post(refresh)
+        onDispose {
+            observation.close()
+            main.removeCallbacks(refresh)
+        }
     }
 
     fun canNavigateProfile() = windowOperation?.whileCurrent { !appLockController.isLocked } == true
@@ -359,12 +366,13 @@ fun MeshCentralApp(
         operation = windowOperation,
         isCurrent = ::profileIsCurrent,
         canAutoSignIn = {
-            signInOperation != null && !loginDismissed && !suppressAutomaticSignIn && meshClient.canRestoreSignIn &&
+            signInOperation != null && !loginDismissed && settingsRepository.allowsAutomaticSignIn(activeProfileId) &&
+                meshClient.canRestoreSignIn &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         },
         onAutoSignIn = { credentials ->
             meshClient.loginFrom(signInOperation, signInServer, credentials.username, credentials.password,
-                checkSavedCredentials = true)
+                checkSavedCredentials = true, automatic = true)
         },
     )
 
@@ -614,7 +622,6 @@ fun MeshCentralApp(
     suspend fun saveServer(url: String, key: String?): Boolean {
         val operation = serverFormOperation ?: return false
         val sameServer = CredentialScope.matches(signInServer, url)
-        if (recoveredAddress != null) suppressAutomaticSignIn = true
         return withContext(Dispatchers.IO) {
             var reconnect = false
             val saved = try {
