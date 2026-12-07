@@ -124,7 +124,7 @@ fun TransferQueueSheet(queue: TransferQueue, onClose: () -> Unit, onRetry: (Long
 
     retry?.let { row ->
         var name by remember(row.id) { mutableStateOf(row.name) }
-        val canChangeName = target?.controller?.state?.value?.androidPhone == false
+        val canChangeName = target?.controller?.state?.collectAsState()?.value?.androidPhone == false
         AlertDialog(
             onDismissRequest = { retry = null },
             title = { Text(stringResource(R.string.transfer_retry_title)) },
