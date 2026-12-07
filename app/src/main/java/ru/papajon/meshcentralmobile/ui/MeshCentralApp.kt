@@ -269,10 +269,11 @@ fun MeshCentralApp(
         if (fileOperationBusy) pendingFileClose = action else action()
     }
     fun activateProfile(id: String, fromDestination: Boolean = false) {
-        windowOperation?.whileCurrent {
+        val operation = if (fromDestination) profileOperation else windowOperation
+        operation?.whileCurrent {
             if (!fromDestination) workspace.cancelPendingDestinations()
             changeDeviceScreen {
-                windowOperation.whileCurrent activate@{
+                operation.whileCurrent activate@{
                     if (!settingsRepository.activateProfile(id)) return@activate
                     sessionViewModel.switchProfile(id)
                     managingProfiles = false
@@ -441,14 +442,16 @@ fun MeshCentralApp(
 
     // Deliberately below the lock gate. Only opaque local tokens can address a cached device;
     // the current server snapshot and account must authorize it again before opening anything.
-    LaunchedEffect(workspace.launcherDestination, windowOperation, clientState.devicesCurrent, clientState.userId) {
-        if (!canNavigateProfile()) return@LaunchedEffect
+    // Incoming destinations belong to the workspace, including when Android saves window state.
+    fun canHandleDestination() = profileOperation?.whileCurrent { !appLockController.isLocked } == true
+    LaunchedEffect(workspace.launcherDestination, profileOperation, clientState.devicesCurrent, clientState.userId) {
+        if (!canHandleDestination()) return@LaunchedEffect
         val token = workspace.launcherDestination ?: return@LaunchedEffect
         val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             ru.papajon.meshcentralmobile.integration.LauncherStore(context).find(token)
         }
         // A new intent/manual cancellation may arrive before Compose cancels this IO lookup.
-        if (workspace.launcherDestination != token || !canNavigateProfile()) return@LaunchedEffect
+        if (workspace.launcherDestination != token || !canHandleDestination()) return@LaunchedEffect
         val entry = cached?.devices?.firstOrNull { it.token == token }
         if (cached == null || entry == null || profiles.none { it.id == cached.profileId }) {
             workspace.launcherDestination = null
@@ -471,7 +474,7 @@ fun MeshCentralApp(
         if (device == null) {
             workspace.message = ru.papajon.meshcentralmobile.localization.UiText.resource(R.string.integration_unavailable)
         } else changeDeviceScreen {
-            windowOperation?.whileCurrent {
+            profileOperation?.whileCurrent {
                 recordRecent(device)
                 sessionViewModel.openDevice(device)
                 sessionViewModel.showOverview()
@@ -480,8 +483,8 @@ fun MeshCentralApp(
         }
     }
 
-    LaunchedEffect(workspace.eventDestination, windowOperation, clientState.devicesCurrent, clientState.userId) {
-        if (!canNavigateProfile()) return@LaunchedEffect
+    LaunchedEffect(workspace.eventDestination, profileOperation, clientState.devicesCurrent, clientState.userId) {
+        if (!canHandleDestination()) return@LaunchedEffect
         val target = workspace.eventDestination ?: return@LaunchedEffect
         if (target.profileId != activeProfileId) { activateProfile(target.profileId, fromDestination = true); return@LaunchedEffect }
         if (target.nodeId == null) { managingNotifications = true; workspace.eventDestination = null; return@LaunchedEffect }
@@ -491,7 +494,7 @@ fun MeshCentralApp(
         catch (_: kotlinx.coroutines.TimeoutCancellationException) { null }
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { return@LaunchedEffect }
-        if (workspace.client !== expectedClient || workspace.eventDestination != target || !canNavigateProfile()) return@LaunchedEffect
+        if (workspace.client !== expectedClient || workspace.eventDestination != target || !canHandleDestination()) return@LaunchedEffect
         if (device != null) {
             sessionViewModel.openDevice(device)
             if (target.chatSession != null) {
