@@ -95,6 +95,8 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
     private val documentCleanup = DownloadDocumentCleanup(context)
     private val worker = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]) + Dispatchers.IO)
     private val mutex = Mutex()
+    // Session disposal and sending a truncating open share a synchronous boundary.
+    private val uploadOpenLock = Any()
     private val started = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val disposed = AtomicBoolean(false)
@@ -180,7 +182,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         var cancelRequested: Boolean = false,
         var mediaSizeChecks: Int = 0,
     )
-    private class PendingCancel(val completion: CompletableDeferred<TransferOutcome>)
+    private class PendingCancel(val completion: CompletableDeferred<TransferOutcome>?)
     private enum class Stage { DownloadPreflight, DownloadStart, DownloadData, DownloadPostflight, UploadPreflight, UploadStart, UploadAck, UploadDone, UploadCancel }
 
     fun connect() {
@@ -390,7 +392,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         internalBatch: Boolean,
         onProgress: (Long) -> Unit,
     ): TransferOutcome {
-        if (closed.get()) return TransferOutcome.Failed(text(R.string.transfer_error_closed))
+        if (closed.get() || disposed.get()) return TransferOutcome.Failed(text(R.string.transfer_error_closed))
         if (uri.scheme != android.content.ContentResolver.SCHEME_CONTENT) {
             return TransferOutcome.Failed(text(R.string.transfer_error_content_uri))
         }
@@ -401,7 +403,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         val completion = CompletableDeferred<TransferOutcome>()
         val caller = currentCoroutineContext()[Job]
         mutex.withLock {
-            if (closed.get()) {
+            if (closed.get() || disposed.get()) {
                 completion.complete(TransferOutcome.Failed(text(R.string.transfer_error_closed)))
                 return@withLock
             }
@@ -455,7 +457,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         }
     }
 
-    private fun validUploadName(directory: String, name: String): Boolean = AgentFilesProtocol.validName(name) &&
+    internal fun validUploadName(directory: String, name: String): Boolean = AgentFilesProtocol.validName(name) &&
         (!WindowsFileNames.isWindowsPath(directory) || WindowsFileNames.safeComponent(name))
 
     private fun uploadNameOccupied(entries: List<RemoteFile>, name: String): Boolean {
@@ -486,11 +488,18 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
     }
 
     private fun sendUploadStart(current: Transfer) {
-        current.stage = Stage.UploadStart
-        current.remoteTouched = true
-        send(JSONObject().put("action", "upload").put("path", current.remoteParent).put("name", current.name)
-            .put("reqid", current.id).put("append", false))
-        armTimeout()
+        val sent = synchronized(uploadOpenLock) {
+            if (disposed.get() || closed.get() || current.uploadCaller?.isActive == false) {
+                false
+            } else {
+                current.stage = Stage.UploadStart
+                current.remoteTouched = true
+                send(JSONObject().put("action", "upload").put("path", current.remoteParent).put("name", current.name)
+                    .put("reqid", current.id).put("append", false))
+                true
+            }
+        }
+        if (sent) armTimeout() else finishUploadPreflight(current, R.string.files_cancelled)
     }
 
     private fun finishUploadPreflight(current: Transfer, reason: Int) {
@@ -698,7 +707,12 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                 runCatching { send(JSONObject().put("action", "cancel")) }
                 archiveCompletion
             } else {
-                if (mutable.value.busy && !closed.get()) fail(R.string.files_cancelled)
+                val current = transfer
+                if (current?.stage == Stage.UploadPreflight) {
+                    finishUploadPreflight(current, R.string.files_cancelled)
+                } else if (mutable.value.busy && !closed.get()) {
+                    fail(R.string.files_cancelled)
+                }
                 null
             }
         } ?: return
@@ -970,7 +984,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
     }
 
     fun close() {
-        if (!disposed.compareAndSet(false, true)) return
+        if (!synchronized(uploadOpenLock) { disposed.compareAndSet(false, true) }) return
         ru.papajon.meshcentralmobile.background.FileTransferService.beginCleanup()
         worker.launch(NonCancellable) {
             try { withContext(NonCancellable) {
@@ -1096,8 +1110,13 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         if (message.has("dir")) {
             if (listingId == null || message.optInt("reqid", -1) != listingId) return
             val checkingUpload = transfer?.takeIf { it.stage == Stage.UploadPreflight }
-            if (checkingUpload != null && (message.opt("path") as? String)?.trimEnd('/') != listingPath.trimEnd('/')) {
+            val matchesPath = (message.opt("path") as? String)?.trimEnd('/') == listingPath.trimEnd('/')
+            if (checkingUpload != null && !matchesPath) {
                 finishUploadPreflight(checkingUpload, R.string.files_directory_failed)
+                return
+            }
+            if (pendingCancel != null && !matchesPath) {
+                finishUploadCancel()
                 return
             }
             worked = true
@@ -1110,6 +1129,10 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                     finishUploadPreflight(checkingUpload, R.string.files_directory_failed)
                     return
                 }
+                if (pendingCancel != null) {
+                    finishUploadCancel()
+                    return
+                }
                 if (listingHandler != null) {
                     // Only listQueued owns `operation`; a transfer handler must still end the session.
                     if (operation != null) failQueuedListing()
@@ -1120,8 +1143,6 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                 listingId = null
                 val changed = verification != null
                 verification = null
-                pendingCancel?.completion?.complete(TransferOutcome.Cancelled(partialRemote = true))
-                pendingCancel = null
                 mutable.value = mutable.value.copy(busy = false,
                     message = text(if (changed) R.string.files_change_unverified else R.string.files_directory_failed))
                 return
@@ -1137,10 +1158,13 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             }
             val result = verification?.invoke(entries)
             verification = null
-            pendingCancel?.completion?.complete(TransferOutcome.Cancelled(partialRemote = result != true))
-            pendingCancel = null
-            mutable.value = mutable.value.copy(busy = false, path = message.optText("path", listingPath), entries = entries,
-                message = result?.let { text(if (it) R.string.files_change_verified else R.string.files_change_unverified) })
+            if (pendingCancel != null) {
+                mutable.value = mutable.value.copy(entries = entries)
+                finishUploadCancel()
+            } else {
+                mutable.value = mutable.value.copy(busy = false, path = message.optText("path", listingPath), entries = entries,
+                    message = result?.let { text(if (it) R.string.files_change_verified else R.string.files_change_unverified) })
+            }
             return
         }
         if (message.optText("ctrlChannel") == "102938") return
@@ -1208,13 +1232,22 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             }
             "uploadcancel" -> {
                 if (message.optInt("reqid", -1) != current.id || current.stage != Stage.UploadCancel) return
-                current.queued?.let { pendingCancel = PendingCancel(it) }
+                pendingCancel = PendingCancel(current.queued)
                 cleanupTransfer()
-                mutable.value = mutable.value.copy(busy = false, message = text(R.string.files_cancelled))
-                verification = { entries -> entries.none { it.name == current.name } }
+                // Refresh the view. A listing cannot verify cleanup or the prior identity of the
+                // opened file. In particular SFTP acknowledges cancellation before unlink finishes.
                 list(current.remoteParent)
             }
         }
+    }
+
+    private fun finishUploadCancel() {
+        val completion = pendingCancel?.completion
+        pendingCancel = null
+        timeout?.cancel()
+        listingId = null
+        mutable.value = mutable.value.copy(busy = false, message = text(R.string.files_change_unverified))
+        completion?.complete(TransferOutcome.Cancelled(partialRemote = true))
     }
 
     private fun mediaListingTooLarge() {
@@ -1438,7 +1471,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         archiveCompletion = null
         val failedTransfer = transfer
         val partial = failedTransfer != null && failedTransfer.stage != Stage.UploadPreflight
-        val changed = deletionSent || verification != null || transfer?.expectedDigest != null
+        val changed = deletionSent || verification != null || transfer?.expectedDigest != null || failedCancel != null
         val unverifiedSftp = sftp && partial
         val removed = cleanup()
         val message = lateDocumentMessage.get() ?: refusal ?: if (removed != null) downloadCleanupMessage(text(reason), removed)
@@ -1511,7 +1544,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
 
     /**
      * Cancellation of the caller's coroutine must still terminate the protocol operation. We send
-     * the normal uploadcancel, wait for its verified absence, and close everything if the protocol
+     * the normal uploadcancel, refresh the folder, and close everything if the protocol
      * cannot answer in the same 30-second bound. The returned value is never a fake success.
      */
     private suspend fun abortQueuedUpload(completion: CompletableDeferred<TransferOutcome>): TransferOutcome {

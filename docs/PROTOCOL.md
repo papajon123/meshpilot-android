@@ -530,6 +530,42 @@ check the expected byte count; the SFTP adapter also handles empty and exact-blo
 server can omit a final EOF block. A remote change after verification is still possible: these
 protocols do not provide an atomic snapshot or an atomic no-overwrite operation.
 
+For computer uploads, MeshPilot checks a fresh directory listing and stops before `upload` when
+it finds a matching name. Cancellation before the open retires the attempt. Closing a session
+synchronizes with dispatch of `upload`, so a late listing cannot start a write after disposal has
+begun. Android Agent uploads still use their existing replacement behavior. A refresh after
+`uploadcancel` updates the view and leaves cleanup unconfirmed. The SFTP relay can acknowledge
+cancellation before its asynchronous `unlink` result is available.
+
+The directory check reduces the chance of accidental replacement. The list and the open are
+separate commands, so an independent process or another Agent, SMB or SFTP session can claim the
+name in between. Agent lists the primary filename on Windows, so a separate 8.3 name can resolve
+to the same file. It also skips failed `statSync` entries, and the POSIX runtime can return an
+empty array after `opendir` fails. More listing requests or client-side serialization leave those
+server-side cases open.
+
+In MeshCentral 1.3.2, [Agent `upload`](https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/agents/meshcore.js#L4412-L4445)
+chooses between append and truncate. [`uploadhash`](https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/agents/meshcore.js#L4453-L4483)
+is a separate read, and `move` copies then deletes. [Agent `rename`](https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/agents/meshcore.js#L4354-L4362)
+uses a [platform-specific runtime call](https://github.com/Ylianst/MeshAgent/blob/0e6b4f7fea6c88ad1978206550d202a7f33741c5/microscript/ILibDuktape_fs.c#L2253-L2268)
+and the relay returns no result or filesystem capability. The [SFTP relay](https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/apprelays.js#L2114-L2169)
+opens uploads with `w` and uses plain SFTP rename without returning its status. It exposes neither
+exclusive creation nor negotiated atomic replacement. [SFTP v3](https://datatracker.ietf.org/doc/html/draft-ietf-secsh-filexfer-02#section-6.3)
+defines an exclusive-create flag and [plain rename rejects an existing destination](https://datatracker.ietf.org/doc/html/draft-ietf-secsh-filexfer-02#section-6.5).
+Plain rename therefore supplies neither exclusive staging through the relay nor a way to replace
+an existing file. The relay does not forward the [OpenSSH POSIX rename extension](https://github.com/openssh/openssh-portable/blob/master/PROTOCOL).
+See the [Agent directory listing](https://github.com/Ylianst/MeshCentral/blob/01f2d97fd818bbc7c7bb61a0d93c580e8eb10ba4/agents/meshcore.js#L2497-L2536),
+[runtime directory enumeration](https://github.com/Ylianst/MeshAgent/blob/0e6b4f7fea6c88ad1978206550d202a7f33741c5/microscript/ILibDuktape_fs.c#L1428-L1462),
+and [Windows naming rules](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#short-vs-long-names).
+
+Strict protection requires the file channel to expose an acknowledged, atomic create-if-absent
+operation on the destination filesystem. Safe replacement also requires an exclusively created
+temporary file in the same directory, verification of its contents before publication, and an
+acknowledged atomic replacement operation with guarantees for that filesystem. If the connection
+is lost during publication, the channel needs a way to resolve whether it committed. Current
+computer uploads use the directory check and offer retry under a different name when a collision
+is detected.
+
 Directory responses are capped at 1 MiB and 20,000 entries. Terminal queues apply bounded backpressure
 outside locks; closing releases waiting producers. Individual frames above 1 MiB fail explicitly.
 File changes already sent when cancelled remain unconfirmed. Failed downloads close the output and

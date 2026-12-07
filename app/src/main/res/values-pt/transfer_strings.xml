@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">Limpar concluídos</string>
     <string name="transfer_close">Fechar</string>
     <string name="transfer_retry_title">Tentar o upload novamente?</string>
-    <string name="transfer_retry_warning">O envio recomeça do início. Escolha um nome disponível para enviar o arquivo ao computador.</string>
+    <string name="transfer_retry_warning">O envio recomeça do início.</string>
     <string name="transfer_partial_remote">Um arquivo remoto parcial ou substituído pode permanecer. Inspecione-o antes de tentar novamente.</string>
     <string name="transfer_upload_failed">O upload parou com um erro inesperado. A sessão foi encerrada; verifique o arquivo remoto antes de tentar novamente.</string>
 

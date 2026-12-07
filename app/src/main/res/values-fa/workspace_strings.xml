@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">برای %1$d فایل اشتراکی یک پوشه انتخاب کنید.</string>
     <string name="workspace_send_here">ارسال به این پوشه</string>
     <string name="workspace_confirm_share">تأیید انتقال فایل</string>
-    <string name="workspace_share_overwrite">برای بارگذاری روی رایانه، از نام‌های استفاده‌نشده استفاده کنید. با قطع انتقال، ممکن است فایل جدید ناقص بماند. اگر Android برنامه را متوقف کرد، فایل‌ها را دوباره هم‌رسانی کنید.</string>
+    <string name="workspace_share_overwrite">اگر Android برنامه را متوقف کرد، فایل‌ها را دوباره هم‌رسانی کنید.</string>
     <string name="workspace_background_unavailable">Android اجازه نداد سرویس انتقال آغاز شود. برنامه را دوباره باز کنید و تلاش کنید.</string>
     <string name="workspace_transfers_count">انتقال‌ها · %1$d</string>
     <string name="workspace_share_destination">%1$d فایل آماده است. یک رایانه انتخاب کنید، سپس «فایل‌ها» یا SFTP را باز کنید.</string>

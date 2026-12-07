@@ -110,7 +110,8 @@
     <string name="files_exists">Este nombre ya existe. Elige otro nombre.</string>
     <string name="files_confirm_delete">¿Eliminar «%1$s» permanentemente? Esta acción no se puede deshacer.</string>
     <string name="files_confirm_delete_tree">¿Eliminar «%1$s» y todo su contenido permanentemente? Si algo falla, puede que solo se elimine parte de la carpeta. Esta acción no se puede deshacer.</string>
-    <string name="files_upload_warning">Comprueba la carpeta y elige un nombre libre para subir el archivo al ordenador. Si se interrumpe la subida, el archivo nuevo puede quedar incompleto.</string>
+    <string name="files_upload_warning">La subida se detiene si la lista de la carpeta muestra el mismo nombre. En ese caso, elige otro. Si un archivo no aparece en la lista o se crea después de la comprobación, puede quedar reemplazado o incompleto.</string>
+    <string name="files_phone_upload_warning">Un archivo con este nombre puede ser reemplazado. Si se interrumpe la subida, el archivo de destino puede quedar incompleto.</string>
     <string name="files_leave_title">¿Finalizar la sesión de archivos?</string>
     <string name="files_leave_warning">La operación se detendrá. Puede quedar un archivo parcial o un cambio sin confirmar. Nada se reintentará automáticamente.</string>
     <string name="files_leave">Finalizar sesión</string>

@@ -124,7 +124,8 @@ fun TransferQueueSheet(queue: TransferQueue, onClose: () -> Unit, onRetry: (Long
 
     retry?.let { row ->
         var name by remember(row.id) { mutableStateOf(row.name) }
-        val canChangeName = target?.controller?.state?.collectAsState()?.value?.androidPhone == false
+        val androidPhone = target?.controller?.state?.collectAsState()?.value?.androidPhone
+        val canChangeName = androidPhone == false
         AlertDialog(
             onDismissRequest = { retry = null },
             title = { Text(stringResource(R.string.transfer_retry_title)) },
@@ -138,6 +139,9 @@ fun TransferQueueSheet(queue: TransferQueue, onClose: () -> Unit, onRetry: (Long
                         Text(row.name, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     }
                     Text(stringResource(R.string.transfer_retry_warning))
+                    if (androidPhone != null) {
+                        Text(stringResource(if (androidPhone) R.string.files_phone_upload_warning else R.string.files_upload_warning))
+                    }
                     if (row.partialRemote) {
                         Text(
                             text = stringResource(R.string.transfer_partial_remote),

@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">清除已完成</string>
     <string name="transfer_close">关闭</string>
     <string name="transfer_retry_title">重试上传？</string>
-    <string name="transfer_retry_warning">上传将从头开始。请为上传到电脑的文件选择未使用的名称。</string>
+    <string name="transfer_retry_warning">上传将从头开始。</string>
     <string name="transfer_partial_remote">远程可能留下不完整或已被替换的文件。重试前请检查。</string>
     <string name="transfer_upload_failed">上传因意外错误停止。会话已结束；重试前请检查远程文件。</string>
 

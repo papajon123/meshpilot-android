@@ -98,9 +98,9 @@ class DownloadQueueModel(names: List<String>, uploading: Boolean = false, single
         ids.forEach { index -> update(index) { it.copy(status = DownloadStatus.Queued, bytes = 0, detail = null) } }
         return ids.isNotEmpty()
     }
-    fun retry(index: Int): Boolean {
+    fun retry(index: Int, name: String? = null): Boolean {
         if (state.pending || state.rows.getOrNull(index)?.status !in setOf(DownloadStatus.Failed, DownloadStatus.Cancelled, DownloadStatus.Paused)) return false
-        update(index) { it.copy(status = DownloadStatus.Queued, bytes = 0) }
+        update(index) { it.copy(name = name ?: it.name, status = DownloadStatus.Queued, bytes = 0) }
         return true
     }
     fun cancel() { state = state.copy(rows = state.rows.map { if (it.status == DownloadStatus.Queued || it.status == DownloadStatus.Active) it.copy(status = DownloadStatus.Cancelled, bytes = 0) else it }) }

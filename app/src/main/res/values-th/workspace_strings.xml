@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">เลือกโฟลเดอร์สำหรับไฟล์ที่แชร์ %1$d ไฟล์</string>
     <string name="workspace_send_here">ส่งไปยังโฟลเดอร์นี้</string>
     <string name="workspace_confirm_share">ยืนยันการถ่ายโอนไฟล์</string>
-    <string name="workspace_share_overwrite">การอัปโหลดไปยังคอมพิวเตอร์ต้องใช้ชื่อที่ยังไม่ได้ใช้ หากการโอนหยุดชะงัก ไฟล์ใหม่อาจไม่สมบูรณ์ หาก Android หยุดแอป ให้แชร์ไฟล์อีกครั้ง</string>
+    <string name="workspace_share_overwrite">หาก Android หยุดแอป ให้แชร์ไฟล์อีกครั้ง</string>
     <string name="workspace_background_unavailable">Android ไม่อนุญาตให้เริ่มบริการถ่ายโอน เปิดแอปอีกครั้งและลองใหม่</string>
     <string name="workspace_transfers_count">การถ่ายโอน · %1$d</string>
     <string name="workspace_share_destination">ไฟล์ %1$d ไฟล์พร้อมแล้ว เลือกคอมพิวเตอร์ จากนั้นเปิดไฟล์หรือ SFTP</string>

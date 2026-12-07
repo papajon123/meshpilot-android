@@ -110,7 +110,8 @@
     <string name="files_exists">هذا الاسم موجود بالفعل. اختر اسمًا آخر.</string>
     <string name="files_confirm_delete">حذف «%1$s» نهائيًا؟ لا يمكن التراجع عن ذلك.</string>
     <string name="files_confirm_delete_tree">حذف «%1$s» وكل ما فيه نهائيًا؟ قد يؤدي الفشل إلى حذف جزء فقط من المجلد. لا يمكن التراجع عن ذلك.</string>
-    <string name="files_upload_warning">تحقق من المجلد واختر اسمًا غير مستخدم للرفع إلى الكمبيوتر. قد يترك انقطاع الرفع ملفًا جديدًا غير مكتمل.</string>
+    <string name="files_upload_warning">يتوقف الرفع إذا ظهر اسم مطابق في قائمة المجلد. اختر اسمًا آخر عندئذ. قد يُستبدل ملف لم يظهر في القائمة أو أُنشئ بعد التحقق، أو يظل غير مكتمل.</string>
+    <string name="files_phone_upload_warning">قد يُستبدل ملف موجود بهذا الاسم. إذا انقطع الرفع، فقد يظل الملف في الوجهة غير مكتمل.</string>
     <string name="files_leave_title">إنهاء جلسة الملفات؟</string>
     <string name="files_leave_warning">ستتوقف العملية. قد يبقى ملف جزئي أو تغيير غير مؤكد. لن تُعاد أي عملية تلقائيًا.</string>
     <string name="files_leave">إنهاء الجلسة</string>

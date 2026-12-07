@@ -140,8 +140,8 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
         return entries[index].name
     }
 
-    /** index == null retries all unfinished items after one explicit reconnect/authentication. */
-    suspend fun retry(index: Int? = null): Boolean {
+    /** A single upload can retry under a different name using its retained source grant. */
+    suspend fun retry(index: Int? = null, uploadName: String? = null): Boolean {
         if (!awaitIdleJobCompletion()) return false
         synchronized(lock) {
             if (disposed || single || mutable.value.pending || task?.isCompleted == false || (tree == null && upload == null)) return false
@@ -149,7 +149,14 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
         try { controller.reserveBatch(true) } catch (_: Exception) { return false }
         val accepted = synchronized(lock) {
             if (disposed || task?.isCompleted == false) false else {
-                val accepted = if (index == null) model?.retryAll() == true else model?.retry(index) == true
+                val accepted = if (uploadName != null) {
+                    val source = upload
+                    if (source != null && controller.validUploadName(path, uploadName) &&
+                        model?.retry(index ?: 0, name = uploadName) == true) {
+                        upload = source.first to uploadName
+                        true
+                    } else false
+                } else if (index == null) model?.retryAll() == true else model?.retry(index) == true
                 if (accepted) mutable.value = requireNotNull(model).state
                 accepted
             }

@@ -136,10 +136,14 @@ fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modif
     fun downloadItems(entries: List<RemoteFile>) {
         if (!state.sftp && entries.any { it.directory }) downloadConfirmation = entries else beginDownloads(entries)
     }
-    fun retry(index: Int) { scope.launch {
-        if (batch.singleDocument) controller.batch.prepareSingleRetry(index)?.let { createBatchDocument.launch(it) }
-        else controller.batch.retry(index)
-    } }
+    var uploadRetry by remember(controller) { mutableStateOf<Int?>(null) }
+    fun retry(index: Int) {
+        if (batch.uploading) uploadRetry = index
+        else scope.launch {
+            if (batch.singleDocument) controller.batch.prepareSingleRetry(index)?.let { createBatchDocument.launch(it) }
+            else controller.batch.retry(index)
+        }
+    }
     var selected by remember(controller) { mutableStateOf<RemoteFile?>(null) }
     var leaving by remember(controller) { mutableStateOf(false) }
     val createDocument = key(controller) {
@@ -221,7 +225,7 @@ fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modif
                         Text(stringResource(R.string.tools_batch_progress, batch.completed, batch.rows.size,
                             Formatter.formatShortFileSize(context, batch.bytes)))
                         LinearProgressIndicator(progress = { batch.completed.toFloat() / batch.rows.size }, modifier = Modifier.fillMaxWidth())
-                        if (!batch.singleDocument && !batch.pending && batch.rows.any { it.status in setOf(DownloadStatus.Failed, DownloadStatus.Cancelled, DownloadStatus.Paused) }) {
+                        if (!batch.uploading && !batch.singleDocument && !batch.pending && batch.rows.any { it.status in setOf(DownloadStatus.Failed, DownloadStatus.Cancelled, DownloadStatus.Paused) }) {
                             TextButton(onClick = { scope.launch { controller.batch.retry() } }, enabled = !state.busy && !state.batchBusy && state.confirmation == null) {
                                 Text(stringResource(R.string.review_retry_all))
                             }
@@ -406,6 +410,35 @@ fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modif
         )
     }
 
+    uploadRetry?.let { index ->
+        batch.rows.getOrNull(index)?.let { row ->
+            var name by remember(index, row.name) { mutableStateOf(row.name) }
+            AlertDialog(
+                onDismissRequest = { uploadRetry = null },
+                title = { Text(stringResource(R.string.transfer_retry_title)) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
+                            label = { Text(stringResource(R.string.files_name)) }, modifier = Modifier.fillMaxWidth())
+                        Text(stringResource(R.string.transfer_retry_warning))
+                        Text(stringResource(R.string.files_upload_warning))
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { scope.launch {
+                        if (controller.batch.retry(index, uploadName = name)) uploadRetry = null
+                    } }, enabled = !state.busy && !state.batchBusy && controller.validUploadName(state.path, name),
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.transfer_retry)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { uploadRetry = null }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.transfer_cancel))
+                    }
+                },
+            )
+        }
+    }
+
     state.confirmation?.let { request ->
         var name by remember(request) { mutableStateOf(request.name) }
         val title = when (request.change) {
@@ -450,7 +483,7 @@ fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modif
                             modifier = Modifier.fillMaxWidth(),
                         )
                         if (request.change == FileChange.Upload) {
-                            Text(stringResource(R.string.files_upload_warning))
+                            Text(stringResource(if (state.androidPhone) R.string.files_phone_upload_warning else R.string.files_upload_warning))
                         }
                     }
                     state.message?.let { message ->
@@ -481,7 +514,7 @@ fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modif
                 ) {
                     Text(
                         stringResource(
-                            if (request.change == FileChange.Upload) R.string.files_upload_confirm else R.string.files_confirm,
+                            if (request.change == FileChange.Upload && state.androidPhone) R.string.files_upload_confirm else R.string.files_confirm,
                         ),
                     )
                 }

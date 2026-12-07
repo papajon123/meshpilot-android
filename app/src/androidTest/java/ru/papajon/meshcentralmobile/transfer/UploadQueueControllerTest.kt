@@ -124,7 +124,7 @@ class UploadQueueControllerTest {
         assertNull(withTimeoutOrNull(100) { relay.sent.receive() })
     }
 
-    @Test fun cancelWaitsForAckAndAConfirmedRemoval() = runBlocking {
+    @Test fun cancelWaitsForAckAndRefreshesWithoutClaimingRemoval() = runBlocking {
         val result = async(Dispatchers.IO) {
             controller.uploadQueued(contentUri(byteArrayOf(1, 2, 3)), "cancelled.bin", "/tmp") {}
         }
@@ -138,7 +138,7 @@ class UploadQueueControllerTest {
         val readback = nextJson()
         assertEquals("ls", readback.getString("action"))
         listing(readback.getInt("reqid"), "[]")
-        assertEquals(TransferOutcome.Cancelled(partialRemote = false), withTimeout(3_000) { result.await() })
+        assertEquals(TransferOutcome.Cancelled(partialRemote = true), withTimeout(3_000) { result.await() })
         waitFor { !controller.state.value.busy }
     }
 

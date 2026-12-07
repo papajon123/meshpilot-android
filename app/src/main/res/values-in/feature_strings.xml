@@ -110,7 +110,8 @@
     <string name="files_exists">Nama ini sudah ada. Pilih nama lain.</string>
     <string name="files_confirm_delete">Hapus “%1$s” secara permanen? Ini tidak dapat dibatalkan.</string>
     <string name="files_confirm_delete_tree">Hapus “%1$s” dan semua isinya secara permanen? Jika gagal, hanya sebagian folder yang mungkin terhapus. Ini tidak dapat dibatalkan.</string>
-    <string name="files_upload_warning">Periksa folder dan pilih nama yang belum digunakan untuk mengunggah ke komputer. Unggahan yang terputus dapat meninggalkan file baru yang tidak lengkap.</string>
+    <string name="files_upload_warning">Unggahan berhenti jika daftar folder menampilkan nama yang sama. Pilih nama lain jika itu terjadi. File yang tidak tercantum atau dibuat setelah pemeriksaan masih dapat tergantikan atau menjadi tidak lengkap.</string>
+    <string name="files_phone_upload_warning">File yang sudah ada dengan nama ini dapat tergantikan. Jika unggahan terputus, file tujuan mungkin tidak lengkap.</string>
     <string name="files_leave_title">Akhiri sesi file?</string>
     <string name="files_leave_warning">Operasi akan berhenti. File parsial atau perubahan yang belum dikonfirmasi mungkin tertinggal. Tidak ada yang akan dicoba ulang secara otomatis.</string>
     <string name="files_leave">Akhiri sesi</string>

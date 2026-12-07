@@ -110,7 +110,8 @@
     <string name="files_exists">Bu ad zaten var. Farklı bir ad seçin.</string>
     <string name="files_confirm_delete">“%1$s” kalıcı olarak silinsin mi? Bu geri alınamaz.</string>
     <string name="files_confirm_delete_tree">“%1$s” ve içindeki her şey kalıcı olarak silinsin mi? Bir hata, klasörün yalnızca bir kısmının silinmesine yol açabilir. Bu geri alınamaz.</string>
-    <string name="files_upload_warning">Klasörü kontrol edin ve bilgisayara yüklemek için kullanılmayan bir ad seçin. Yükleme kesilirse yeni dosya eksik kalabilir.</string>
+    <string name="files_upload_warning">Klasör listesinde aynı ad görünürse yükleme durur. Bu durumda başka bir ad seçin. Listede görünmeyen veya denetimden sonra oluşturulan bir dosya yine de değiştirilebilir ya da eksik kalabilir.</string>
+    <string name="files_phone_upload_warning">Bu ada sahip mevcut bir dosya değiştirilebilir. Yükleme kesilirse hedef dosya eksik kalabilir.</string>
     <string name="files_leave_title">Dosya oturumu sonlandırılsın mı?</string>
     <string name="files_leave_warning">İşlem duracak. Kısmi bir dosya veya doğrulanmamış bir değişiklik kalmış olabilir. Hiçbir şey otomatik olarak yeniden denenmeyecek.</string>
     <string name="files_leave">Oturumu sonlandır</string>

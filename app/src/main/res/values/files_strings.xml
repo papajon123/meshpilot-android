@@ -57,7 +57,8 @@
     <string name="files_exists">This name already exists. Choose a different name.</string>
     <string name="files_confirm_delete">Permanently delete “%1$s”? This cannot be undone.</string>
     <string name="files_confirm_delete_tree">Permanently delete “%1$s” and everything inside it? A failure can leave only part of the folder deleted. This cannot be undone.</string>
-    <string name="files_upload_warning">Check the folder and choose a free name for computer uploads. An interrupted upload may leave a partial new file.</string>
+    <string name="files_upload_warning">The upload stops if the folder list shows a matching name. Choose another name in that case. A file omitted from the list or created after the check can still be replaced or left incomplete.</string>
+    <string name="files_phone_upload_warning">An existing file with this name may be replaced. If the upload is interrupted, the destination may be incomplete.</string>
     <string name="files_leave_title">End the file session?</string>
     <string name="files_leave_warning">The operation will stop. A partial file or an unconfirmed change may remain. Nothing will be retried automatically.</string>
     <string name="files_leave">End session</string>

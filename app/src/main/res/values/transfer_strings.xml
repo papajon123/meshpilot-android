@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">Clear finished</string>
     <string name="transfer_close">Close</string>
     <string name="transfer_retry_title">Retry upload?</string>
-    <string name="transfer_retry_warning">The upload starts again from the beginning. Choose a free name for computer uploads.</string>
+    <string name="transfer_retry_warning">The upload starts again from the beginning.</string>
     <string name="transfer_partial_remote">A partial or replaced remote file may remain. Inspect it before retrying.</string>
     <string name="transfer_upload_failed">The upload stopped with an unexpected error. The session ended; check the remote file before retrying.</string>
 

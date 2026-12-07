@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">Borrar finalizadas</string>
     <string name="transfer_close">Cerrar</string>
     <string name="transfer_retry_title">¿Reintentar la subida?</string>
-    <string name="transfer_retry_warning">La subida empezará desde el principio. Elige un nombre libre para subir el archivo al ordenador.</string>
+    <string name="transfer_retry_warning">La subida empezará desde el principio.</string>
     <string name="transfer_partial_remote">Puede quedar un archivo remoto parcial o reemplazado. Revísalo antes de reintentar.</string>
     <string name="transfer_upload_failed">La subida se detuvo con un error inesperado. La sesión terminó; revisa el archivo remoto antes de reintentar.</string>
 

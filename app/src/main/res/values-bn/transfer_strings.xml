@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">সম্পন্ন সাফ করুন</string>
     <string name="transfer_close">বন্ধ করুন</string>
     <string name="transfer_retry_title">আপলোড আবার চেষ্টা করবেন?</string>
-    <string name="transfer_retry_warning">আপলোড শুরু থেকে হবে। কম্পিউটারে আপলোডের জন্য অব্যবহৃত নাম বেছে নিন।</string>
+    <string name="transfer_retry_warning">আপলোড শুরু থেকে হবে।</string>
     <string name="transfer_partial_remote">আংশিক বা প্রতিস্থাপিত রিমোট ফাইল থাকতে পারে। আবার চেষ্টার আগে তা দেখুন।</string>
     <string name="transfer_upload_failed">আপলোড অপ্রত্যাশিত ত্রুটিতে থেমেছে। সেশন শেষ হয়েছে; আবার চেষ্টার আগে রিমোট ফাইল দেখুন।</string>
 

@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -13,6 +14,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -104,6 +106,63 @@ class UploadDestinationTest(private val protocol: RelayProtocol) {
         assertOriginal()
     }
 
+    @Test fun closingDuringListingPublicationBlocksTheOpen() = runBlocking {
+        val result = async { controller.uploadQueued(contentUri(), ALTERNATE, DIRECTORY) }
+        val listing = relay.next("ls")
+        // Resume inline when the listing is published, before its handler can open the file.
+        val closing = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            await { state -> state.entries.any { it.name == ORIGINAL } }
+            controller.close()
+        }
+        relay.replyToListing(listing)
+        withTimeout(5_000) { closing.join() }
+        assertEquals(TransferOutcome.Cancelled(partialRemote = false), withTimeout(5_000) { result.await() })
+        await { !it.connected }
+        assertOriginal()
+    }
+
+    @Test fun listingReplyDeliveredAfterCloseCannotStartUpload() = runBlocking {
+        val result = async { controller.uploadQueued(contentUri(), ALTERNATE, DIRECTORY) }
+        val listing = relay.next("ls")
+        controller.close()
+        relay.replyToListing(listing)
+        assertEquals(TransferOutcome.Cancelled(partialRemote = false), withTimeout(5_000) { result.await() })
+        await { !it.connected }
+        assertOriginal()
+    }
+
+    @Test fun documentPickerUploadCanRetryLateConflictWithTheSameUriAndADifferentName() = runBlocking {
+        val source = FixtureDocumentsProvider.addForTest(context, ORIGINAL, replacement, true, true)
+        try {
+            assertEquals("content", source.scheme)
+            assertTrue(controller.prepareUpload())
+            controller.uploadChosen(source)
+            val confirmation = requireNotNull(await { it.confirmation != null }.confirmation)
+            assertEquals(source, confirmation.source)
+            controller.confirm(ORIGINAL)
+            relay.replyToListing(relay.next("ls")) // The conflict is discovered after confirming.
+            relay.replyToListing(relay.next("ls")) // The finished batch refreshes the folder.
+            await { !it.batchBusy }
+            assertEquals(DownloadStatus.Failed, controller.batch.state.value.rows.single().status)
+            assertOriginal()
+
+            assertTrue(controller.batch.retry(0, uploadName = ALTERNATE))
+            relay.replyToListing(relay.next("ls"))
+            val upload = relay.next("upload")
+            assertEquals(ALTERNATE, upload.getString("name"))
+            completeUpload(upload, replacement)
+            relay.replyToListing(relay.next("ls"))
+            await { !it.batchBusy }
+            val row = controller.batch.state.value.rows.single()
+            assertEquals(ALTERNATE, row.name)
+            assertEquals(DownloadStatus.Succeeded, row.status)
+            assertArrayEquals(sha256(replacement), sha256(File(directory, ALTERNATE).readBytes()))
+            assertOriginal(ORIGINAL, ALTERNATE)
+        } finally {
+            FixtureDocumentsProvider.resetForTest(context)
+        }
+    }
+
     @Test fun interruptedCheckLeavesOriginalAndFreshConnectionChecksAgain() = runBlocking {
         val first = async { controller.uploadQueued(contentUri(), ORIGINAL, DIRECTORY) }
         relay.next("ls")
@@ -130,6 +189,22 @@ class UploadDestinationTest(private val protocol: RelayProtocol) {
         relay.replyToListing(relay.next("ls"))
         await { !it.busy }
         assertOriginal()
+    }
+
+    @Test fun cancellationAckAndIncompleteListingDoNotConfirmCleanup() = runBlocking {
+        relay.keepFileOnCancel = true
+        val result = async { controller.uploadQueued(contentUri(), ALTERNATE, DIRECTORY) }
+        relay.replyToListing(relay.next("ls"))
+        val upload = relay.next("upload")
+        relay.uploadEvent("uploadstart", upload)
+        relay.nextChunk()
+        controller.cancel()
+        relay.next("uploadcancel")
+        relay.uploadEvent("uploadcancel", upload)
+        relay.replyToListing(relay.next("ls"), JSONArray())
+        assertEquals(TransferOutcome.Cancelled(partialRemote = true), withTimeout(5_000) { result.await() })
+        assertEquals(UiText.resource(R.string.files_change_unverified), controller.state.value.message)
+        assertOriginal(ORIGINAL, ALTERNATE)
     }
 
     @Test fun alternativeWriteFailureLeavesOriginalEvenIfTheNextAttemptUsesItsName() = runBlocking {
@@ -203,6 +278,7 @@ class UploadDestinationTest(private val protocol: RelayProtocol) {
         private val sent = Channel<RelayFrame>(16)
         override val incoming = frames.receiveAsFlow()
         private var destination: File? = null
+        var keepFileOnCancel = false
 
         override fun connect() { state.value = RelayStatus(RelayPhase.Connected) }
         override fun close() { state.value = RelayStatus(RelayPhase.Closed) }
@@ -215,7 +291,10 @@ class UploadDestinationTest(private val protocol: RelayProtocol) {
                     val existing = directory.listFiles()!!.firstOrNull { it.name.equals(name, ignoreCase = true) }
                     destination = (existing ?: File(directory, name)).apply { writeBytes(byteArrayOf()) }
                 }
-                "uploadcancel" -> { requireNotNull(destination).delete(); destination = null }
+                "uploadcancel" -> {
+                    if (!keepFileOnCancel) requireNotNull(destination).delete()
+                    destination = null
+                }
                 "uploaddone" -> destination = null
                 "ls", "download" -> Unit
                 else -> error("Unexpected file command: $value")

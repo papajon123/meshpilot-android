@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">مسح المنتهي</string>
     <string name="transfer_close">إغلاق</string>
     <string name="transfer_retry_title">إعادة محاولة الرفع؟</string>
-    <string name="transfer_retry_warning">سيبدأ الرفع من جديد. اختر اسمًا غير مستخدم للرفع إلى الكمبيوتر.</string>
+    <string name="transfer_retry_warning">سيبدأ الرفع من جديد.</string>
     <string name="transfer_partial_remote">قد يبقى ملف بعيد جزئي أو مستبدل. افحصه قبل إعادة المحاولة.</string>
     <string name="transfer_upload_failed">توقف الرفع بخطأ غير متوقع. انتهت الجلسة؛ افحص الملف البعيد قبل إعادة المحاولة.</string>
 

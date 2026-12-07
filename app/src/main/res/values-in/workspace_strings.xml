@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">Pilih folder untuk %1$d file bersama.</string>
     <string name="workspace_send_here">Kirim ke folder ini</string>
     <string name="workspace_confirm_share">Konfirmasi transfer file</string>
-    <string name="workspace_share_overwrite">Unggahan ke komputer memerlukan nama yang belum digunakan. Transfer yang terputus dapat meninggalkan file baru yang tidak lengkap. Jika Android menghentikan aplikasi, bagikan kembali file tersebut.</string>
+    <string name="workspace_share_overwrite">Jika Android menghentikan aplikasi, bagikan kembali file tersebut.</string>
     <string name="workspace_background_unavailable">Android tidak mengizinkan layanan transfer dimulai. Buka kembali aplikasi dan coba lagi.</string>
     <string name="workspace_transfers_count">Transfer · %1$d</string>
     <string name="workspace_share_destination">%1$d file siap. Pilih komputer, lalu buka File atau SFTP.</string>

@@ -390,7 +390,7 @@ class FilesControllerTest {
         val readback = nextJson()
         listing(readback.getInt("reqid"), "[]")
         waitFor { !controller.state.value.busy }
-        assertEquals(UiText.resource(R.string.files_change_verified), controller.state.value.message)
+        assertEquals(UiText.resource(R.string.files_change_unverified), controller.state.value.message)
     }
 
     private fun cacheFile(): File = File.createTempFile("files-test-", ".bin",
