@@ -981,11 +981,13 @@ class MeshCentralClient(
         val operation = CredentialOperation(source ?: profileCredentialOperation)
         // A continuation or reconnect belongs to the original attempt, even if another
         // vault instance writes credentials while the user is completing authentication.
-        val record = (if (continuing) sessionCredentialRecord else secureVault.snapshotCredentials(operation))
-            ?: return
+        val previousRecord = if (continuing) sessionCredentialRecord ?: return else null
         if (baseUrl != parsed || sessionUsername != user) closeChats()
         if (baseUrl != parsed) configureServer(serverUrl)
         disconnectControl(manual = true)
+        // A preceding save may finish just before cancellation. Capture that result as part
+        // of the new attempt instead of treating our own preceding write as a conflict.
+        val record = previousRecord ?: secureVault.snapshotCredentials(operation) ?: return
         val previousUser = sessionUsername
         if (previousUser != user) {
             if (previousUser != null) rememberedDeviceRevision.incrementAndGet()
