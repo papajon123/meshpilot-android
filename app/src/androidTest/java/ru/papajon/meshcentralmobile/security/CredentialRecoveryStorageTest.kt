@@ -279,13 +279,87 @@ class CredentialRecoveryStorageTest {
         val firstCredentials = checkNotNull(vault.readCredentials(server, operation))
         val noKey = checkNotNull(vault.readLoginKey(server, operation))
         writer.saveCredentials("fixture-b", "synthetic", server)
-        assertTrue(vault.whileSignInRecordsCurrent(firstCredentials, noKey) { true } == null)
+        assertTrue(vault.whileSignInRecordsCurrent(firstCredentials.record, noKey) { true } == null)
 
         val currentCredentials = checkNotNull(vault.readCredentials(server, operation))
         writer.saveLoginKey(server, "replacement-fixture-key")
-        assertTrue(vault.whileSignInRecordsCurrent(currentCredentials, noKey) { true } == null)
+        assertTrue(vault.whileSignInRecordsCurrent(currentCredentials.record, noKey) { true } == null)
         val currentKey = checkNotNull(vault.readLoginKey(server, operation))
-        assertTrue(vault.whileSignInRecordsCurrent(currentCredentials, currentKey) { true } == true)
+        assertTrue(vault.whileSignInRecordsCurrent(currentCredentials.record, currentKey) { true } == true)
+    }
+
+    @Test fun onlyAnAcceptedWriteCarriesApprovalToTheExactNextRecord() {
+        val operation = CredentialOperation()
+        val challenge = "fixture-challenge"
+        val writer = SecureVault(context, "fixture", name)
+        val original = checkNotNull(vault.snapshotCredentials(operation))
+        val accepted = checkNotNull(vault.saveAcceptedCredentials(
+            "fixture-a", "synthetic", server, original, operation, challenge, explicit = true,
+        ) { true })
+        assertTrue(writer.hasExplicitSignInProof(challenge, server))
+        assertFalse(writer.hasExplicitSignInProof(challenge, "https://another.example/"))
+        assertFalse(SecureVault(context, "other-fixture", name).hasExplicitSignInProof(challenge, server))
+
+        val refreshed = checkNotNull(vault.saveAcceptedCredentials(
+            "fixture-a", "synthetic", server, accepted, operation, challenge, explicit = false,
+        ) { true })
+        assertFalse(accepted.stored == refreshed.stored)
+        assertTrue(writer.hasExplicitSignInProof(challenge, server))
+
+        writer.saveCredentials("fixture-b", "synthetic-other", server)
+        assertFalse(vault.hasExplicitSignInProof(challenge, server))
+        assertTrue(vault.getCredentials(server)?.username == "fixture-b")
+        assertTrue(vault.saveAcceptedCredentials(
+            "fixture-a", "synthetic", server, refreshed, operation, challenge, explicit = true,
+        ) { true } == null)
+        assertTrue(vault.getCredentials(server)?.username == "fixture-b")
+        assertFalse(vault.hasExplicitSignInProof(challenge, server))
+    }
+
+    @Test fun deletionInvalidatesAnAcceptanceEvenWhenTheAttemptStartedEmpty() {
+        val operation = CredentialOperation()
+        val challenge = "fixture-challenge"
+        val empty = checkNotNull(vault.snapshotCredentials(operation))
+        val writer = SecureVault(context, "fixture", name)
+        writer.saveCredentials("fixture-b", "synthetic", server)
+        writer.clearCredentials()
+        assertTrue(vault.saveAcceptedCredentials(
+            "fixture-a", "synthetic", server, empty, operation, challenge, explicit = true,
+        ) { true } == null)
+        assertTrue(vault.getCredentials(server) == null)
+        assertFalse(vault.hasExplicitSignInProof(challenge, server))
+    }
+
+    @Test fun failedCredentialEncryptionLeavesThePreviousRecordAndProofTogether() {
+        val operation = CredentialOperation()
+        val challenge = "fixture-challenge"
+        val unavailable = AtomicBoolean(false)
+        val material = KeyGenerator.getInstance("AES").generateKey()
+        val keys = VaultKeyAccess({
+            if (unavailable.get()) throw ProviderException("Synthetic unavailability")
+            material
+        }, { error("Unexpected key creation") }, false)
+        val reader = SecureVault(context, "fixture", name, false, keys)
+        val writer = SecureVault(context, "fixture", name, false, keys)
+        val empty = checkNotNull(writer.snapshotCredentials(operation))
+        val accepted = checkNotNull(writer.saveAcceptedCredentials(
+            "fixture-a", "synthetic", server, empty, operation, challenge, explicit = true,
+        ) { true })
+        unavailable.set(true)
+        try {
+            org.junit.Assert.assertThrows(ProviderException::class.java) {
+                writer.saveAcceptedCredentials(
+                    "fixture-b", "synthetic-other", server, accepted, operation, challenge, explicit = true,
+                ) { true }
+            }
+        } finally {
+            unavailable.set(false)
+        }
+        assertTrue(reader.getCredentials(server)?.username == "fixture-a")
+        assertTrue(reader.hasExplicitSignInProof(challenge, server))
+        writer.clearCredentials()
+        assertTrue(reader.getCredentials(server) == null)
+        assertFalse(reader.hasExplicitSignInProof(challenge, server))
     }
 
     @Test fun closingAnEmptyVaultSaveAlsoPreventsKeyCreation() {

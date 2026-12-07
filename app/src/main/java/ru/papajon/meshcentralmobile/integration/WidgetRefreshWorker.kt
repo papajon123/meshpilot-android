@@ -125,7 +125,9 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
                 }
             }
             val current = SettingsRepository(context)
-            if (current.activeProfileIdState.value != profile.id || current.currentProfile(profile.id) != profile)
+            if (current.activeProfileIdState.value != profile.id || current.currentProfile(profile.id) != profile ||
+                !current.allowsAutomaticSignIn(profile.id)
+            )
                 return@withContext RefreshOutcome.STALE
             // Catalog guard and render both run on LauncherCoordinator's serialized queue.
             if (LauncherCoordinator.refresh(context, ticket, devices)) RefreshOutcome.UPDATED

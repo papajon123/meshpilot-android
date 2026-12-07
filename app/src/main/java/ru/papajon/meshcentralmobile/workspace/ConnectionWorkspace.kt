@@ -325,7 +325,7 @@ class ConnectionWorkspace private constructor(private val application: Applicati
                 ) return@withSelectedProfile
                 owner.configureProfileServer(current.serverUrl, operation,
                     allowsAutomaticSignIn = { settings.allowsAutomaticSignIn(current.id) },
-                    pendingExplicitSignIn = { settings.pendingExplicitSignIn(current.id) },
+                    explicitSignInChallenge = { settings.explicitSignInChallenge(current.id) },
                 )
                 owner.setAllowSelfSignedCertificates(current.trustSelfSignedCertificates)
                 owner.setServerKeyPolicy(current.pinnedSpkiSha256, current.expectedSpkiSha256)

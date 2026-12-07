@@ -126,10 +126,14 @@ class SettingsRepository(context: Context, private val preferencesName: String =
     }
 
     internal fun pendingExplicitSignIn(profileId: String): String? = synchronized(connectionScope) {
-        prefs.getString(explicitSignInKey(profileId), null)?.takeUnless {
-            SecureVault(appContext, profileId).hasExplicitSignInProof(it)
+        explicitSignInChallenge(profileId)?.takeUnless { challenge ->
+            val server = currentProfile(profileId)?.serverUrl
+            server != null && SecureVault(appContext, profileId).hasExplicitSignInProof(challenge, server)
         }
     }
+
+    internal fun explicitSignInChallenge(profileId: String): String? =
+        prefs.getString(explicitSignInKey(profileId), null)
 
     /** Read persisted policy, including changes made by another repository instance. */
     fun currentProfile(id: String): ServerProfile? = loadProfiles().firstOrNull { it.id == id }
@@ -475,8 +479,7 @@ class SettingsRepository(context: Context, private val preferencesName: String =
                 previousProfiles.any { it.id == activeId && !sameAddress(it.serverUrl, profile.serverUrl) }
             ) {
                 // A new endpoint cannot use proof from the previous address.
-                if (pendingExplicitSignIn(activeId) != null) editor.putString(explicitSignInKey(activeId), UUID.randomUUID().toString())
-                else editor.remove(explicitSignInKey(activeId))
+                editor.putString(explicitSignInKey(activeId), UUID.randomUUID().toString())
             }
             val backup = previousProfiles.filterNot { it.id == removedId }.map { previous ->
                 val current = profiles.firstOrNull { it.id == previous.id }

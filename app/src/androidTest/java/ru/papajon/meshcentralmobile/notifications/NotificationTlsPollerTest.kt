@@ -15,6 +15,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.X509ExtendedKeyManager
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.tls.HandshakeCertificates
@@ -27,11 +32,63 @@ import ru.papajon.meshcentralmobile.backup.SettingsBackupRepository
 import ru.papajon.meshcentralmobile.integration.LauncherCoordinator
 import ru.papajon.meshcentralmobile.mesh.tls.spkiSha256
 import ru.papajon.meshcentralmobile.model.ServerProfile
+import ru.papajon.meshcentralmobile.security.CredentialOperation
 import ru.papajon.meshcentralmobile.security.SecureVault
 import ru.papajon.meshcentralmobile.settings.SettingsRepository
 import ru.papajon.meshcentralmobile.testing.fixtureServerSocketFactory
 
 class NotificationTlsPollerTest {
+    @Test fun replacingTheAcceptedRecordStopsAnEnabledPollerBeforeTransport() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val settings = SettingsRepository(context)
+        val originalId = settings.activeProfile.id
+        val profile = settings.createProfile("Notification recovery fixture", "https://archive.example.invalid/", true)
+        val server = "https://notify.example.invalid/"
+        val vault = SecureVault(context, profile.id)
+        val requests = AtomicInteger()
+        val transport = NotificationHttpClient(OkHttpClient.Builder().addInterceptor { chain ->
+            requests.incrementAndGet()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .header("Content-Type", "application/json")
+                .body("""{"items":[],"cursor":0,"resetCursor":false}""".toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build())
+        try {
+            settings.activateProfile(profile.id)
+            settings.updateServerUrl(server)
+            val preferences = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            assertTrue(preferences.edit().putString("server_profiles_v1", "{").commit())
+            val recovered = SettingsRepository(context)
+            recovered.saveServerAddress(server, completeSetup = true)
+            val challenge = checkNotNull(recovered.pendingExplicitSignIn(profile.id))
+            val operation = recovered.credentialOperation(CredentialOperation(), recovered.activeProfile)
+            val record = checkNotNull(vault.snapshotCredentials(operation))
+            assertNotNull(vault.saveAcceptedCredentials(
+                "fixture", "synthetic", server, record, operation, challenge, explicit = true,
+            ) { true })
+            val token = NotificationToken("mcn_0123456789abcdef", "S".repeat(43), "/mobilecompanion/events",
+                System.currentTimeMillis() + 86_400_000, "user/test/fixture")
+            vault.saveScopedSecret(NotificationContract.LABEL, server, checkNotNull(NotificationCodec.encodeToken(token)))
+            val store = checkNotNull(NotificationStore.open(context, profile.id, server, token.userId))
+            store.setEnabled(true)
+            val poller = NotificationPoller(context, profile.id, httpClient = transport)
+            assertEquals(NotificationPollResult.SUCCESS, poller.poll())
+            assertEquals(1, requests.get())
+
+            SecureVault(context, profile.id).saveCredentials("replacement-fixture", "synthetic-other", server)
+            assertEquals(NotificationPollResult.UNAVAILABLE, poller.poll())
+            assertTrue(store.isEnabled())
+            assertEquals(1, requests.get())
+        } finally {
+            transport.close()
+            NotificationController.disableLocal(context, profile.id)
+            NotificationStore.clearProfile(context, profile.id)
+            vault.clearCredentials()
+            settings.activateProfile(originalId)
+            settings.removeProfile(profile.id)
+        }
+    }
+
     @Test fun changingTrustDuringHandshakeCancelsBearerWithoutDisablingNewPolicy() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

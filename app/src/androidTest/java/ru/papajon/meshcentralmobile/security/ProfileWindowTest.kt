@@ -230,6 +230,18 @@ class ProfileWindowTest {
                 assertTrue(server.takeRequest(5, SECONDS)?.getHeader("x-meshauth") != null)
                 compose.waitUntil(7_500) { !client.clientState.value.requiresSignIn }
                 assertTrue(SettingsRepository(context).allowsAutomaticSignIn(restored.id))
+                SecureVault(context, restored.id).saveCredentials("replacement-fixture", "synthetic-other", latest)
+                instrumentation.runOnMainSync { client.logout(clearStoredCredentials = false) }
+                assertFalse(SettingsRepository(context).allowsAutomaticSignIn(restored.id))
+                runBlocking {
+                    LauncherCoordinator.awaitIdle()
+                    LauncherStore(context).publish(restored.id,
+                        LauncherStore.scope(restored.id, latest, "user/test/fixture"),
+                        listOf(MeshDevice("node/test/fixture", "mesh/test/fixture", "Device fixture", conn = 1)),
+                        emptySet(), emptyList())
+                    assertEquals(WidgetRefreshWorker.RefreshOutcome.UNAVAILABLE, WidgetRefreshWorker.runRefresh(context))
+                }
+                assertEquals(2, server.requestCount)
             }
         } finally {
             restoreProfiles(originalId, restored.id, other.id)
@@ -256,16 +268,24 @@ class ProfileWindowTest {
             recovered.saveServerAddress(confirmed, completeSetup = true)
             val previousProof = checkNotNull(recovered.pendingExplicitSignIn(profile.id))
             val operation = recovered.credentialOperation(CredentialOperation(), recovered.activeProfile)
+            val previousRecord = checkNotNull(vault.snapshotCredentials(operation))
 
             recovered.updateServerUrl(changed)
-            assertFalse(vault.saveCredentialsIfCurrent("fixture", "synthetic", confirmed, operation, previousProof) { true })
+            assertNull(vault.saveAcceptedCredentials(
+                "fixture", "synthetic", confirmed, previousRecord, operation, previousProof, explicit = true,
+            ) { true })
             assertFalse(SettingsRepository(context, name).allowsAutomaticSignIn(profile.id))
             val currentProof = checkNotNull(recovered.pendingExplicitSignIn(profile.id))
             assertFalse(previousProof == currentProof)
 
             val currentOperation = recovered.credentialOperation(CredentialOperation(), recovered.activeProfile)
-            assertTrue(vault.saveCredentialsIfCurrent("fixture", "synthetic", changed, currentOperation, currentProof) { true })
+            val currentRecord = checkNotNull(vault.snapshotCredentials(currentOperation))
+            assertNotNull(vault.saveAcceptedCredentials(
+                "fixture", "synthetic", changed, currentRecord, currentOperation, currentProof, explicit = true,
+            ) { true })
             assertTrue(SettingsRepository(context, name).allowsAutomaticSignIn(profile.id))
+            recovered.updateServerUrl(confirmed)
+            assertFalse(SettingsRepository(context, name).allowsAutomaticSignIn(profile.id))
         } finally {
             vault.clearCredentials()
             context.deleteSharedPreferences(name)
