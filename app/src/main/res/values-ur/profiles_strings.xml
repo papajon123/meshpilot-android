@@ -31,4 +31,5 @@
     <string name="profile_empty_title">کوئی سرور پروفائل نہیں</string>
     <string name="profile_empty_description">MeshCentral سے جڑنے کے لیے سرور شامل کریں۔</string>
     <string name="profile_unnamed">بے نام پروفائل</string>
+    <string name="server_confirm_restored_address">پروفائل بیک اپ سے بحال کیا گیا ہے۔ سائن ان کرنے سے پہلے اس کے سرور کے پتے کی تصدیق کریں۔</string>
 </resources>

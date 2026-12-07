@@ -391,7 +391,11 @@ class SecureVault internal constructor(
             // Legacy Keystore can report a failed lookup as an absent alias. Generating over
             // that alias could replace a valid key for any profile, PIN or scoped secret.
             if (!keys.missingIsDefinitive && (keys.hasSeenKey || hasProtectedRecords())) throw MissingVaultKey()
-            operation.whileCurrent(keys.create) ?: throw MissingVaultKey()
+            // Generation is serialized with other uses of the shared alias, but must never
+            // hold a window or profile monitor while the provider runs. The guarded write
+            // below encryption still rejects a cancelled operation.
+            if (operation.whileCurrent { true } == null) throw MissingVaultKey()
+            keys.create()
         }
         keys.hasSeenKey = true
         key

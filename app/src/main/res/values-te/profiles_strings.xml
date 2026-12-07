@@ -31,4 +31,5 @@
     <string name="profile_empty_title">సర్వర్ ప్రొఫైల్‌లు లేవు</string>
     <string name="profile_empty_description">MeshCentralకు కనెక్ట్ కావడానికి సర్వర్ జోడించండి.</string>
     <string name="profile_unnamed">పేరులేని ప్రొఫైల్</string>
+    <string name="server_confirm_restored_address">ప్రొఫైల్ బ్యాకప్ నుంచి పునరుద్ధరించబడింది. సైన్ ఇన్ చేయడానికి ముందు దాని సర్వర్ చిరునామాను నిర్ధారించండి.</string>
 </resources>

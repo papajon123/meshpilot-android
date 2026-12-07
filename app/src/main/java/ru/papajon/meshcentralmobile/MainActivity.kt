@@ -90,12 +90,14 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStart() {
+        ConnectionWorkspace.get(application).refreshProfile(settingsRepository)
         appLockController.onWindowStarted(this, isInPictureInPictureMode)
         super.onStart()
     }
 
     override fun onResume() {
         // This also checks an expired deadline when PiP becomes visible after screen off.
+        ConnectionWorkspace.get(application).refreshProfile(settingsRepository)
         appLockController.onWindowStarted(this, isInPictureInPictureMode)
         super.onResume()
     }

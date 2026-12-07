@@ -22,14 +22,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.takeWhile
 import org.json.JSONObject
 import ru.papajon.meshcentralmobile.R
+import ru.papajon.meshcentralmobile.BuildConfig
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
 import ru.papajon.meshcentralmobile.mesh.MeshDevice
+import ru.papajon.meshcentralmobile.model.ServerProfile
 import ru.papajon.meshcentralmobile.mesh.files.FilesController
 import ru.papajon.meshcentralmobile.security.CredentialScope
 import ru.papajon.meshcentralmobile.security.CredentialOperation
 import ru.papajon.meshcentralmobile.security.SecureVault
 import ru.papajon.meshcentralmobile.settings.SettingsRepository
+import ru.papajon.meshcentralmobile.settings.ServerUrlValidator
 import ru.papajon.meshcentralmobile.terminal.TerminalController
 import ru.papajon.meshcentralmobile.ui.DeviceTab
 import ru.papajon.meshcentralmobile.management.DeviceInspectorController
@@ -300,9 +303,31 @@ class ConnectionWorkspace private constructor(private val application: Applicati
     }
 
     internal fun credentialOperation(owner: MeshCentralClient, settings: SettingsRepository,
-        profile: ru.papajon.meshcentralmobile.model.ServerProfile): CredentialOperation? {
+        profile: ServerProfile): CredentialOperation? {
         if (clearingSession || client !== owner || profileId != profile.id) return null
         return settings.credentialOperation(profileLifetime, profile)
+    }
+
+    internal fun refreshProfile(settings: SettingsRepository) {
+        val selected = settings.refreshSelection()
+        switchProfile(selected.id)
+        configureSelectedProfile(settings, selected)
+    }
+
+    /** Endpoint and trust are applied together from the same authoritative selection. */
+    internal fun configureSelectedProfile(settings: SettingsRepository, expected: ServerProfile) {
+        val owner = client
+        val operation = credentialOperation(owner, settings, expected) ?: return
+        operation.whileCurrent {
+            settings.withSelectedProfile(expected) { current ->
+                if (!current.onboardingCompleted || settings.recoveredServerAddress(current.id) != null ||
+                    ServerUrlValidator.validate(current.serverUrl, BuildConfig.DEBUG && current.allowHttpInDebug) != null
+                ) return@withSelectedProfile
+                owner.configureProfileServer(current.serverUrl, operation)
+                owner.setAllowSelfSignedCertificates(current.trustSelfSignedCertificates)
+                owner.setServerKeyPolicy(current.pinnedSpkiSha256, current.expectedSpkiSha256)
+            }
+        }
     }
 
     fun identityFor(url: String, user: String?): String? = user?.let { "$profileId|${CredentialScope.normalize(url)}|$it" }

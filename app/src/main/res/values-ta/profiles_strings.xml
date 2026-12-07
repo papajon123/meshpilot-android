@@ -31,4 +31,5 @@
     <string name="profile_empty_title">சேவையகச் சுயவிவரங்கள் இல்லை</string>
     <string name="profile_empty_description">MeshCentral உடன் இணைக்க ஒரு சேவையகத்தைச் சேர்க்கவும்.</string>
     <string name="profile_unnamed">பெயரில்லாத சுயவிவரம்</string>
+    <string name="server_confirm_restored_address">சுயவிவரம் காப்புப்பிரதியிலிருந்து மீட்டெடுக்கப்பட்டது. உள்நுழைவதற்கு முன் சேவையக முகவரியை உறுதிசெய்யவும்.</string>
 </resources>

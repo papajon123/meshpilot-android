@@ -97,6 +97,7 @@ fun ServerSettingsScreen(
     initialLoginKey: String? = "",
     onLoginKeySaved: ((String, String) -> Unit)? = null,
     onSaveServer: (suspend (String, String?) -> Boolean)? = null,
+    recoveredAddress: String? = null,
 ) {
     var serverUrl by rememberSaveable(settings.serverUrl, stateSaver = ServerAddressDraftSaver) { mutableStateOf(settings.serverUrl) }
     // Keep a draft bound to its endpoint even when the user edits the address away and back.
@@ -149,6 +150,11 @@ fun ServerSettingsScreen(
                         savedMessageId = null
                     },
                 )
+                if (!recoveredAddress.isNullOrBlank() && !CredentialScope.matches(recoveredAddress, serverUrl)) {
+                    TextButton(onClick = { serverUrl = recoveredAddress; validationMessageId = null }) {
+                        Text(recoveredAddress)
+                    }
+                }
 
                 if (canEditLoginKey) {
                     OutlinedTextField(
@@ -193,7 +199,9 @@ fun ServerSettingsScreen(
                                 onServerUrlSaved(address)
                                 savedMessageId = R.string.server_saved
                             } else if (!saving) {
-                                val changedKey = scopedLoginKey.takeIf { loginKeyDraft != null || addressChanged }
+                                val changedKey = scopedLoginKey.takeIf {
+                                    loginKeyDraft != null || (addressChanged && recoveredAddress == null)
+                                }
                                 saving = true
                                 scope.launch {
                                     try {

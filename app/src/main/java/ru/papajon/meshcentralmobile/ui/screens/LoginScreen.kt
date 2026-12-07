@@ -107,6 +107,7 @@ internal fun LoginScreen(
     storedUsername: String? = null,
     savedSignInNotice: Int? = null,
     canAct: () -> Boolean = { true },
+    canNavigate: () -> Boolean = canAct,
     onStoredCredentialsChanged: () -> Unit = {},
     operation: CredentialOperation? = null,
 ) {
@@ -132,9 +133,9 @@ internal fun LoginScreen(
             }
         },
         onRequestCode = { if (canAct()) meshClient.requestTwoFactorCode(it, operation) },
-        onContinueWithoutSignIn = onContinueWithoutSignIn?.let { action -> { if (canAct()) action() } },
-        onEditServer = { if (canAct()) onEditServer() }, modifier = modifier,
-        onEditServerSettings = { if (canAct()) onEditServerSettings() },
+        onContinueWithoutSignIn = onContinueWithoutSignIn?.let { action -> { if (canNavigate()) action() } },
+        onEditServer = { if (canNavigate()) onEditServer() }, modifier = modifier,
+        onEditServerSettings = { if (canNavigate()) onEditServerSettings() },
     )
     clientState.certificateFailure?.let { failure ->
         ServerCertificateDialog(

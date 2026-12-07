@@ -31,4 +31,5 @@
     <string name="profile_empty_title">ไม่มีโปรไฟล์เซิร์ฟเวอร์</string>
     <string name="profile_empty_description">เพิ่มเซิร์ฟเวอร์เพื่อเชื่อมต่อกับ MeshCentral</string>
     <string name="profile_unnamed">โปรไฟล์ไม่มีชื่อ</string>
+    <string name="server_confirm_restored_address">กู้คืนโปรไฟล์จากข้อมูลสำรองแล้ว โปรดยืนยันที่อยู่เซิร์ฟเวอร์ก่อนลงชื่อเข้าใช้</string>
 </resources>

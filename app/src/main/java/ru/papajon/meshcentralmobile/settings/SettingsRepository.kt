@@ -5,6 +5,8 @@ import ru.papajon.meshcentralmobile.json.optText
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.papajon.meshcentralmobile.model.AppSettings
@@ -27,11 +29,9 @@ class SettingsRepository(context: Context, private val preferencesName: String =
     private val prefs = appContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
     private val connectionScope = synchronized(connectionScopes) { connectionScopes.getOrPut(prefs, ::ConnectionScope) }
 
-    val profilesState = mutableStateOf(loadProfiles())
-    val activeProfileIdState = mutableStateOf(
-        prefs.getString(KEY_ACTIVE_PROFILE, null)?.takeIf { id -> profilesState.value.any { it.id == id } }
-            ?: profilesState.value.first().id,
-    )
+    val profilesState = mutableStateOf(synchronized(connectionScope) { restoreCatalogAddress(); loadProfiles() })
+    val activeProfileIdState = mutableStateOf(selectedProfile(profilesState.value).id)
+    internal val profileGenerationState = mutableLongStateOf(synchronized(connectionScope) { connectionScope.generation })
     val activeProfile: ServerProfile get() = profilesState.value.first { it.id == activeProfileIdState.value }
 
     val settingsState = mutableStateOf(loadSettings())
@@ -49,54 +49,77 @@ class SettingsRepository(context: Context, private val preferencesName: String =
         }
     }
 
-    fun createProfile(name: String, serverUrl: String, onboardingCompleted: Boolean = false): ServerProfile {
-        require(profilesState.value.size < ProfileCatalog.MAX_PROFILES) { "Profile limit reached" }
+    fun createProfile(name: String, serverUrl: String, onboardingCompleted: Boolean = false): ServerProfile = synchronized(connectionScope) {
+        val profiles = loadProfiles()
+        require(profiles.size < ProfileCatalog.MAX_PROFILES) { "Profile limit reached" }
         require(name.isNotBlank() && name.trim().length <= 80) { "Invalid profile name" }
         val profile = ServerProfile(UUID.randomUUID().toString(), name.trim(), serverUrl.trim(),
             onboardingCompleted = onboardingCompleted)
-        persistProfiles(profilesState.value + profile, activeProfileIdState.value)
-        return profile
+        persistProfiles(profiles + profile, selectedProfile(profiles).id)
+        profile
     }
 
     fun activateProfile(id: String): Boolean = synchronized(connectionScope) {
-        if (profilesState.value.none { it.id == id }) return@synchronized false
-        if (id != activeProfileIdState.value) ru.papajon.meshcentralmobile.integration.LauncherCoordinator.activate(appContext, id)
-        if (id != activeProfileIdState.value) SecureVault(appContext, activeProfileIdState.value).rememberedDevice.clear()
-        persistProfiles(profilesState.value, id)
+        val profiles = loadProfiles()
+        if (profiles.none { it.id == id }) return@synchronized false
+        val previousId = selectedProfile(profiles).id
+        if (id != previousId) {
+            ru.papajon.meshcentralmobile.integration.LauncherCoordinator.activate(appContext, id)
+            SecureVault(appContext, previousId).rememberedDevice.clear()
+        }
+        persistProfiles(profiles, id)
         true
     }
 
-    fun renameProfile(id: String, name: String): Boolean {
-        if (name.isBlank() || name.trim().length > 80 || profilesState.value.none { it.id == id }) return false
-        persistProfiles(profilesState.value.map { if (it.id == id) it.copy(name = name.trim()) else it }, activeProfileIdState.value)
-        return true
+    fun renameProfile(id: String, name: String): Boolean = synchronized(connectionScope) {
+        val profiles = loadProfiles()
+        if (name.isBlank() || name.trim().length > 80 || profiles.none { it.id == id }) return@synchronized false
+        persistProfiles(profiles.map { if (it.id == id) it.copy(name = name.trim()) else it }, selectedProfile(profiles).id)
+        true
     }
 
-    fun removeProfile(id: String): Boolean {
-        if (profilesState.value.size <= 1 || profilesState.value.none { it.id == id }) return false
+    fun removeProfile(id: String): Boolean = synchronized(connectionScope) {
+        val profiles = loadProfiles()
+        if (profiles.size <= 1 || profiles.none { it.id == id }) return@synchronized false
         ru.papajon.meshcentralmobile.integration.LauncherCoordinator.clear(appContext, id)
         SecureVault(appContext, id).rememberedDevice.clear()
-        val remaining = profilesState.value.filterNot { it.id == id }
-        val active = activeProfileIdState.value.takeIf { it != id } ?: remaining.first().id
-        if (activeProfileIdState.value == id) ru.papajon.meshcentralmobile.integration.LauncherCoordinator.activate(appContext, active)
+        val remaining = profiles.filterNot { it.id == id }
+        val previousId = selectedProfile(profiles).id
+        val active = previousId.takeIf { it != id } ?: remaining.first().id
+        if (previousId == id) ru.papajon.meshcentralmobile.integration.LauncherCoordinator.activate(appContext, active)
         val editor = prefs.edit()
         prefs.all.keys.filter { it.startsWith("profile_favorites.$id.") }.forEach(editor::remove)
         editor.apply()
         persistProfiles(remaining, active, removedId = id)
-        return true
+        true
     }
 
     fun getSettings(): AppSettings = settingsState.value
 
-    /** A window's copy of profile settings can lag behind another repository instance. */
+    /** A window refreshes its presentation on reentry. Mutations still check the persisted selection. */
+    internal fun refreshSelection(): ServerProfile = synchronized(connectionScope) {
+        restoreCatalogAddress()
+        val profiles = loadProfiles()
+        val profile = selectedProfile(profiles)
+        publishProfiles(profiles, profile.id, loadFavorites(profile))
+        profile
+    }
+
     internal fun credentialOperation(parent: CredentialOperation, profile: ServerProfile): CredentialOperation {
         val generation = synchronized(connectionScope) { connectionScope.generation }
         return CredentialOperation(parent, connectionScope) {
-            connectionScope.generation == generation &&
-                prefs.getString(KEY_ACTIVE_PROFILE, ProfileCatalog.DEFAULT_ID) == profile.id &&
-                sameAddress(prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL).orEmpty(), profile.serverUrl)
+            connectionScope.generation == generation && matchesSelection(profile, selectedProfile(loadProfiles()))
         }
     }
+
+    internal fun <T> withSelectedProfile(expected: ServerProfile, action: (ServerProfile) -> T): T? =
+        synchronized(connectionScope) {
+            val current = selectedProfile(loadProfiles())
+            if (matchesSelection(expected, current)) action(current) else null
+        }
+
+    internal fun recoveredServerAddress(profileId: String): String? =
+        prefs.getString(recoveredAddressKey(profileId), null)
 
     /** Read persisted policy, including changes made by another repository instance. */
     fun currentProfile(id: String): ServerProfile? = loadProfiles().firstOrNull { it.id == id }
@@ -110,48 +133,58 @@ class SettingsRepository(context: Context, private val preferencesName: String =
         return AutoCloseable { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    fun addFavoriteCommand(profileId: String, command: FavoriteCommand): Boolean {
-        val profile = profilesState.value.firstOrNull { it.id == profileId } ?: return false
-        if (!command.valid || profile.favoriteCommands.size >= FavoriteCommand.LIMIT) return false
-        persistProfiles(profilesState.value.map {
-            if (it.id == profileId) it.copy(favoriteCommands = it.favoriteCommands + command) else it
-        }, activeProfileIdState.value)
-        return true
+    fun addFavoriteCommand(profileId: String, command: FavoriteCommand): Boolean = editProfile(profileId) {
+        if (!command.valid || it.favoriteCommands.size >= FavoriteCommand.LIMIT) null
+        else it.copy(favoriteCommands = it.favoriteCommands + command)
     }
 
     fun removeFavoriteCommand(profileId: String, index: Int) {
-        persistProfiles(profilesState.value.map {
-            if (it.id == profileId) it.copy(favoriteCommands = it.favoriteCommands.filterIndexed { i, _ -> i != index }) else it
-        }, activeProfileIdState.value)
+        editProfile(profileId) { it.copy(favoriteCommands = it.favoriteCommands.filterIndexed { i, _ -> i != index }) }
     }
 
-    fun addShortcut(profileId: String, shortcut: CustomShortcut): Boolean {
-        val profile = profilesState.value.firstOrNull { it.id == profileId } ?: return false
-        if (!shortcut.valid || profile.customShortcuts.size >= CustomShortcut.MAX_SHORTCUTS) return false
-        persistProfiles(profilesState.value.map {
-            if (it.id == profileId) it.copy(customShortcuts = it.customShortcuts + shortcut) else it
-        }, activeProfileIdState.value)
-        return true
+    fun addShortcut(profileId: String, shortcut: CustomShortcut): Boolean = editProfile(profileId) {
+        if (!shortcut.valid || it.customShortcuts.size >= CustomShortcut.MAX_SHORTCUTS) null
+        else it.copy(customShortcuts = it.customShortcuts + shortcut)
     }
 
     fun removeShortcut(profileId: String, index: Int) {
-        persistProfiles(profilesState.value.map {
-            if (it.id == profileId) it.copy(customShortcuts = it.customShortcuts.filterIndexed { i, _ -> i != index }) else it
-        }, activeProfileIdState.value)
+        editProfile(profileId) { it.copy(customShortcuts = it.customShortcuts.filterIndexed { i, _ -> i != index }) }
     }
 
-    fun updateServerUrl(url: String) = synchronized(connectionScope) {
-        if (!CredentialScope.matches(activeProfile.serverUrl, url)) {
-            ru.papajon.meshcentralmobile.integration.LauncherCoordinator.clear(appContext, activeProfile.id)
-            SecureVault(appContext, activeProfile.id).rememberedDevice.clear()
+    private fun editProfile(id: String, change: (ServerProfile) -> ServerProfile?): Boolean = synchronized(connectionScope) {
+        val profiles = loadProfiles()
+        val profile = profiles.firstOrNull { it.id == id } ?: return@synchronized false
+        val edited = change(profile) ?: return@synchronized false
+        persistProfiles(profiles.map { if (it.id == id) edited else it }, selectedProfile(profiles).id)
+        true
+    }
+
+    fun updateServerUrl(url: String) {
+        saveServerAddress(url, completeSetup = false)
+    }
+
+    internal fun saveServerAddress(url: String, completeSetup: Boolean) = synchronized(connectionScope) {
+        val expected = activeProfile
+        withSelectedProfile(expected) { current ->
+            if (!sameAddress(current.serverUrl, url)) {
+                ru.papajon.meshcentralmobile.integration.LauncherCoordinator.clear(appContext, current.id)
+                SecureVault(appContext, current.id).rememberedDevice.clear()
+            }
+            updateActiveProfile(confirmAddress = completeSetup) {
+                it.withServerUrl(url).let { updated ->
+                    if (completeSetup) updated.copy(onboardingCompleted = true) else updated
+                }
+            }
         }
         updateActiveProfile { it.withServerUrl(url) }
     }
 
     fun updatePinnedServerKey(spkiSha256: String?) {
         require(spkiSha256 == null || spkiSha256.matches(Regex("[0-9a-f]{64}")))
-        SecureVault(appContext, activeProfile.id).rememberedDevice.clear()
-        updateActiveProfile { it.copy(pinnedSpkiSha256 = spkiSha256, expectedSpkiSha256 = null) }
+        updateActiveProfile {
+            SecureVault(appContext, it.id).rememberedDevice.clear()
+            it.copy(pinnedSpkiSha256 = spkiSha256, expectedSpkiSha256 = null)
+        }
     }
 
     fun completeOnboarding() {
@@ -168,10 +201,12 @@ class SettingsRepository(context: Context, private val preferencesName: String =
     }
 
     fun updateTrustSelfSignedCertificates(enabled: Boolean) {
-        if (activeProfile.trustSelfSignedCertificates != enabled) {
-            SecureVault(appContext, activeProfile.id).rememberedDevice.clear()
+        updateActiveProfile {
+            if (it.trustSelfSignedCertificates != enabled) {
+                SecureVault(appContext, it.id).rememberedDevice.clear()
+            }
+            it.copy(trustSelfSignedCertificates = enabled)
         }
-        updateActiveProfile { it.copy(trustSelfSignedCertificates = enabled) }
     }
 
     fun updateBiometricUnlock(enabled: Boolean) {
@@ -349,6 +384,34 @@ class SettingsRepository(context: Context, private val preferencesName: String =
             prefs.getBoolean(KEY_TRUST_SELF_SIGNED, false)))
     }
 
+    private fun selectedProfile(profiles: List<ServerProfile>): ServerProfile =
+        profiles.firstOrNull { it.id == prefs.getString(KEY_ACTIVE_PROFILE, null) } ?: profiles.first()
+
+    private fun matchesSelection(expected: ServerProfile, current: ServerProfile): Boolean =
+        expected.id == current.id && sameAddress(expected.serverUrl, current.serverUrl) &&
+            sameAddress(prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL).orEmpty(), current.serverUrl)
+
+    private fun recoveredAddressKey(id: String) = "profile_recovered_server.$id"
+
+    /** A recovered catalog is a draft when the last active endpoint disagrees with it. */
+    private fun restoreCatalogAddress() {
+        if (ProfileCatalog.decode(prefs.getString(KEY_PROFILES, null)).isNotEmpty()) return
+        val backup = ProfileCatalog.decode(prefs.getString(KEY_PROFILES_BACKUP, null))
+        if (backup.isEmpty()) return
+        val profile = selectedProfile(backup)
+        val lastActiveId = prefs.getString(KEY_ACTIVE_PROFILE, null)
+        val lastAddress = prefs.getString(KEY_SERVER_URL, null)
+        if (lastActiveId == profile.id && lastAddress != null && sameAddress(profile.serverUrl, lastAddress)) return
+
+        val candidate = recoveredServerAddress(profile.id) ?: lastAddress?.takeIf {
+            lastActiveId == profile.id && ServerUrlValidator.validate(it, allowHttpInDebug = true) == null
+        }.orEmpty()
+        val draft = profile.copy(onboardingCompleted = false, trustSelfSignedCertificates = false,
+            pinnedSpkiSha256 = null, expectedSpkiSha256 = null)
+        persistProfiles(backup.map { if (it.id == profile.id) draft else it }, profile.id, recoveredAddress = candidate,
+            publish = false)
+    }
+
     private fun usesLegacyCatalog(): Boolean =
         ProfileCatalog.decode(prefs.getString(KEY_PROFILES, null)).isEmpty() &&
             ProfileCatalog.decode(prefs.getString(KEY_PROFILES_BACKUP, null)).isEmpty()
@@ -360,22 +423,39 @@ class SettingsRepository(context: Context, private val preferencesName: String =
         return "profile_favorites.${profile.id}.$digest"
     }
 
-    private fun updateActiveProfile(change: (ServerProfile) -> ServerProfile) = synchronized(connectionScope) {
-        val activeId = activeProfileIdState.value
-        if (prefs.getString(KEY_ACTIVE_PROFILE, ProfileCatalog.DEFAULT_ID) != activeId) return@synchronized
-        persistProfiles(loadProfiles().map { if (it.id == activeId) change(it) else it }, activeId)
+    private fun updateActiveProfile(confirmAddress: Boolean = false, change: (ServerProfile) -> ServerProfile) =
+        withSelectedProfile(activeProfile) { profile ->
+            persistProfiles(loadProfiles().map { if (it.id == profile.id) change(it) else it }, profile.id,
+                confirmAddress = confirmAddress)
+        }
+
+    private fun publishProfiles(profiles: List<ServerProfile>, activeId: String, favorites: List<FavoriteLink>) {
+        Snapshot.withMutableSnapshot {
+            profilesState.value = profiles
+            activeProfileIdState.value = activeId
+            profileGenerationState.longValue = connectionScope.generation
+            settingsState.value = loadSettings()
+            favoritesState.value = favorites
+        }
     }
 
-    private fun persistProfiles(profiles: List<ServerProfile>, activeId: String, removedId: String? = null) =
+    private fun persistProfiles(
+        profiles: List<ServerProfile>, activeId: String, removedId: String? = null,
+        confirmAddress: Boolean = false, recoveredAddress: String? = null, publish: Boolean = true,
+    ) =
         synchronized(connectionScope) {
             val profile = profiles.first { it.id == activeId }
             if (prefs.getString(KEY_ACTIVE_PROFILE, ProfileCatalog.DEFAULT_ID) != activeId ||
-                !sameAddress(prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL).orEmpty(), profile.serverUrl)) {
+                !sameAddress(prefs.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL).orEmpty(), profile.serverUrl) ||
+                recoveredAddress != null || (confirmAddress && recoveredServerAddress(activeId) != null)) {
                 connectionScope.generation++
             }
             val old = prefs.getString(KEY_PROFILES, null)
             val favorites = loadFavorites(profile)
             val editor = prefs.edit()
+            if (removedId != null) editor.remove(recoveredAddressKey(removedId))
+            if (recoveredAddress != null) editor.putString(recoveredAddressKey(activeId), recoveredAddress)
+            else if (confirmAddress) editor.remove(recoveredAddressKey(activeId))
             val backup = ProfileCatalog.decode(old).filterNot { it.id == removedId }.map { previous ->
                 val current = profiles.firstOrNull { it.id == previous.id }
                 // Recovery may restore old display metadata, but never resurrect revoked trust or
@@ -394,10 +474,7 @@ class SettingsRepository(context: Context, private val preferencesName: String =
                 .putString(KEY_FAVORITES, JSONArray().apply {
                     favorites.forEach { put(JSONObject().put("name", it.name).put("url", it.url)) }
                 }.toString()).apply()
-            profilesState.value = profiles
-            activeProfileIdState.value = activeId
-            settingsState.value = loadSettings()
-            favoritesState.value = favorites
+            if (publish) publishProfiles(profiles, activeId, favorites)
         }
 
     private fun sameAddress(first: String, second: String) =

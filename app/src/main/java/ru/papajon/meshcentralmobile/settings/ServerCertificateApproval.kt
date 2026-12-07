@@ -12,58 +12,57 @@ internal class ServerCertificateApproval(
     private val settings: SettingsRepository,
     private val appLock: AppLockController,
 ) {
-    private val profileId = settings.activeProfile.id
-    private val serverUrl = settings.activeProfile.serverUrl
+    private val profile = settings.activeProfile
     private var previousPin: String? = null
     var pendingReplacement by mutableStateOf<ServerCertificateFailure?>(null)
         private set
     var pendingForget by mutableStateOf(false)
         private set
 
-    private fun currentProfile(): Boolean = settings.activeProfile.id == profileId &&
-        CredentialScope.matches(serverUrl, settings.activeProfile.serverUrl)
-
-    private fun currentServer(failure: ServerCertificateFailure): Boolean = currentProfile() &&
-        CredentialScope.matches(serverUrl, failure.serverAddress)
+    private fun currentServer(failure: ServerCertificateFailure): Boolean =
+        CredentialScope.matches(profile.serverUrl, failure.serverAddress)
 
     fun requestReplacement(failure: ServerCertificateFailure) {
         if (!currentServer(failure) || failure.kind != ServerCertificateFailureKind.Changed) return
-        previousPin = settings.activeProfile.pinnedSpkiSha256 ?: return
-        pendingReplacement = failure
-        appLock.lockNow() // Fresh PIN/biometric proof, even if the app was already unlocked.
+        settings.withSelectedProfile(profile) { current ->
+            previousPin = current.pinnedSpkiSha256 ?: return@withSelectedProfile
+            pendingReplacement = failure
+            appLock.lockNow() // Fresh PIN/biometric proof, even if the app was already unlocked.
+        }
     }
 
-    fun approve(failure: ServerCertificateFailure): Boolean {
-        if (appLock.isLocked || !currentServer(failure)) return false
+    fun approve(failure: ServerCertificateFailure): Boolean = settings.withSelectedProfile(profile) { current ->
+        if (appLock.isLocked || !currentServer(failure)) return@withSelectedProfile false
         val allowed = when (failure.kind) {
-            ServerCertificateFailureKind.Untrusted -> settings.activeProfile.pinnedSpkiSha256 == null && settings.activeProfile.expectedSpkiSha256 == null
+            ServerCertificateFailureKind.Untrusted -> current.pinnedSpkiSha256 == null && current.expectedSpkiSha256 == null
             ServerCertificateFailureKind.Changed -> pendingReplacement == failure &&
-                previousPin != null && settings.activeProfile.pinnedSpkiSha256 == previousPin
-            ServerCertificateFailureKind.ExpectedKeyConfirmation -> settings.activeProfile.pinnedSpkiSha256 == null &&
-                settings.activeProfile.expectedSpkiSha256 != null && settings.activeProfile.expectedSpkiSha256 == failure.expectedSpkiSha256
+                previousPin != null && current.pinnedSpkiSha256 == previousPin
+            ServerCertificateFailureKind.ExpectedKeyConfirmation -> current.pinnedSpkiSha256 == null &&
+                current.expectedSpkiSha256 != null && current.expectedSpkiSha256 == failure.expectedSpkiSha256
             else -> false
         }
-        if (!allowed) return false
+        if (!allowed) return@withSelectedProfile false
         settings.updatePinnedServerKey(failure.spkiSha256)
         dismiss()
-        return true
-    }
+        true
+    } == true
 
     fun requestForget() {
-        if (!currentProfile()) return
-        previousPin = settings.activeProfile.pinnedSpkiSha256 ?: return
-        pendingForget = true
-        // Otherwise forgetting and then trusting anew could bypass replacement reauthentication.
-        appLock.lockNow()
+        settings.withSelectedProfile(profile) { current ->
+            previousPin = current.pinnedSpkiSha256 ?: return@withSelectedProfile
+            pendingForget = true
+            // Otherwise forgetting and then trusting anew could bypass replacement reauthentication.
+            appLock.lockNow()
+        }
     }
 
-    fun confirmForget(): Boolean {
-        if (appLock.isLocked || !currentProfile() || !pendingForget ||
-            settings.activeProfile.pinnedSpkiSha256 != previousPin) return false
+    fun confirmForget(): Boolean = settings.withSelectedProfile(profile) { current ->
+        if (appLock.isLocked || !pendingForget || current.pinnedSpkiSha256 != previousPin)
+            return@withSelectedProfile false
         settings.updatePinnedServerKey(null)
         dismiss()
-        return true
-    }
+        true
+    } == true
 
     fun dismiss() {
         pendingReplacement = null

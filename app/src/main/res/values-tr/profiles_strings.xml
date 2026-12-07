@@ -31,4 +31,5 @@
     <string name="profile_empty_title">Sunucu profili yok</string>
     <string name="profile_empty_description">MeshCentral’a bağlanmak için bir sunucu ekleyin.</string>
     <string name="profile_unnamed">Adsız profil</string>
+    <string name="server_confirm_restored_address">Profil yedekten geri yüklendi. Oturum açmadan önce sunucu adresini doğrulayın.</string>
 </resources>

@@ -31,4 +31,5 @@
     <string name="profile_empty_title">沒有伺服器設定檔</string>
     <string name="profile_empty_description">新增伺服器以連線至 MeshCentral。</string>
     <string name="profile_unnamed">未命名設定檔</string>
+    <string name="server_confirm_restored_address">此設定檔已從備份還原。請在登入前確認伺服器位址。</string>
 </resources>

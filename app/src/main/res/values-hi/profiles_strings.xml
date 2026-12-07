@@ -31,4 +31,5 @@
     <string name="profile_empty_title">कोई सर्वर प्रोफ़ाइल नहीं</string>
     <string name="profile_empty_description">MeshCentral से जुड़ने के लिए सर्वर जोड़ें।</string>
     <string name="profile_unnamed">बिना नाम की प्रोफ़ाइल</string>
+    <string name="server_confirm_restored_address">प्रोफ़ाइल बैकअप से बहाल की गई है। साइन इन करने से पहले उसका सर्वर पता पक्का करें।</string>
 </resources>

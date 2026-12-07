@@ -303,7 +303,11 @@ class CredentialLifecycleTest {
                     compose.waitUntil(10_000) { client.clientState.value.requiresSignIn }
                     assertTrue(seed.getLoginKey(profile.serverUrl) == "replacement-fixture-key")
                     compose.onNodeWithText(ctx.getString(R.string.login_edit_server)).performScrollTo().performClick()
-                    compose.onNodeWithTag("server-login-key").performScrollTo().performTextReplacement("")
+                    val keyInput = compose.onNodeWithTag("server-login-key")
+                    compose.waitUntil(7_500) {
+                        keyInput.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text.isNotEmpty()
+                    }
+                    keyInput.performScrollTo().performTextReplacement("")
                     save()
                     compose.waitUntil(10_000) { seed.getLoginKey(profile.serverUrl) == null }
                 }

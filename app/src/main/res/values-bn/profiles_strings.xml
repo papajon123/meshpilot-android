@@ -31,4 +31,5 @@
     <string name="profile_empty_title">কোনো সার্ভার প্রোফাইল নেই</string>
     <string name="profile_empty_description">MeshCentral-এ সংযোগ করতে একটি সার্ভার যোগ করুন।</string>
     <string name="profile_unnamed">নামহীন প্রোফাইল</string>
+    <string name="server_confirm_restored_address">প্রোফাইলটি ব্যাকআপ থেকে পুনরুদ্ধার করা হয়েছে। সাইন ইন করার আগে এর সার্ভারের ঠিকানা নিশ্চিত করুন।</string>
 </resources>

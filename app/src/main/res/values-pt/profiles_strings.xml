@@ -31,4 +31,5 @@
     <string name="profile_empty_title">Nenhum perfil de servidor</string>
     <string name="profile_empty_description">Adicione um servidor para se conectar ao MeshCentral.</string>
     <string name="profile_unnamed">Perfil sem nome</string>
+    <string name="server_confirm_restored_address">O perfil foi restaurado a partir de uma cópia de segurança. Confirme o endereço do servidor antes de iniciar sessão.</string>
 </resources>
