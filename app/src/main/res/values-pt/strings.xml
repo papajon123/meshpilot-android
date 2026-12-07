@@ -209,6 +209,8 @@
     <string name="session_options_fullscreen">Tela cheia</string>
     <string name="session_options_leave_fullscreen">Sair da tela cheia</string>
     <string name="login_title">Entrar</string>
+    <string name="login_saved_sign_in_unreadable">Não foi possível ler os dados de login salvos. Entre novamente.</string>
+    <string name="login_saved_sign_in_unavailable">Os dados de login salvos estão temporariamente indisponíveis. Tente reabrir o app ou entre novamente.</string>
     <string name="login_edit_server">Alterar o endereço do servidor</string>
     <string name="login_username">Nome de usuário</string>
     <string name="login_password">Senha ou senha do token</string>

@@ -92,15 +92,16 @@ fun ServerSettingsScreen(
     onForgetServerKey: () -> Unit = {},
     rememberedDeviceExpiresAt: Long? = null,
     onForgetRememberedDevice: () -> Unit = {},
-    initialLoginKey: String = "",
+    initialLoginKey: String? = "",
     onLoginKeySaved: ((String, String) -> Unit)? = null,
 ) {
     var serverUrl by rememberSaveable(settings.serverUrl, stateSaver = ServerAddressDraftSaver) { mutableStateOf(settings.serverUrl) }
     // Keep a draft bound to its endpoint even when the user edits the address away and back.
     // Neither this key nor its scope enters SavedState/Bundle.
-    var loginKey by remember(settings.serverUrl) { mutableStateOf(initialLoginKey) }
+    var loginKeyDraft by remember(settings.serverUrl) { mutableStateOf<String?>(null) }
     var loginKeyServer by remember(settings.serverUrl) { mutableStateOf(settings.serverUrl) }
-    val scopedLoginKey = loginKey.takeIf { CredentialScope.matches(loginKeyServer, serverUrl) }.orEmpty()
+    val scopedLoginKey = (loginKeyDraft ?: initialLoginKey)
+        .takeIf { CredentialScope.matches(loginKeyServer, serverUrl) }.orEmpty()
     var validationMessageId by rememberSaveable { mutableStateOf<Int?>(null) }
     var savedMessageId by rememberSaveable { mutableStateOf<Int?>(null) }
     val validationMessage = validationMessageId?.let { UiText.Resource(it) }
@@ -135,7 +136,7 @@ fun ServerSettingsScreen(
                         serverUrl = input.address
                         if (input.loginKey != null) {
                             loginKeyServer = input.address
-                            loginKey = input.loginKey
+                            loginKeyDraft = input.loginKey
                         }
                         validationMessageId = null
                         savedMessageId = null
@@ -145,7 +146,7 @@ fun ServerSettingsScreen(
                 if (onLoginKeySaved != null) {
                     OutlinedTextField(
                         value = scopedLoginKey,
-                        onValueChange = { if (it.length <= 8192) { loginKeyServer = serverUrl; loginKey = it } },
+                        onValueChange = { if (it.length <= 8192) { loginKeyServer = serverUrl; loginKeyDraft = it } },
                         modifier = Modifier.fillMaxWidth().testTag("server-login-key"),
                         label = { Text(stringResource(R.string.server_login_key_label)) },
                         supportingText = { Text(stringResource(R.string.server_login_key_help)) },
@@ -166,7 +167,10 @@ fun ServerSettingsScreen(
                         validationMessageId = (error as? UiText.Resource)?.id
                         savedMessageId = null
                         if (error == null) {
-                            onLoginKeySaved?.invoke(serverUrl.trim(), scopedLoginKey)
+                            if (loginKeyDraft != null || initialLoginKey != null ||
+                                !CredentialScope.matches(settings.serverUrl, serverUrl)
+                            )
+                                onLoginKeySaved?.invoke(serverUrl.trim(), scopedLoginKey)
                             onServerUrlSaved(serverUrl.trim())
                             savedMessageId = R.string.server_saved
                         }

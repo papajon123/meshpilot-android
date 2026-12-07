@@ -209,6 +209,8 @@
     <string name="session_options_fullscreen">পূর্ণ স্ক্রিন</string>
     <string name="session_options_leave_fullscreen">পূর্ণ স্ক্রিন থেকে বেরোন</string>
     <string name="login_title">সাইন ইন</string>
+    <string name="login_saved_sign_in_unreadable">সংরক্ষিত সাইন-ইন তথ্য পড়া যায়নি। আবার সাইন ইন করুন।</string>
+    <string name="login_saved_sign_in_unavailable">সংরক্ষিত সাইন-ইন তথ্য সাময়িকভাবে পাওয়া যাচ্ছে না। অ্যাপটি আবার খুলে দেখুন অথবা আবার সাইন ইন করুন।</string>
     <string name="login_edit_server">সার্ভারের ঠিকানা বদলান</string>
     <string name="login_username">ব্যবহারকারীর নাম</string>
     <string name="login_password">পাসওয়ার্ড বা টোকেন পাসওয়ার্ড</string>

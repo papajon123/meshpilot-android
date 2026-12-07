@@ -209,6 +209,8 @@
     <string name="session_options_fullscreen">முழுத் திரை</string>
     <string name="session_options_leave_fullscreen">முழுத் திரையிலிருந்து வெளியேறு</string>
     <string name="login_title">உள்நுழை</string>
+    <string name="login_saved_sign_in_unreadable">சேமித்த உள்நுழைவுத் தகவலைப் படிக்க முடியவில்லை. மீண்டும் உள்நுழையவும்.</string>
+    <string name="login_saved_sign_in_unavailable">சேமித்த உள்நுழைவுத் தகவல் தற்காலிகமாகக் கிடைக்கவில்லை. செயலியை மீண்டும் திறக்கவும் அல்லது மீண்டும் உள்நுழையவும்.</string>
     <string name="login_edit_server">சேவையக முகவரியை மாற்று</string>
     <string name="login_username">பயனர் பெயர்</string>
     <string name="login_password">கடவுச்சொல் அல்லது டோக்கன் கடவுச்சொல்</string>

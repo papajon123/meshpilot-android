@@ -209,6 +209,8 @@
     <string name="session_options_fullscreen">تمام‌صفحه</string>
     <string name="session_options_leave_fullscreen">خروج از حالت تمام‌صفحه</string>
     <string name="login_title">ورود</string>
+    <string name="login_saved_sign_in_unreadable">اطلاعات ورود ذخیره‌شده خوانده نشد. دوباره وارد شوید.</string>
+    <string name="login_saved_sign_in_unavailable">اطلاعات ورود ذخیره‌شده موقتاً در دسترس نیست. برنامه را دوباره باز کنید یا دوباره وارد شوید.</string>
     <string name="login_edit_server">تغییر نشانی سرور</string>
     <string name="login_username">نام کاربری</string>
     <string name="login_password">گذرواژه یا گذرواژه توکن</string>

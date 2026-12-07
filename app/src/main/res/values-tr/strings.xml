@@ -209,6 +209,8 @@
     <string name="session_options_fullscreen">Tam ekran</string>
     <string name="session_options_leave_fullscreen">Tam ekrandan çık</string>
     <string name="login_title">Oturum açma</string>
+    <string name="login_saved_sign_in_unreadable">Kayıtlı oturum açma bilgileri okunamadı. Tekrar oturum açın.</string>
+    <string name="login_saved_sign_in_unavailable">Kayıtlı oturum açma bilgilerine geçici olarak erişilemiyor. Uygulamayı yeniden açmayı deneyin veya tekrar oturum açın.</string>
     <string name="login_edit_server">Sunucu adresini değiştir</string>
     <string name="login_username">Kullanıcı adı</string>
     <string name="login_password">Parola veya belirteç parolası</string>

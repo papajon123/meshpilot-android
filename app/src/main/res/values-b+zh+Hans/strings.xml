@@ -207,6 +207,8 @@
     <string name="session_options_fullscreen">全屏</string>
     <string name="session_options_leave_fullscreen">退出全屏</string>
     <string name="login_title">登录</string>
+    <string name="login_saved_sign_in_unreadable">无法读取已保存的登录信息。请重新登录。</string>
+    <string name="login_saved_sign_in_unavailable">已保存的登录信息暂时不可用。请尝试重新打开应用或重新登录。</string>
     <string name="login_edit_server">更改服务器地址</string>
     <string name="login_username">用户名</string>
     <string name="login_password">密码或令牌密码</string>

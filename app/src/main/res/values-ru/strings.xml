@@ -213,6 +213,8 @@
     <string name="session_options_fullscreen">Во весь экран</string>
     <string name="session_options_leave_fullscreen">Выйти из\u00A0полноэкранного режима</string>
     <string name="login_title">Вход</string>
+    <string name="login_saved_sign_in_unreadable">Не удалось прочитать сохранённые данные входа. Войдите снова.</string>
+    <string name="login_saved_sign_in_unavailable">Сохранённые данные входа временно недоступны. Откройте приложение заново или войдите снова.</string>
     <string name="login_edit_server">Изменить адрес сервера</string>
     <string name="login_username">Имя пользователя</string>
     <string name="login_password">Пароль или пароль токена</string>

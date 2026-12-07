@@ -41,7 +41,7 @@ fun OnboardingScreen(
     onServerUrlSaved: (String) -> Unit,
     onAllowHttpInDebugChanged: (Boolean) -> Unit,
     onTrustSelfSignedChanged: (Boolean) -> Unit,
-    initialLoginKey: String = "",
+    initialLoginKey: String? = "",
     onLoginKeySaved: ((String, String) -> Unit)? = null,
 ) {
     ServerSettingsScreen(

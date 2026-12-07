@@ -26,7 +26,6 @@ import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
 import ru.papajon.meshcentralmobile.mesh.MeshDevice
 import ru.papajon.meshcentralmobile.mesh.files.FilesController
-import ru.papajon.meshcentralmobile.model.ProfileCatalog
 import ru.papajon.meshcentralmobile.security.CredentialScope
 import ru.papajon.meshcentralmobile.security.SecureVault
 import ru.papajon.meshcentralmobile.settings.SettingsRepository
@@ -227,7 +226,7 @@ class ConnectionWorkspace private constructor(private val application: Applicati
         private set
     private var networkAvailable = application.getSystemService(ConnectivityManager::class.java).activeNetwork != null
     private var currentNetwork = application.getSystemService(ConnectivityManager::class.java).activeNetwork
-    var credentialVault = vault(profileId)
+    var credentialVault = SecureVault(application, profileId)
         private set
     private val sessionSettings = SettingsRepository(application)
     var client by mutableStateOf(MeshCentralClient(credentialVault, scope,
@@ -275,12 +274,6 @@ class ConnectionWorkspace private constructor(private val application: Applicati
     val selectedSession: OpenSession? get() = sessions.firstOrNull { it.nodeId == selectedDeviceId && it.tab == deviceTab }
     val identity: String? get() = boundIdentity
 
-    private fun vault(id: String) = SecureVault(application, id).also {
-        if (id == ProfileCatalog.DEFAULT_ID) {
-            it.migrateLegacyCredentials(SettingsRepository(application).profilesState.value.first { p -> p.id == id }.serverUrl)
-        }
-    }
-
     fun switchProfile(id: String) {
         if (clearingSession) return
         if (id == profileId) return
@@ -291,7 +284,7 @@ class ConnectionWorkspace private constructor(private val application: Applicati
         client.close()
         profileId = id
         boundIdentity = null
-        credentialVault = vault(id)
+        credentialVault = SecureVault(application, id)
         client = MeshCentralClient(credentialVault, scope,
             requestUserConsent = sessionSettings::currentRequestUserConsent)
         updateAppVisibility(force = true)

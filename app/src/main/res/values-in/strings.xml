@@ -207,6 +207,8 @@
     <string name="session_options_fullscreen">Layar penuh</string>
     <string name="session_options_leave_fullscreen">Keluar dari layar penuh</string>
     <string name="login_title">Masuk</string>
+    <string name="login_saved_sign_in_unreadable">Data login yang tersimpan tidak dapat dibaca. Silakan login lagi.</string>
+    <string name="login_saved_sign_in_unavailable">Data login yang tersimpan untuk sementara tidak tersedia. Coba buka kembali aplikasi atau login lagi.</string>
     <string name="login_edit_server">Ubah alamat server</string>
     <string name="login_username">Nama pengguna</string>
     <string name="login_password">Kata sandi atau kata sandi token</string>

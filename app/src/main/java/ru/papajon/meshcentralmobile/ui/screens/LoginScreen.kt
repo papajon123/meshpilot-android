@@ -43,10 +43,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,6 +67,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.asString
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
@@ -98,14 +103,24 @@ fun LoginScreen(
     onReplaceCertificate: (ServerCertificateFailure) -> Unit = {},
     onDismissCertificate: () -> Unit = meshClient::dismissCertificateFailure,
     onEditServerSettings: () -> Unit = onEditServer,
+    storedUsername: String? = null,
+    savedSignInNotice: Int? = null,
 ) {
-    val storedCredentials = remember(serverUrl) { secureVault.getCredentials(serverUrl) }
+    val coroutineScope = rememberCoroutineScope()
     val clientState by meshClient.clientState.collectAsState()
     LoginContent(
-        clientState = clientState, serverUrl = serverUrl, storedUsername = storedCredentials?.username,
+        clientState = clientState, serverUrl = serverUrl, storedUsername = storedUsername,
+        savedSignInNotice = savedSignInNotice,
         onLogin = { user, password, token -> meshClient.login(serverUrl, user, password, token) },
         onSubmitCode = { code, rememberDevice -> meshClient.submitTwoFactorCode(code, rememberDevice) },
-        onStoredLogin = { meshClient.loginWithStoredCredentials(serverUrl) },
+        onStoredLogin = {
+            val beforeRead = meshClient.clientState.value
+            coroutineScope.launch {
+                val credentials = withContext(Dispatchers.IO) { secureVault.getCredentials(serverUrl) }
+                if (credentials != null && meshClient.clientState.value === beforeRead)
+                    meshClient.login(serverUrl, credentials.username, credentials.password)
+            }
+        },
         onRequestCode = meshClient::requestTwoFactorCode,
         onContinueWithoutSignIn = onContinueWithoutSignIn,
         onEditServer = onEditServer, modifier = modifier,
@@ -135,9 +150,14 @@ internal fun LoginContent(
     onEditServer: () -> Unit = {},
     modifier: Modifier = Modifier,
     onEditServerSettings: () -> Unit = onEditServer,
+    savedSignInNotice: Int? = null,
 ) {
     // An edited endpoint must never inherit the previous server's in-progress credentials.
     var username by rememberSaveable(serverUrl) { mutableStateOf(storedUsername.orEmpty()) }
+    var usernameEdited by rememberSaveable(serverUrl) { mutableStateOf(false) }
+    LaunchedEffect(serverUrl, storedUsername) {
+        if (!usernameEdited && storedUsername != null) username = storedUsername
+    }
     var password by remember(serverUrl) { mutableStateOf("") }
     var token by remember(serverUrl) { mutableStateOf("") }
     var passwordVisible by rememberSaveable(serverUrl) { mutableStateOf(false) }
@@ -195,6 +215,8 @@ internal fun LoginContent(
                 LoginErrorCard(message = error.asString())
             } else if (clientState.connectionState == ConnectionState.Failed) {
                 LoginErrorCard(message = stringResource(R.string.login_status_failed))
+            } else if (savedSignInNotice != null) {
+                LoginErrorCard(message = stringResource(savedSignInNotice))
             }
 
             if (error == MeshAuthDiagnostics.describe(MeshAuthFailure.AccessKeyRequired)) {
@@ -209,7 +231,7 @@ internal fun LoginContent(
                     password = password,
                     passwordVisible = passwordVisible,
                     enabled = !connecting,
-                    onUsernameChange = { username = it },
+                    onUsernameChange = { username = it; usernameEdited = true },
                     onPasswordChange = { password = it },
                     onTogglePasswordVisible = { passwordVisible = !passwordVisible },
                 )

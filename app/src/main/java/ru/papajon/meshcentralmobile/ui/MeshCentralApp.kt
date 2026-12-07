@@ -30,6 +30,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,6 +47,7 @@ import ru.papajon.meshcentralmobile.BuildConfig
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.model.AppDestination
 import ru.papajon.meshcentralmobile.security.SecureVault
+import ru.papajon.meshcentralmobile.security.SavedSignIn
 import ru.papajon.meshcentralmobile.settings.AppLockController
 import ru.papajon.meshcentralmobile.settings.ServerCertificateApproval
 import ru.papajon.meshcentralmobile.ui.screens.ForgetServerKeyDialog
@@ -81,7 +83,9 @@ import ru.papajon.meshcentralmobile.background.FileTransferService
 import androidx.core.content.ContextCompat
 import ru.papajon.meshcentralmobile.notifications.NotificationController
 import ru.papajon.meshcentralmobile.ui.screens.notifications.NotificationSettingsSheet
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.papajon.meshcentralmobile.update.AppUpdateViewModel
 import ru.papajon.meshcentralmobile.ui.components.UpdateConsentDialog
 import ru.papajon.meshcentralmobile.ui.components.UpdateLifecycle
@@ -268,18 +272,28 @@ fun MeshCentralApp(
         }
     }
 
-    // A control client should not ask for the password again on every launch: try the stored
-    // credentials once, and fall back to the sign-in screen only if that fails.
-    LaunchedEffect(meshClient, settings.serverUrl, settings.allowHttpInDebug, settings.onboardingCompleted) {
-        if (settings.onboardingCompleted && serverUrlIsValid && !clientState.socketConnected &&
-            !meshClient.certificateTrustRequired &&
-            profileVault.getCredentials(settings.serverUrl) != null
-        ) {
-            // Install the active profile's complete trust policy before any stored-credential attempt.
-            meshClient.configureServer(settings.serverUrl)
-            meshClient.setAllowSelfSignedCertificates(settings.trustSelfSignedCertificates)
-            meshClient.setServerKeyPolicy(activeProfile.pinnedSpkiSha256, activeProfile.expectedSpkiSha256)
-            meshClient.loginWithStoredCredentials(settings.serverUrl)
+    var storedUsername by remember(meshClient, settings.serverUrl) { mutableStateOf<String?>(null) }
+    var savedSignInNotice by rememberSaveable(activeProfileId, settings.serverUrl) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(meshClient, settings.serverUrl, serverUrlIsValid, settings.onboardingCompleted) {
+        if (!settings.onboardingCompleted || !serverUrlIsValid) return@LaunchedEffect
+        val server = settings.serverUrl
+        val stored = withContext(Dispatchers.IO) { profileVault.restoreCredentials(server) }
+        // A profile may be switched while Keystore is working.
+        if (workspace.clearingSession || workspace.client !== meshClient ||
+            !CredentialScope.matches(meshClient.configuredServerAddress, server)
+        )
+            return@LaunchedEffect
+        when (stored) {
+            is SavedSignIn.Available -> {
+                savedSignInNotice = null
+                storedUsername = stored.credentials.username
+                if (meshClient.canRestoreSignIn) {
+                    meshClient.login(server, stored.credentials.username, stored.credentials.password)
+                }
+            }
+            SavedSignIn.Unreadable -> savedSignInNotice = R.string.login_saved_sign_in_unreadable
+            SavedSignIn.Unavailable -> savedSignInNotice = R.string.login_saved_sign_in_unavailable
+            SavedSignIn.Missing -> Unit
         }
     }
 
@@ -331,10 +345,13 @@ fun MeshCentralApp(
             ru.papajon.meshcentralmobile.ui.screens.session.LockedDesktopPip()
             return
         }
+        val pinLength by produceState<Int?>(initialValue = null, secureVault) {
+            value = withContext(Dispatchers.IO) { runCatching { secureVault.pinLength() }.getOrNull() }
+        }
         LockScreen(
             biometricEnabled = settings.biometricUnlockEnabled,
             pinEnabled = secureVault.hasPin(),
-            pinLength = remember(secureVault) { secureVault.pinLength() },
+            pinLength = pinLength,
             onPinSubmit = appLockController::unlockWithPinAsync,
             onBiometricUnlockRequested = { callback ->
                 onBiometricUnlockRequested { success, error ->
@@ -498,10 +515,21 @@ fun MeshCentralApp(
         )
     }
 
-    if (!settings.onboardingCompleted || !serverUrlIsValid) {
+    val onboarding = !settings.onboardingCompleted || !serverUrlIsValid
+    var initialLoginKey by remember(profileVault, settings.serverUrl, onboarding, editingServer) {
+        mutableStateOf<String?>(null)
+    }
+    LaunchedEffect(profileVault, settings.serverUrl, onboarding, editingServer) {
+        if (onboarding || editingServer) {
+            val server = settings.serverUrl
+            initialLoginKey = withContext(Dispatchers.IO) { profileVault.getAvailableLoginKey(server) }
+        }
+    }
+
+    if (onboarding) {
         OnboardingScreen(
             settings = settings,
-            initialLoginKey = profileVault.getLoginKey(settings.serverUrl).orEmpty(),
+            initialLoginKey = initialLoginKey,
             onLoginKeySaved = { url, key -> profileVault.saveLoginKey(url, key) },
             // Saving the server is the single action of the onboarding flow: it also ends it.
             onServerUrlSaved = { url ->
@@ -518,10 +546,14 @@ fun MeshCentralApp(
         ModalBottomSheet(onDismissRequest = { editingServer = false }) {
             ServerSettingsScreen(
                 settings = settings,
-                initialLoginKey = profileVault.getLoginKey(settings.serverUrl).orEmpty(),
+                initialLoginKey = initialLoginKey,
                 onLoginKeySaved = { url, key ->
-                    if (profileVault.getLoginKey(url).orEmpty() != key) meshClient.logout(clearStoredCredentials = false)
-                    profileVault.saveLoginKey(url, key)
+                    if (!CredentialScope.matches(settings.serverUrl, url)) {
+                        profileVault.saveLoginKey(url, key)
+                    } else if (initialLoginKey.orEmpty() != key) {
+                        meshClient.logout(clearStoredCredentials = false)
+                        profileVault.saveLoginKey(url, key)
+                    }
                 },
                 pinnedSpkiSha256 = activeProfile.pinnedSpkiSha256,
                 onForgetServerKey = certificateApproval::requestForget,
@@ -549,6 +581,8 @@ fun MeshCentralApp(
             meshClient = meshClient,
             secureVault = profileVault,
             serverUrl = settings.serverUrl,
+            storedUsername = storedUsername,
+            savedSignInNotice = savedSignInNotice,
             onContinueWithoutSignIn = { workspace.cancelPendingDestinations(); loginDismissed = true },
             onEditServer = { managingProfiles = true },
             onEditServerSettings = { editingServer = true },

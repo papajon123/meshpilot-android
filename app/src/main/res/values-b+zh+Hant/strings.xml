@@ -207,6 +207,8 @@
     <string name="session_options_fullscreen">全螢幕</string>
     <string name="session_options_leave_fullscreen">結束全螢幕</string>
     <string name="login_title">登入</string>
+    <string name="login_saved_sign_in_unreadable">無法讀取已儲存的登入資訊。請重新登入。</string>
+    <string name="login_saved_sign_in_unavailable">已儲存的登入資訊暫時無法使用。請嘗試重新開啟應用程式或重新登入。</string>
     <string name="login_edit_server">變更伺服器位址</string>
     <string name="login_username">使用者名稱</string>
     <string name="login_password">密碼或權杖密碼</string>

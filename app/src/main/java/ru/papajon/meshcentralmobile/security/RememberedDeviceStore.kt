@@ -32,7 +32,7 @@ class RememberedDeviceStore internal constructor(
 
     @Synchronized
     fun get(serverUrl: String, username: String): Device? {
-        val json = runCatching { read()?.let(::JSONObject) }.getOrElse { clear(); return null } ?: return null
+        val json = readRecord() ?: return null
         val expires = json.optLong("expiresAt", 0)
         val created = json.optLong("createdAt", Long.MAX_VALUE)
         val cookie = json.optText("cookie")
@@ -67,16 +67,22 @@ class RememberedDeviceStore internal constructor(
     /** Restoring the same saved pin at startup is not a new trust approval. */
     @Synchronized
     fun bindTrust(trust: RememberedDeviceTrust?) {
-        val json = runCatching { read()?.let(::JSONObject) }.getOrElse { clear(); return } ?: return
+        val json = readRecord() ?: return
         if (trust == null || decodeTrust(json.optText("trust")) != trust) clear()
     }
 
     /** Switching endpoint/account must destroy the old record, including after a process restart. */
     @Synchronized
     fun bind(serverUrl: String, username: String? = null) {
-        val json = runCatching { read()?.let(::JSONObject) }.getOrElse { clear(); return } ?: return
+        val json = readRecord() ?: return
         if (!CredentialScope.matches(json.optText("server"), serverUrl) ||
             (username != null && json.optText("username") != username.trim())) clear()
+    }
+
+    private fun readRecord(): JSONObject? {
+        // A failure to access Keystore is not evidence that the remembered device is invalid.
+        val payload = runCatching(read).getOrNull() ?: return null
+        return runCatching { JSONObject(payload) }.getOrElse { clear(); null }
     }
 
     companion object {

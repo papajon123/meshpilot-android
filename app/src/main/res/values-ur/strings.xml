@@ -209,6 +209,8 @@
     <string name="session_options_fullscreen">پوری اسکرین</string>
     <string name="session_options_leave_fullscreen">فل اسکرین سے باہر نکلیں</string>
     <string name="login_title">لاگ ان</string>
+    <string name="login_saved_sign_in_unreadable">محفوظ کردہ سائن ان کی معلومات پڑھی نہیں جا سکیں۔ دوبارہ سائن ان کریں۔</string>
+    <string name="login_saved_sign_in_unavailable">محفوظ کردہ سائن ان کی معلومات عارضی طور پر دستیاب نہیں۔ ایپ دوبارہ کھول کر دیکھیں یا دوبارہ سائن ان کریں۔</string>
     <string name="login_edit_server">سرور کا پتہ تبدیل کریں</string>
     <string name="login_username">صارف نام</string>
     <string name="login_password">پاس ورڈ یا ٹوکن پاس ورڈ</string>

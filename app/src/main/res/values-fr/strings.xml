@@ -209,6 +209,8 @@
     <string name="session_options_fullscreen">Plein écran</string>
     <string name="session_options_leave_fullscreen">Quitter le plein écran</string>
     <string name="login_title">Connexion</string>
+    <string name="login_saved_sign_in_unreadable">Les identifiants enregistrés sont illisibles. Connectez-vous de nouveau.</string>
+    <string name="login_saved_sign_in_unavailable">Les identifiants enregistrés sont temporairement indisponibles. Essayez de rouvrir l’application ou connectez-vous de nouveau.</string>
     <string name="login_edit_server">Modifier l’adresse du serveur</string>
     <string name="login_username">Nom d’utilisateur</string>
     <string name="login_password">Mot de passe ou mot de passe du jeton</string>

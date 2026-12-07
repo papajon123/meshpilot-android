@@ -210,6 +210,8 @@
     <string name="session_options_fullscreen">Full screen</string>
     <string name="session_options_leave_fullscreen">Exit full screen</string>
     <string name="login_title">Sign in</string>
+    <string name="login_saved_sign_in_unreadable">Your saved sign-in could not be read. Sign in again.</string>
+    <string name="login_saved_sign_in_unavailable">Your saved sign-in is temporarily unavailable. Try reopening the app or sign in again.</string>
     <string name="login_edit_server">Change server address</string>
     <string name="login_username">Username</string>
     <string name="login_password">Password or token password</string>
