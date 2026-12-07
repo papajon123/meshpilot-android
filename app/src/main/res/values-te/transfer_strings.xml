@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">పూర్తయినవి తొలగించండి</string>
     <string name="transfer_close">మూసివేయండి</string>
     <string name="transfer_retry_title">అప్‌లోడ్‌ను మళ్లీ ప్రయత్నించాలా?</string>
-    <string name="transfer_retry_warning">అప్‌లోడ్ ప్రారంభం నుండి మళ్లీ నడుస్తుంది. ఈ పేరుతో ఉన్న రిమోట్ ఫైల్ భర్తీ చేయబడుతుంది మరియు ఈ ప్రయత్నం అంతరాయమైతే పాక్షికంగా ఉండవచ్చు. కొనసాగించే ముందు నిర్ధారించండి.</string>
+    <string name="transfer_retry_warning">అప్‌లోడ్ మొదటి నుంచి ప్రారంభమవుతుంది.</string>
     <string name="transfer_partial_remote">పాక్షిక లేదా భర్తీ చేయబడిన రిమోట్ ఫైల్ ఉండవచ్చు. మళ్లీ ప్రయత్నించే ముందు దాన్ని చూడండి.</string>
     <string name="transfer_upload_failed">అప్‌లోడ్ ఊహించని లోపంతో ఆగింది. సెషన్ ముగిసింది; మళ్లీ ప్రయత్నించే ముందు రిమోట్ ఫైల్‌ను చూడండి.</string>
 

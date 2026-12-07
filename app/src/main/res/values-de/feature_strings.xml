@@ -110,7 +110,8 @@
     <string name="files_exists">Dieser Name ist bereits vorhanden. Wählen Sie einen anderen Namen.</string>
     <string name="files_confirm_delete">„%1$s“ endgültig löschen? Dies kann nicht rückgängig gemacht werden.</string>
     <string name="files_confirm_delete_tree">„%1$s“ und den gesamten Inhalt endgültig löschen? Bei einem Fehler wird möglicherweise nur ein Teil des Ordners gelöscht. Dies kann nicht rückgängig gemacht werden.</string>
-    <string name="files_upload_warning">Bestätigen Sie Ziel und Namen. Eine vorhandene Datei mit diesem Namen wird ersetzt. Bei einer Unterbrechung kann sie unvollständig sein; das Abbrechen eines Uploads entfernt die Zieldatei. Der Agent kann eine Ersetzung nicht atomar verhindern.</string>
+    <string name="files_upload_warning">Der Upload stoppt, wenn die Ordnerliste einen Eintrag mit diesem Namen zeigt. Wählen Sie dann einen anderen Namen. Eine nicht aufgeführte oder nach der Prüfung erstellte Datei kann weiterhin ersetzt werden oder unvollständig bleiben. Ein Abbruch nach Beginn des Schreibens kann die Zieldatei löschen.</string>
+    <string name="files_phone_upload_warning">Eine vorhandene Datei mit diesem Namen kann ersetzt werden. Wird der Upload unterbrochen, kann die Zieldatei unvollständig bleiben.</string>
     <string name="files_leave_title">Dateisitzung beenden?</string>
     <string name="files_leave_warning">Der Vorgang wird angehalten. Eine unvollständige Datei oder eine unbestätigte Änderung kann zurückbleiben. Nichts wird automatisch wiederholt.</string>
     <string name="files_leave">Sitzung beenden</string>

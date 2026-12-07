@@ -62,7 +62,7 @@ class UploadQueueControllerTest {
         val result = async(Dispatchers.IO) {
             controller.uploadQueued(contentUri(bytes), "target.bin", "/tmp") { progress += it }
         }
-        val upload = nextJson()
+        val upload = openUploadDestination()
         assertEquals("upload", upload.getString("action"))
         val id = upload.getInt("reqid")
         assertTrue(controller.state.value.busy)
@@ -101,7 +101,7 @@ class UploadQueueControllerTest {
         val result = async(Dispatchers.IO) {
             controller.uploadQueued(contentUri(byteArrayOf(1, 2, 3)), "failed.bin", "/tmp") {}
         }
-        val id = nextJson().getInt("reqid")
+        val id = openUploadDestination().getInt("reqid")
         event("uploadstart", id)
         withTimeout(3_000) { relay.sent.receive() }
         relay.frames.send(RelayFrame.Text("""{"action":"uploaderror"}"""))
@@ -114,7 +114,7 @@ class UploadQueueControllerTest {
         val result = async(Dispatchers.IO) {
             controller.uploadQueued(contentUri(byteArrayOf(1, 2, 3)), "cut.bin", "/tmp") {}
         }
-        val id = nextJson().getInt("reqid")
+        val id = openUploadDestination().getInt("reqid")
         event("uploadstart", id)
         withTimeout(3_000) { relay.sent.receive() }
         relay.state.value = RelayStatus(RelayPhase.Failed, UiText.resource(R.string.relay_connection_failed))
@@ -124,11 +124,11 @@ class UploadQueueControllerTest {
         assertNull(withTimeoutOrNull(100) { relay.sent.receive() })
     }
 
-    @Test fun cancelWaitsForAckAndAConfirmedRemoval() = runBlocking {
+    @Test fun cancelWaitsForAckAndRefreshesWithoutClaimingRemoval() = runBlocking {
         val result = async(Dispatchers.IO) {
             controller.uploadQueued(contentUri(byteArrayOf(1, 2, 3)), "cancelled.bin", "/tmp") {}
         }
-        val id = nextJson().getInt("reqid")
+        val id = openUploadDestination().getInt("reqid")
         event("uploadstart", id)
         withTimeout(3_000) { relay.sent.receive() }
         controller.cancel()
@@ -138,7 +138,7 @@ class UploadQueueControllerTest {
         val readback = nextJson()
         assertEquals("ls", readback.getString("action"))
         listing(readback.getInt("reqid"), "[]")
-        assertEquals(TransferOutcome.Cancelled(partialRemote = false), withTimeout(3_000) { result.await() })
+        assertEquals(TransferOutcome.Cancelled(partialRemote = true), withTimeout(3_000) { result.await() })
         waitFor { !controller.state.value.busy }
     }
 
@@ -146,7 +146,7 @@ class UploadQueueControllerTest {
         val result = async(Dispatchers.IO) {
             controller.uploadQueued(contentUri(byteArrayOf(1, 2, 3)), "cancelled.bin", "/tmp") {}
         }
-        val id = nextJson().getInt("reqid")
+        val id = openUploadDestination().getInt("reqid")
         event("uploadstart", id)
         withTimeout(3_000) { relay.sent.receive() }
         controller.cancel()
@@ -170,7 +170,7 @@ class UploadQueueControllerTest {
         val first = async(Dispatchers.IO) {
             controller.uploadQueued(contentUri(byteArrayOf(1, 2, 3)), "first.bin", "/tmp") {}
         }
-        val id = nextJson().getInt("reqid")
+        val id = openUploadDestination().getInt("reqid")
         event("uploadstart", id)
         withTimeout(3_000) { relay.sent.receive() }
         assertTrue(controller.uploadQueued(contentUri(byteArrayOf(4)), "second.bin", "/tmp") {} is TransferOutcome.Failed)
@@ -193,6 +193,13 @@ class UploadQueueControllerTest {
 
     private fun cacheFile(): File = File.createTempFile("upload-queue-local-", ".bin", context.cacheDir)
         .also { files += it }
+
+    private suspend fun openUploadDestination(): JSONObject {
+        val request = nextJson()
+        assertEquals("ls", request.getString("action"))
+        listing(request.getInt("reqid"), "[]")
+        return nextJson()
+    }
 
     private suspend fun nextJson(): JSONObject =
         JSONObject((withTimeout(3_000) { relay.sent.receive() } as RelayFrame.Text).value)

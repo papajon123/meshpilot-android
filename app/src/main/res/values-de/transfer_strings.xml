@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">Beendete entfernen</string>
     <string name="transfer_close">Schließen</string>
     <string name="transfer_retry_title">Upload wiederholen?</string>
-    <string name="transfer_retry_warning">Der Upload beginnt von vorn. Eine vorhandene entfernte Datei mit diesem Namen wird ersetzt und kann unvollständig bleiben, wenn dieser Versuch unterbrochen wird. Bestätigen Sie, bevor Sie fortfahren.</string>
+    <string name="transfer_retry_warning">Der Upload beginnt von vorn.</string>
     <string name="transfer_partial_remote">Eine unvollständige oder ersetzte entfernte Datei kann zurückbleiben. Prüfen Sie sie, bevor Sie es erneut versuchen.</string>
     <string name="transfer_upload_failed">Der Upload wurde mit einem unerwarteten Fehler beendet. Die Sitzung ist beendet; prüfen Sie die entfernte Datei, bevor Sie es erneut versuchen.</string>
 

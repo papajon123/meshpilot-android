@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">முடிந்ததை அழி</string>
     <string name="transfer_close">மூடு</string>
     <string name="transfer_retry_title">பதிவேற்றத்தை மீண்டும் முயற்சிக்கவா?</string>
-    <string name="transfer_retry_warning">பதிவேற்றம் தொடக்கத்திலிருந்து மீண்டும் இயங்கும். இந்தப் பெயரில் உள்ள தொலைக் கோப்பு மாற்றப்படும், இந்த முயற்சி இடையூறானால் பகுதியாக இருக்கலாம். தொடர்வதற்கு முன் உறுதிப்படுத்தவும்.</string>
+    <string name="transfer_retry_warning">பதிவேற்றம் தொடக்கத்திலிருந்து மீண்டும் தொடங்கும்.</string>
     <string name="transfer_partial_remote">பகுதி அல்லது மாற்றப்பட்ட தொலைக் கோப்பு இருக்கலாம். மீண்டும் முயல்வதற்கு முன் அதைப் பார்க்கவும்.</string>
     <string name="transfer_upload_failed">பதிவேற்றம் எதிர்பாராத பிழையுடன் நின்றது. அமர்வு முடிந்தது; மீண்டும் முயல்வதற்கு முன் தொலைக் கோப்பைப் பார்க்கவும்.</string>
 

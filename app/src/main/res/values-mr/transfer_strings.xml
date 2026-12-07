@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">पूर्ण साफ करा</string>
     <string name="transfer_close">बंद करा</string>
     <string name="transfer_retry_title">अपलोड पुन्हा प्रयत्न करायचा?</string>
-    <string name="transfer_retry_warning">अपलोड सुरुवातीपासून पुन्हा चालेल. याच नावाची विद्यमान रिमोट फाइल बदलली जाईल आणि हा प्रयत्न व्यत्ययित झाल्यास ती अपूर्ण राहू शकते. सुरू ठेवण्यापूर्वी पुष्टी करा.</string>
+    <string name="transfer_retry_warning">अपलोड पुन्हा सुरुवातीपासून होईल.</string>
     <string name="transfer_partial_remote">अपूर्ण किंवा बदललेली रिमोट फाइल राहू शकते. पुन्हा प्रयत्न करण्यापूर्वी ती पहा.</string>
     <string name="transfer_upload_failed">अपलोड अनपेक्षित त्रुटीने थांबले. सत्र संपले; पुन्हा प्रयत्न करण्यापूर्वी रिमोट फाइल पहा.</string>
 

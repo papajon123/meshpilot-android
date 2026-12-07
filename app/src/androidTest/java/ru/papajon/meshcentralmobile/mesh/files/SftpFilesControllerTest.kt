@@ -144,7 +144,7 @@ class SftpFilesControllerTest {
         controller.proposeUpload(Uri.fromFile(cacheFile()))
         waitFor { controller.state.value.confirmation != null }
         controller.confirm("empty.bin")
-        val uploadId = nextJson().getInt("reqid")
+        val uploadId = openUploadDestination().getInt("reqid")
         event("uploadstart", uploadId)
         assertEquals("uploaddone", nextJson().getString("action"))
         event("uploaddone", uploadId)
@@ -196,7 +196,7 @@ class SftpFilesControllerTest {
         controller.proposeUpload(Uri.fromFile(cacheFile().apply { writeBytes(bytes) }))
         waitFor { controller.state.value.confirmation != null }
         controller.confirm("target.bin")
-        val upload = nextJson()
+        val upload = openUploadDestination()
         val id = upload.getInt("reqid")
         event("uploadstart", id)
         val encoded = withTimeout(3_000) { relay.sent.receive() } as RelayFrame.Binary
@@ -217,6 +217,13 @@ class SftpFilesControllerTest {
     }
     private fun cacheFile(): File = File.createTempFile("sftp-test-", ".bin",
         InstrumentationRegistry.getInstrumentation().targetContext.cacheDir).also { files += it }
+    private suspend fun openUploadDestination(): JSONObject {
+        val request = nextJson()
+        assertEquals("ls", request.getString("action"))
+        listReply(request.getInt("reqid"), "[]")
+        return nextJson()
+    }
+
     private suspend fun nextJson(): JSONObject = JSONObject((withTimeout(3_000) { relay.sent.receive() } as RelayFrame.Text).value)
     private suspend fun listReply(id: Int, entries: String) {
         relay.frames.send(RelayFrame.Binary("""{"path":"/tmp","reqid":$id,"dir":$entries}""".toByteArray()))

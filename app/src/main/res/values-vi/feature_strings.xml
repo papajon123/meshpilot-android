@@ -110,7 +110,8 @@
     <string name="files_exists">Tên này đã tồn tại. Chọn tên khác.</string>
     <string name="files_confirm_delete">Xóa vĩnh viễn “%1$s”? Không thể hoàn tác.</string>
     <string name="files_confirm_delete_tree">Xóa vĩnh viễn “%1$s” và mọi thứ bên trong? Nếu thất bại, có thể chỉ xóa được một phần thư mục. Không thể hoàn tác.</string>
-    <string name="files_upload_warning">Xác nhận đích và tên này. Tệp hiện có cùng tên sẽ bị thay thế. Nếu bị gián đoạn, tệp có thể không đầy đủ; hủy tải lên sẽ xóa tệp đích. Agent không thể ngăn việc thay thế một cách nguyên tử.</string>
+    <string name="files_upload_warning">Quá trình tải lên dừng nếu danh sách thư mục có mục trùng tên. Khi đó, hãy chọn tên khác. Tệp bị bỏ sót trong danh sách hoặc được tạo sau khi kiểm tra vẫn có thể bị thay thế hoặc bị lưu không đầy đủ. Hủy sau khi bắt đầu ghi có thể xóa tệp đích.</string>
+    <string name="files_phone_upload_warning">Tệp có cùng tên có thể bị thay thế. Nếu quá trình tải lên bị gián đoạn, tệp đích có thể chưa hoàn chỉnh.</string>
     <string name="files_leave_title">Kết thúc phiên tệp?</string>
     <string name="files_leave_warning">Thao tác sẽ dừng. Có thể còn lại tệp không đầy đủ hoặc thay đổi chưa được xác nhận. Không có gì được tự động thử lại.</string>
     <string name="files_leave">Kết thúc phiên</string>

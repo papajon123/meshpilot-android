@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">Chọn thư mục cho %1$d tệp được chia sẻ.</string>
     <string name="workspace_send_here">Gửi đến thư mục này</string>
     <string name="workspace_confirm_share">Xác nhận truyền tệp</string>
-    <string name="workspace_share_overwrite">Các tệp cùng tên sẽ bị ghi đè. Truyền thất bại có thể để lại tệp dở dang. Thử lại sẽ bắt đầu từ đầu. Nếu Android dừng ứng dụng, hãy chia sẻ tệp lại.</string>
+    <string name="workspace_share_overwrite">Nếu Android dừng ứng dụng, hãy chia sẻ lại các tệp.</string>
     <string name="workspace_background_unavailable">Android không cho phép khởi động dịch vụ truyền. Mở lại ứng dụng và thử lại.</string>
     <string name="workspace_transfers_count">Truyền · %1$d</string>
     <string name="workspace_share_destination">%1$d tệp đã sẵn sàng. Chọn máy tính, sau đó mở Tệp hoặc SFTP.</string>

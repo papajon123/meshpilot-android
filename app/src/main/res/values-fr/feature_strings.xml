@@ -110,7 +110,8 @@
     <string name="files_exists">Ce nom existe déjà. Choisissez un autre nom.</string>
     <string name="files_confirm_delete">Supprimer définitivement « %1$s » ? Cette action est irréversible.</string>
     <string name="files_confirm_delete_tree">Supprimer définitivement « %1$s » et tout son contenu ? En cas d’échec, une partie seulement du dossier peut être supprimée. Cette action est irréversible.</string>
-    <string name="files_upload_warning">Confirmez la destination et le nom. Un fichier existant portant ce nom sera remplacé. S’il est interrompu, il peut être partiel ; l’annulation d’un téléversement supprime le fichier de destination. L’agent ne peut pas empêcher un remplacement de façon atomique.</string>
+    <string name="files_upload_warning">L’envoi s’arrête si un élément du dossier porte déjà ce nom. Dans ce cas, choisissez un autre nom. Un fichier absent de la liste ou créé après la vérification peut encore être remplacé ou rester incomplet. Une annulation après le début de l’écriture peut supprimer le fichier de destination.</string>
+    <string name="files_phone_upload_warning">Un fichier existant du même nom peut être remplacé. En cas d’interruption de l’envoi, le fichier de destination peut rester incomplet.</string>
     <string name="files_leave_title">Terminer la session de fichiers ?</string>
     <string name="files_leave_warning">L’opération va s’arrêter. Un fichier partiel ou une modification non confirmée peut subsister. Rien ne sera relancé automatiquement.</string>
     <string name="files_leave">Terminer la session</string>

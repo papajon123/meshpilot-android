@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">請為 %1$d 個共用檔案選擇資料夾。</string>
     <string name="workspace_send_here">傳送至此資料夾</string>
     <string name="workspace_confirm_share">確認檔案傳輸</string>
-    <string name="workspace_share_overwrite">同名檔案將被覆寫。傳輸失敗可能留下不完整檔案。重試會從頭開始。如果 Android 停止應用程式，請重新分享檔案。</string>
+    <string name="workspace_share_overwrite">如果 Android 停止了應用程式，請再次分享檔案。</string>
     <string name="workspace_background_unavailable">Android 不允許啟動傳輸服務。請重新開啟應用程式再試一次。</string>
     <string name="workspace_transfers_count">傳輸 · %1$d</string>
     <string name="workspace_share_destination">%1$d 個檔案已就緒。請選擇電腦，然後開啟「檔案」或 SFTP。</string>

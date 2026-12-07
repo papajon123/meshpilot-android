@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">Очистить завершённые</string>
     <string name="transfer_close">Закрыть</string>
     <string name="transfer_retry_title">Повторить загрузку?</string>
-    <string name="transfer_retry_warning">Загрузка начнётся с начала. Существующий файл на компьютере с этим именем будет заменён и может остаться неполным при прерывании. Подтвердите продолжение.</string>
+    <string name="transfer_retry_warning">Загрузка начнётся заново.</string>
     <string name="transfer_partial_remote">На компьютере может остаться неполный или заменённый файл. Проверьте его перед повторной попыткой.</string>
     <string name="transfer_upload_failed">Загрузка остановилась из-за непредвиденной ошибки. Сеанс завершён; проверьте файл на компьютере перед повтором.</string>
 

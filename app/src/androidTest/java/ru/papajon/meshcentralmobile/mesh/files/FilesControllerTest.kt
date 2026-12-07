@@ -165,7 +165,7 @@ class FilesControllerTest {
         controller.proposeUpload(Uri.fromFile(source))
         waitFor { controller.state.value.confirmation != null }
         controller.confirm("target.bin")
-        val request = nextJson()
+        val request = openUploadDestination()
         assertEquals("upload", request.getString("action"))
         val id = request.getInt("reqid")
         assertNull(withTimeoutOrNull(100) { relay.sent.receive() })
@@ -203,7 +203,7 @@ class FilesControllerTest {
         controller.proposeUpload(Uri.fromFile(cacheFile().apply { writeBytes(byteArrayOf(1, 2, 3)) }))
         waitFor { controller.state.value.confirmation != null }
         controller.confirm("target.bin")
-        val id = nextJson().getInt("reqid")
+        val id = openUploadDestination().getInt("reqid")
         event("uploadstart", id)
         withTimeout(3_000) { relay.sent.receive() }
         event("uploadack", id)
@@ -222,7 +222,7 @@ class FilesControllerTest {
         controller.proposeUpload(Uri.fromFile(cacheFile()))
         waitFor { controller.state.value.confirmation != null }
         controller.confirm("empty.bin")
-        val id = nextJson().getInt("reqid")
+        val id = openUploadDestination().getInt("reqid")
         event("uploadstart", id)
         assertEquals("uploaddone", nextJson().getString("action"))
         event("uploaddone", id)
@@ -365,7 +365,7 @@ class FilesControllerTest {
         controller.proposeUpload(Uri.fromFile(source))
         waitFor { controller.state.value.confirmation != null }
         controller.confirm("failed.bin")
-        val request = nextJson()
+        val request = openUploadDestination()
         event("uploadstart", request.getInt("reqid"))
         withTimeout(3_000) { relay.sent.receive() }
         relay.frames.send(RelayFrame.Text("""{"action":"uploaderror"}"""))
@@ -379,7 +379,7 @@ class FilesControllerTest {
         controller.proposeUpload(Uri.fromFile(cacheFile().apply { writeBytes(byteArrayOf(1, 2, 3)) }))
         waitFor { controller.state.value.confirmation != null }
         controller.confirm("cancelled.bin")
-        val request = nextJson()
+        val request = openUploadDestination()
         event("uploadstart", request.getInt("reqid"))
         withTimeout(3_000) { relay.sent.receive() }
         controller.cancel()
@@ -390,11 +390,18 @@ class FilesControllerTest {
         val readback = nextJson()
         listing(readback.getInt("reqid"), "[]")
         waitFor { !controller.state.value.busy }
-        assertEquals(UiText.resource(R.string.files_change_verified), controller.state.value.message)
+        assertEquals(UiText.resource(R.string.files_change_unverified), controller.state.value.message)
     }
 
     private fun cacheFile(): File = File.createTempFile("files-test-", ".bin",
         InstrumentationRegistry.getInstrumentation().targetContext.cacheDir).also { files += it }
+    private suspend fun openUploadDestination(): JSONObject {
+        val request = nextJson()
+        assertEquals("ls", request.getString("action"))
+        listing(request.getInt("reqid"), "[]")
+        return nextJson()
+    }
+
     private suspend fun nextJson(): JSONObject = JSONObject((withTimeout(3_000) { relay.sent.receive() } as RelayFrame.Text).value)
     private suspend fun listing(id: Int, entries: String) {
         relay.frames.send(RelayFrame.Binary("""{"path":"/tmp","reqid":$id,"dir":$entries}""".toByteArray()))

@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">%1$d பகிரப்பட்ட கோப்புகளுக்கு ஒரு கோப்புறையைத் தேர்ந்தெடுக்கவும்.</string>
     <string name="workspace_send_here">இந்தக் கோப்புறைக்கு அனுப்பு</string>
     <string name="workspace_confirm_share">கோப்புப் பரிமாற்றத்தை உறுதிப்படுத்து</string>
-    <string name="workspace_share_overwrite">அதே பெயருள்ள கோப்புகள் மேலெழுதப்படும். தோல்வியடைந்த பரிமாற்றம் பகுதிக் கோப்பை விட்டுச் செல்லலாம். மீண்டும் முயற்சி தொடக்கத்திலிருந்து தொடங்கும். Android செயலியை நிறுத்தினால் கோப்புகளை மீண்டும் பகிரவும்.</string>
+    <string name="workspace_share_overwrite">Android செயலியை நிறுத்தினால் கோப்புகளை மீண்டும் பகிரவும்.</string>
     <string name="workspace_background_unavailable">பரிமாற்றச் சேவையைத் தொடங்க Android அனுமதிக்கவில்லை. செயலியை மீண்டும் திறந்து முயலவும்.</string>
     <string name="workspace_transfers_count">பரிமாற்றங்கள் · %1$d</string>
     <string name="workspace_share_destination">%1$d கோப்புகள் தயார். ஒரு கணினியைத் தேர்ந்தெடுத்து, பிறகு “கோப்புகள்” அல்லது SFTP ஐத் திறக்கவும்.</string>

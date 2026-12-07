@@ -483,20 +483,25 @@ class LiveWorkspaceAcceptanceTest {
             payloads.indices.forEach { index -> downloadAndCheck(files, names[index], payloads[index]) }
         }
         stage = "retry a failed upload through a fresh connection after transport closure"
+        val retryName = "android-ws-${UUID.randomUUID().toString().replace("-", "")}-retry.bin"
+        pendingRemoteNames += retryName
         compose.runOnIdle {
             files.close()
             val retryItem = TransferItem(3L, items.first().uri, names.first(), payloads.first().size.toLong())
             assertTrue(workspace.transfers.enqueueConfirmed(target, listOf(retryItem)))
         }
         runBlocking { withTimeout(10_000) { workspace.transfers.state.first { it.any { row -> row.id == 3L && row.status == TransferStatus.Failed } } } }
-        compose.runOnIdle { workspace.retryTransfer(3L) }
+        compose.runOnIdle { workspace.retryTransfer(3L, retryName) }
         runBlocking { withTimeout(60_000) { workspace.transfers.state.first { it.any { row -> row.id == 3L && row.status == TransferStatus.Succeeded } } } }
         val replacement = requireNotNull(workspace.transfers.target?.controller)
         assertNotSame("Retry must replace the closed transport", files, replacement)
         activeFiles = replacement
-        runBlocking { downloadAndCheck(replacement, names.first(), payloads.first()) }
+        runBlocking {
+            downloadAndCheck(replacement, retryName, payloads.first())
+            downloadAndCheck(replacement, names.first(), payloads.first())
+        }
         // Best-effort removal of only this test's uniquely named fixture files. Cleanup retries.
-        runCatching { runBlocking { deleteRemoteFiles(replacement, names) } }
+        runCatching { runBlocking { deleteRemoteFiles(replacement, names + retryName) } }
     }
 
     private fun launch() {

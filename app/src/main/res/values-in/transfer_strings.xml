@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">Hapus yang selesai</string>
     <string name="transfer_close">Tutup</string>
     <string name="transfer_retry_title">Coba lagi unggah?</string>
-    <string name="transfer_retry_warning">Unggahan dimulai lagi dari awal. File jarak jauh yang ada dengan nama ini akan diganti dan dapat tetap tidak lengkap jika percobaan ini terputus. Konfirmasikan sebelum melanjutkan.</string>
+    <string name="transfer_retry_warning">Unggahan dimulai dari awal.</string>
     <string name="transfer_partial_remote">File jarak jauh yang tidak lengkap atau sudah diganti mungkin tetap ada. Periksa sebelum mencoba lagi.</string>
     <string name="transfer_upload_failed">Unggahan berhenti karena error tak terduga. Sesi berakhir; periksa file jarak jauh sebelum mencoba lagi.</string>
 

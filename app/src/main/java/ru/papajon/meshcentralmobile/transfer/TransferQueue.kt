@@ -229,8 +229,9 @@ class TransferQueue internal constructor(
         return changed
     }
 
-    /** Explicit retry after the UI showed the partial-overwrite warning again. */
-    fun retry(id: Long): Boolean {
+    /** A retry can use a different destination name without changing the source or binding. */
+    fun retry(id: Long, name: String? = null): Boolean {
+        if (name != null && !AgentFilesProtocol.validName(name)) return false
         var startPump = false
         val accepted = synchronized(lock) {
             if (closed.get()) return@synchronized false
@@ -238,8 +239,13 @@ class TransferQueue internal constructor(
             if (row.status != TransferStatus.Failed && row.status != TransferStatus.Cancelled) {
                 return@synchronized false
             }
+            if (name != null && name != row.name) {
+                val source = inputs[id] ?: return@synchronized false
+                inputs[id] = TransferItem(id, source.uri, name, source.size)
+            }
             replace(id) {
                 it.copy(
+                    name = name ?: row.name,
                     status = TransferStatus.Queued,
                     bytes = 0,
                     error = null,

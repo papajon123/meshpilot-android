@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">%1$d مشترکہ فائلوں کے لیے فولڈر چنیں۔</string>
     <string name="workspace_send_here">اس فولڈر میں بھیجیں</string>
     <string name="workspace_confirm_share">فائل منتقلی کی تصدیق کریں</string>
-    <string name="workspace_share_overwrite">ایک ہی نام کی فائلیں بدل دی جائیں گی۔ ناکام منتقلی جزوی فائل چھوڑ سکتی ہے۔ دوبارہ کوشش شروع سے ہوتی ہے۔ اگر Android ایپ روک دے تو فائلیں دوبارہ شیئر کریں۔</string>
+    <string name="workspace_share_overwrite">اگر Android ایپ روک دے تو فائلیں دوبارہ شیئر کریں۔</string>
     <string name="workspace_background_unavailable">Android نے منتقلی سروس کو شروع ہونے کی اجازت نہیں دی۔ ایپ دوبارہ کھولیں اور کوشش کریں۔</string>
     <string name="workspace_transfers_count">منتقلیاں · %1$d</string>
     <string name="workspace_share_destination">%1$d فائلیں تیار ہیں۔ کمپیوٹر چنیں، پھر »فائلیں« یا SFTP کھولیں۔</string>

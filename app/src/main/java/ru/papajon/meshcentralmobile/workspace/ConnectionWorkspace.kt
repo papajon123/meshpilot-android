@@ -103,13 +103,13 @@ class ConnectionWorkspace private constructor(private val application: Applicati
     var reconnectingTransfer by mutableStateOf(false)
         private set
     private var retryJob: Job? = null
-    fun retryTransfer(id: Long) {
+    fun retryTransfer(id: Long, name: String? = null) {
         val queue = transfers
         val target = queue.target ?: return
         if (reconnectingTransfer || target.profileId != profileId || queue.state.value.none {
                 it.id == id && it.status in setOf(TransferStatus.Failed, TransferStatus.Cancelled)
             }) return
-        if (queue.hasPending) { queue.retry(id); return }
+        if (queue.hasPending) { queue.retry(id, name); return }
         val expectedClient = client
         val expectedUser = client.clientState.value.userId
         retryJob = scope.launch {
@@ -135,7 +135,7 @@ class ConnectionWorkspace private constructor(private val application: Applicati
                 }
                 check(queue === transfers && client === expectedClient && client.clientState.value.userId == expectedUser)
                 check(queue.rebindForRetry(TransferTarget(target.profileId, target.profileName, target.nodeId, target.nodeName, target.directory, fresh)))
-                check(queue.retry(id))
+                check(queue.retry(id, name))
             } catch (_: TimeoutCancellationException) {
                 if (queue === transfers) message = UiText.resource(R.string.workspace_queue_rejected)
             } catch (cancelled: CancellationException) { throw cancelled }

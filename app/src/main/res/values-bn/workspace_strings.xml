@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">%1$d শেয়ার করা ফাইলের জন্য ফোল্ডার বেছে নিন।</string>
     <string name="workspace_send_here">এই ফোল্ডারে পাঠান</string>
     <string name="workspace_confirm_share">ফাইল স্থানান্তর নিশ্চিত করুন</string>
-    <string name="workspace_share_overwrite">একই নামের ফাইল প্রতিস্থাপিত হবে। ব্যর্থ স্থানান্তর আংশিক ফাইল রেখে যেতে পারে। আবার চেষ্টা শুরু থেকে হয়। Android অ্যাপ থামালে ফাইল আবার শেয়ার করুন।</string>
+    <string name="workspace_share_overwrite">Android অ্যাপটি বন্ধ করলে ফাইলগুলি আবার শেয়ার করুন।</string>
     <string name="workspace_background_unavailable">Android স্থানান্তর পরিষেবা শুরু করার অনুমতি দেয়নি। অ্যাপ আবার খুলে চেষ্টা করুন।</string>
     <string name="workspace_transfers_count">স্থানান্তর · %1$d</string>
     <string name="workspace_share_destination">%1$d ফাইল প্রস্তুত। একটি কম্পিউটার বেছে নিন, তারপর “ফাইল” বা SFTP খুলুন।</string>

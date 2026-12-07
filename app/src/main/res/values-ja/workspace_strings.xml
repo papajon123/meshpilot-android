@@ -32,7 +32,7 @@
     <string name="workspace_choose_folder">%1$d 個の共有ファイルの保存先フォルダーを選択してください。</string>
     <string name="workspace_send_here">このフォルダーに送信</string>
     <string name="workspace_confirm_share">ファイル転送を確認</string>
-    <string name="workspace_share_overwrite">同名のファイルは上書きされます。転送に失敗すると不完全なファイルが残る可能性があります。再試行は最初からやり直されます。Android がアプリを停止した場合は、ファイルを再度共有してください。</string>
+    <string name="workspace_share_overwrite">Android がアプリを停止した場合は、ファイルをもう一度共有してください。</string>
     <string name="workspace_background_unavailable">Android が転送サービスの開始を許可しませんでした。アプリを開き直して再試行してください。</string>
     <string name="workspace_transfers_count">転送 · %1$d</string>
     <string name="workspace_share_destination">%1$d 個のファイルの準備ができました。コンピューターを選択してから、「ファイル」または SFTP を開いてください。</string>

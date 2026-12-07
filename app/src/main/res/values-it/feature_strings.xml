@@ -110,7 +110,8 @@
     <string name="files_exists">Questo nome esiste già. Scegli un altro nome.</string>
     <string name="files_confirm_delete">Eliminare definitivamente «%1$s»? L’operazione non può essere annullata.</string>
     <string name="files_confirm_delete_tree">Eliminare definitivamente «%1$s» e tutto il suo contenuto? Un errore potrebbe eliminare solo una parte della cartella. L’operazione non può essere annullata.</string>
-    <string name="files_upload_warning">Conferma destinazione e nome. Un file esistente con questo nome verrà sostituito. Se interrotto, potrebbe essere parziale; annullare un caricamento rimuove il file di destinazione. L’agente non può impedire la sostituzione in modo atomico.</string>
+    <string name="files_upload_warning">Il caricamento si interrompe se nell’elenco della cartella compare lo stesso nome. In quel caso, scegli un altro nome. Un file omesso dall’elenco o creato dopo il controllo potrebbe comunque essere sostituito o restare incompleto. Annullare dopo l’inizio della scrittura può eliminare il file di destinazione.</string>
+    <string name="files_phone_upload_warning">Un file esistente con questo nome potrebbe essere sostituito. Se il caricamento si interrompe, il file di destinazione potrebbe restare incompleto.</string>
     <string name="files_leave_title">Terminare la sessione file?</string>
     <string name="files_leave_warning">L’operazione verrà interrotta. Potrebbero restare un file parziale o una modifica non confermata. Nulla verrà ritentato automaticamente.</string>
     <string name="files_leave">Termina sessione</string>

@@ -48,6 +48,7 @@ fun ShareDestinationPanel(workspace: ConnectionWorkspace, profileName: String, d
                 Text(destination.displayName)
                 Text(destination.directory.ifEmpty { "/" })
                 workspace.sharedFiles.forEach { Text(it.name) }
+                Text(stringResource(if (state.androidPhone) R.string.files_phone_upload_warning else R.string.files_upload_warning))
                 Text(stringResource(R.string.workspace_share_overwrite))
             } },
             confirmButton = { TextButton(onClick = {

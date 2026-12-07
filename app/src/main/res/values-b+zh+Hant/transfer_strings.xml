@@ -20,7 +20,7 @@
     <string name="transfer_clear_finished">清除已完成</string>
     <string name="transfer_close">關閉</string>
     <string name="transfer_retry_title">要重試上傳嗎？</string>
-    <string name="transfer_retry_warning">上傳會從頭開始。具有此名稱的現有遠端檔案將被取代，若本次嘗試中斷，可能留下不完整的檔案。請確認後再繼續。</string>
+    <string name="transfer_retry_warning">上傳將從頭開始。</string>
     <string name="transfer_partial_remote">遠端可能留下不完整或已被取代的檔案。重試前請先檢查。</string>
     <string name="transfer_upload_failed">上傳因未預期的錯誤而停止。工作階段已結束；重試前請檢查遠端檔案。</string>
 
