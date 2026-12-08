@@ -17,12 +17,6 @@ internal object DeletionPlan {
         fresh != null && fresh.actionable && fresh.type == expected.type
 }
 
-/** A zero-length regular entry may be a FIFO/device on the agent; never open it remotely. */
-internal object QueueSpecialFiles {
-    fun createEmptyLocally(entry: RemoteFile): Boolean =
-        !entry.directory && entry.type == 3 && entry.sizeKnown && entry.size == 0L
-}
-
 /** ZIP activity resets the idle deadline; a started archive has no separate absolute deadline. */
 internal suspend fun awaitArchiveCompletion(
     done: CompletableDeferred<Unit>,

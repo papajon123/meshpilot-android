@@ -91,14 +91,139 @@ class FilesBatchTest {
             controller.batch.chosen(tree); done(controller)
             assertEquals(1, controller.batch.state.value.completed)
             assertEquals(0, relay.zips)
-            // The zero-length entry is created locally from the control listing, never opened.
-            assertEquals(2, relay.downloads)
+            // Even an empty file must pass the ordinary download verification.
+            assertEquals(3, relay.downloads)
             val folder = documents().single().first
             val children = documents(folder).associate { it.second to it.first }
             assertArrayEquals(byteArrayOf(1, 2), bytes(children.getValue("one.txt")))
             assertArrayEquals(byteArrayOf(), bytes(children.getValue("empty")))
             assertArrayEquals(ByteArray(16_380) { 7 }, bytes(documents(children.getValue("nested")).single().first))
         } finally { controller.close(); scope.cancel(); FixtureDocumentsProvider.resetForTest(context) }
+    }
+
+    private suspend fun recursiveFile(
+        sftp: Boolean,
+        configure: BatchRelay.() -> Unit = {},
+        cancel: Boolean = false,
+        checkResult: (FilesController, BatchRelay) -> Unit,
+    ) {
+        FixtureDocumentsProvider.resetForTest(context)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val relay = BatchRelay(sftp = sftp).apply {
+            files["/fixture/folder/note.txt"] = byteArrayOf()
+            ignoreZip = true
+            configure()
+        }
+        val controller = FilesController(relay, scope, context,
+            operationTimeoutMillis = 2_000, archiveStartTimeoutMillis = 500)
+        try {
+            controller.connect(); ready(controller)
+            if (sftp) {
+                controller.browse("/fixture")
+                withTimeout(5000) { controller.state.first { it.path == "/fixture" && !it.busy } }
+            }
+            assertTrue(controller.batch.prepare(controller.state.value.entries))
+            controller.batch.chosen(tree)
+            if (cancel) {
+                withTimeout(5000) { while (relay.downloads == 0) delay(10) }
+                controller.batch.cancel()
+            }
+            done(controller)
+            checkResult(controller, relay)
+        } finally { controller.close(); scope.cancel(); FixtureDocumentsProvider.resetForTest(context) }
+    }
+
+    private fun assertRecursiveFile(controller: FilesController, relay: BatchRelay, data: ByteArray) {
+        assertEquals(1, relay.downloads)
+        assertEquals(DownloadStatus.Succeeded, controller.batch.state.value.rows.single().status)
+        assertEquals(data.size.toLong(), controller.batch.state.value.bytes)
+        val (folder, name) = documents().single()
+        assertEquals("folder", name)
+        val (child, childName) = documents(folder).single()
+        assertEquals("note.txt", childName)
+        assertArrayEquals(data, bytes(child))
+    }
+
+    private fun assertIncomplete(controller: FilesController, relay: BatchRelay, status: DownloadStatus = DownloadStatus.Failed) {
+        assertEquals(1, relay.downloads)
+        assertEquals(status, controller.batch.state.value.rows.single().status)
+        assertEquals(0, controller.batch.state.value.completed)
+        val (folder, name) = documents().single()
+        assertEquals("folder.partial", name)
+        assertTrue(documents(folder).isEmpty())
+    }
+
+    @Test fun recursiveEmptyFileUsesVerifiedDownloadForBothBackends() = runBlocking {
+        for (sftp in listOf(false, true)) recursiveFile(sftp) { controller, relay ->
+            assertRecursiveFile(controller, relay, byteArrayOf())
+        }
+    }
+
+    @Test fun recursiveRefusedEmptyFileIsNotPublishedForEitherBackend() = runBlocking {
+        for (sftp in listOf(false, true)) recursiveFile(sftp, { failDownload = true }) { controller, relay ->
+            assertIncomplete(controller, relay)
+        }
+    }
+
+    @Test fun recursiveInterruptedEmptyFileIsNotPublishedForEitherBackend() = runBlocking {
+        for (sftp in listOf(false, true)) recursiveFile(sftp, {
+            disconnectPaths += "/fixture/folder/note.txt"
+        }) { controller, relay -> assertIncomplete(controller, relay) }
+    }
+
+    @Test fun recursiveUnansweredEmptyFileTimesOutForBothBackends() = runBlocking {
+        for (sftp in listOf(false, true)) recursiveFile(sftp, { stallDownload = true }) { controller, relay ->
+            assertIncomplete(controller, relay)
+            assertFalse(controller.state.value.connected)
+        }
+    }
+
+    @Test fun agentEmptyFileNeedsReadCompletionAfterOpen() = runBlocking {
+        recursiveFile(false, { stallRead = true }) { controller, relay ->
+            assertIncomplete(controller, relay)
+            assertFalse(controller.state.value.connected)
+            assertTrue(relay.commands.any { it.optString("sub") == "startack" })
+        }
+    }
+
+    @Test fun refusedEmptyFileKeepsVerifiedSiblingButNotFolderSuccess() = runBlocking {
+        for (sftp in listOf(false, true)) recursiveFile(sftp, {
+            files["/fixture/folder/other.txt"] = byteArrayOf(7)
+            failPaths += "/fixture/folder/note.txt"
+        }) { controller, relay ->
+            assertEquals(2, relay.downloads)
+            assertEquals(DownloadStatus.Failed, controller.batch.state.value.rows.single().status)
+            val (folder, name) = documents().single()
+            assertEquals("folder.partial", name)
+            val (child, childName) = documents(folder).single()
+            assertEquals("other.txt", childName)
+            assertArrayEquals(byteArrayOf(7), bytes(child))
+        }
+    }
+
+    @Test fun recursiveEmptyFileReadCanBeCancelledForBothBackends() = runBlocking {
+        for (sftp in listOf(false, true)) recursiveFile(sftp, { stallDownload = true }, cancel = true) { controller, relay ->
+            assertIncomplete(controller, relay, DownloadStatus.Cancelled)
+        }
+    }
+
+    @Test fun sizeGainBeforeDownloadUsesFreshMetadataForBothBackends() = runBlocking {
+        val data = "new contents".toByteArray()
+        for (sftp in listOf(false, true)) recursiveFile(sftp, {
+            var listings = 0
+            beforeList = { path ->
+                if (path == "/fixture/folder" && ++listings == 2) files["$path/note.txt"] = data
+            }
+        }) { controller, relay -> assertRecursiveFile(controller, relay, data) }
+    }
+
+    @Test fun sizeGainAfterDownloadStartsLeavesFolderIncompleteForBothBackends() = runBlocking {
+        for (sftp in listOf(false, true)) recursiveFile(sftp, {
+            var listings = 0
+            beforeList = { path ->
+                if (path == "/fixture/folder" && ++listings == 3) files["$path/note.txt"] = byteArrayOf(1)
+            }
+        }) { controller, relay -> assertIncomplete(controller, relay) }
     }
 
     @Test fun agentArchiveWaitsForCompletionDownloadsAndRemovesOwnedTemporaryFile() = runBlocking {
@@ -218,6 +343,7 @@ internal class BatchRelay(
     var stallUpload = false
     private var zipPath: String? = null
     @Volatile var stallDownload = false
+    var stallRead = false
     val zipRequested = CompletableDeferred<Unit>()
     val uploadRequested = CompletableDeferred<Unit>()
     private var downloadId = 0
@@ -267,6 +393,7 @@ internal class BatchRelay(
                     }
                 }
                 "ack", "startack" -> {
+                    if (stallRead) return true
                     val end = minOf(offset + 16_380, content.size)
                     val final = end == content.size
                     frames.trySend(RelayFrame.Binary(byteArrayOf(1, 0, 0, if (final) 1 else 0) + content.copyOfRange(offset, end)))

@@ -256,13 +256,13 @@ class FilesReviewTest {
         }
     }
 
-    @Test fun zeroLengthEntryIsWrittenWithoutRemoteOpen() = runBlocking {
+    @Test fun zeroLengthEntryIsWrittenAfterVerifiedOpen() = runBlocking {
         val relay = BatchRelay(sftp = true).apply { files["/fixture/folder/empty"] = byteArrayOf() }
         fixture(relay) { c ->
             c.browse("/fixture"); withTimeout(5000) { c.state.first { it.path == "/fixture" && !it.busy } }
             assertTrue(c.batch.prepare(c.state.value.entries)); c.batch.chosen(tree); done(c)
             assertEquals(1, c.batch.state.value.completed)
-            assertEquals(0, relay.downloads)
+            assertEquals(1, relay.downloads)
             val folder = names().getValue("folder")
             assertArrayEquals(byteArrayOf(), bytes(names(folder).getValue("empty")))
         }
