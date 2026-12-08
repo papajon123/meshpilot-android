@@ -261,6 +261,7 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
         suspend fun walk(remote: String, local: Uri, depth: Int) {
             if (depth > 32) throw ItemFailure(remote)
             val children = try { controller.listQueued(remote) }
+            catch (cancelled: CancellationException) { throw cancelled }
             catch (unavailable: FilesController.ListingUnavailable) { throw ItemFailure(unavailable.remote, unavailable.detail) }
             catch (_: Exception) { throw ItemFailure(remote) }
             for (child in children) {
@@ -270,11 +271,8 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
                 try {
                     if (!child.actionable || child.type !in setOf(2, 3)) throw ItemFailure(childPath, UiText.resource(R.string.review_skipped, child.displayName))
                     if (child.directory) walk(childPath, create(local, DocumentsContract.Document.MIME_TYPE_DIR, child.name), depth + 1)
-                    else if (QueueSpecialFiles.createEmptyLocally(child)) {
-                        // A FIFO/device reports size 0; opening it remotely can block the agent
-                        // and the SFTP server. The control listing already established emptiness.
-                        completed += saveEmpty(local, child.name)
-                    } else completed += saveFile(remote, child, local, child.name, false) { report(index, completed + it) }
+                    // A directory listing alone cannot verify a file, even at size zero.
+                    else completed += saveFile(remote, child, local, child.name, false) { report(index, completed + it) }
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) {
                     if (firstFailure == null) firstFailure = error as? ItemFailure ?: ItemFailure(childPath)
@@ -283,6 +281,7 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
             }
         }
         walk(AgentFilesProtocol.join(path, entry.name), folder, 0)
+        currentCoroutineContext().ensureActive()
         firstFailure?.let { throw it }
         if (!renamed(folder, entry.name)) noteNoRename()
         return completed
@@ -321,13 +320,6 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
     private suspend fun saveFile(parent: String, entry: RemoteFile, local: Uri, name: String, zip: Boolean, progress: (Long) -> Unit): Long {
         val destination = create(local, "application/octet-stream", "$name.partial")
         return saveIntoDocument(parent, entry, destination, name, zip, progress)
-    }
-
-    /** The control listing proved this entry is zero bytes; never open a FIFO/device remotely. */
-    private fun saveEmpty(local: Uri, name: String): Long {
-        val destination = create(local, "application/octet-stream", "$name.partial")
-        if (!renamed(destination, name)) noteNoRename()
-        return 0
     }
 
     private fun renamed(document: Uri, name: String): Boolean =

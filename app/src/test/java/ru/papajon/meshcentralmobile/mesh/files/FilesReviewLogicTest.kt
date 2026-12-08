@@ -29,13 +29,6 @@ class FilesReviewLogicTest {
         assertFalse(DeletionPlan.unchanged(growingLog, null))
     }
 
-    @Test fun zeroLengthEntriesAreCreatedWithoutRemoteOpen() {
-        assertTrue(QueueSpecialFiles.createEmptyLocally(RemoteFile("fifo", 3, 0)))
-        assertFalse(QueueSpecialFiles.createEmptyLocally(RemoteFile("data", 3, 1)))
-        assertFalse(QueueSpecialFiles.createEmptyLocally(RemoteFile("unknown", 3, 0, sizeKnown = false)))
-        assertFalse(QueueSpecialFiles.createEmptyLocally(RemoteFile("folder", 2)))
-    }
-
     @Test fun unreadableDirectoryReplyIsRejectedForBothProtocols() {
         val nullDirectory = JSONObject("""{"path":"/fixture/closed","dir":null}""")
         assertTrue(runCatching { AgentFilesProtocol.entries(nullDirectory) }.isFailure)
