@@ -18,6 +18,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
+import ru.papajon.meshcentralmobile.model.StoredCredentials
 import ru.papajon.meshcentralmobile.settings.SettingsRepository
 import java.security.ProviderException
 import java.util.UUID
@@ -29,6 +30,8 @@ import javax.crypto.KeyGenerator
 class CredentialAcceptanceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
+    private val previousCredentials = StoredCredentials("fixture-a", "synthetic-previous")
+    private val newCredentials = StoredCredentials("fixture-b", "synthetic-new")
 
     @Test fun delayedAcceptanceOfSavedLoginKeepsIndependentlyWrittenRecord() =
         verifyIndependentReplacement(useStoredLogin = true)
@@ -37,25 +40,25 @@ class CredentialAcceptanceTest {
         verifyIndependentReplacement(useStoredLogin = false)
 
     private fun verifyIndependentReplacement(useStoredLogin: Boolean) = withProfileClient { fixture ->
-        val firstSocket = fixture.start("fixture-a", useStoredLogin)
-        SecureVault(context, fixture.id).saveCredentials("fixture-b", "synthetic", fixture.serverUrl)
-        assertEquals("fixture-b", fixture.vault.getCredentials(fixture.serverUrl)?.username)
+        val firstSocket = fixture.start(previousCredentials, useStoredLogin)
+        SecureVault(context, fixture.id).saveCredentials(newCredentials.username, newCredentials.password, fixture.serverUrl)
+        fixture.assertStoredCredentials(newCredentials)
         assertFalse(fixture.settings.allowsAutomaticSignIn(fixture.id))
 
         assertTrue(firstSocket.send(acceptance("fixture-a")))
         assertEquals("user/test/fixture-a", fixture.awaitAcceptedUser())
-        assertEquals("fixture-b", fixture.vault.getCredentials(fixture.serverUrl)?.username)
+        fixture.assertStoredCredentials(newCredentials)
         assertFalse(SettingsRepository(context, fixture.settingsName).allowsAutomaticSignIn(fixture.id))
     }
 
     @Test fun newExplicitAttemptCanSaveAfterReplacingThePreviousAttempt() = withProfileClient { fixture ->
-        val firstSocket = fixture.start("fixture-a", useStoredLogin = true)
-        val secondSocket = fixture.start("fixture-b", useStoredLogin = false)
+        val firstSocket = fixture.start(previousCredentials, useStoredLogin = true)
+        val secondSocket = fixture.start(newCredentials, useStoredLogin = false)
         firstSocket.send(acceptance("fixture-a"))
         assertFalse(fixture.settings.allowsAutomaticSignIn(fixture.id))
         assertTrue(secondSocket.send(acceptance("fixture-b")))
         assertEquals("user/test/fixture-b", fixture.awaitAcceptedUser())
-        assertEquals("fixture-b", fixture.vault.getCredentials(fixture.serverUrl)?.username)
+        fixture.assertStoredCredentials(newCredentials)
         assertTrue(SettingsRepository(context, fixture.settingsName).allowsAutomaticSignIn(fixture.id))
     }
 
@@ -78,7 +81,7 @@ class CredentialAcceptanceTest {
             material
         }, { error("Unexpected key creation") }, false)
         withProfileClient(recoverAddress = false, keys = keys) { fixture ->
-            val socket = fixture.start("fixture-b", useStoredLogin = false)
+            val socket = fixture.start(newCredentials, useStoredLogin = false)
             armed.set(true)
             try {
                 assertTrue(socket.send(acceptance("fixture-b")))
@@ -90,8 +93,7 @@ class CredentialAcceptanceTest {
             }
             assertEquals("user/test/fixture-b", fixture.awaitAcceptedUser())
             armed.set(false)
-            assertEquals(if (failSave) "fixture-a" else "fixture-b",
-                fixture.vault.getCredentials(fixture.serverUrl)?.username)
+            fixture.assertStoredCredentials(if (failSave) previousCredentials else newCredentials)
             assertEquals(failSave, fixture.client.consumeSavedSignInWriteFailure())
         }
     }
@@ -117,7 +119,7 @@ class CredentialAcceptanceTest {
                 val settings = SettingsRepository(context, preferencesName)
                 if (recoverAddress) settings.saveServerAddress(serverUrl, completeSetup = true)
                 val operation = settings.credentialOperation(CredentialOperation(), settings.activeProfile)
-                vault.saveCredentials("fixture-a", "synthetic", serverUrl)
+                vault.saveCredentials(previousCredentials.username, previousCredentials.password, serverUrl)
                 assertEquals(!recoverAddress, settings.allowsAutomaticSignIn(profile.id))
                 instrumentation.runOnMainSync {
                     client.configureProfileServer(serverUrl, operation,
@@ -141,7 +143,7 @@ class CredentialAcceptanceTest {
         val vault: SecureVault, val operation: CredentialOperation, val client: MeshCentralClient,
         val listener: MockWebServer,
     ) {
-        fun start(account: String, useStoredLogin: Boolean): WebSocket {
+        fun start(credentials: StoredCredentials, useStoredLogin: Boolean): WebSocket {
             val opened = CompletableDeferred<WebSocket>()
             val before = listener.requestCount
             listener.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
@@ -154,11 +156,16 @@ class CredentialAcceptanceTest {
                 }
             }))
             instrumentation.runOnMainSync {
-                client.loginFrom(operation, serverUrl, account, "synthetic", checkSavedCredentials = useStoredLogin)
+                client.loginFrom(operation, serverUrl, credentials.username, credentials.password, checkSavedCredentials = useStoredLogin)
             }
             return runBlocking { withTimeout(7_500) { opened.await() } }.also {
                 assertEquals(before + 1, listener.requestCount)
             }
+        }
+
+        fun assertStoredCredentials(expected: StoredCredentials) {
+            // Compare both fields without including either record in assertion output.
+            assertTrue("Stored credentials did not match the expected record", expected == vault.getCredentials(serverUrl))
         }
 
         fun awaitAcceptedUser(): String? = runBlocking {
