@@ -148,13 +148,15 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             scope.launch(NonCancellable + Dispatchers.IO) {
                 mutex.withLock {
                     closed.set(true)
-                    completeQueued(TransferOutcome.Cancelled(partialRemote = transferTouchedRemote()))
-                    pendingCancel?.completion?.complete(TransferOutcome.Cancelled(partialRemote = true))
+                    val cancelledTransfer = transfer
+                    val pendingUploadCancel = pendingCancel
                     pendingCancel = null
                     connection.close()
                     val removed = cleanup()
                     mutable.value = mutable.value.copy(connected = false, busy = false, confirmation = null,
                         message = removed?.let { downloadCleanupMessage(text(R.string.files_cancelled), it) } ?: mutable.value.message)
+                    cancelledTransfer?.completeCancelledOnClose()
+                    pendingUploadCancel?.completion?.complete(TransferOutcome.Cancelled(partialRemote = true))
                 }
             }
         }
@@ -972,7 +974,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             current != null -> {
                 // The upload itself is already complete and is being read back. There is no safe
                 // remote cancel for that phase; report an honest partial result and end the session.
-                completeQueued(TransferOutcome.Cancelled(partialRemote = true))
+                current.cancelRequested = true
                 fail(if (current.destination != null) R.string.files_cancelled
                     else if (verification != null) R.string.files_change_unverified
                     else if (sftp) R.string.files_sftp_unverified else R.string.files_local_partial)
@@ -992,13 +994,18 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                 cancelBatchOperation()
                 mutex.withLock {
                     closed.set(true)
-                    operation?.completeExceptionally(java.io.IOException("Session closed")); operation = null
-                    completeQueued(TransferOutcome.Cancelled(partialRemote = transferTouchedRemote()))
-                    pendingCancel?.completion?.complete(TransferOutcome.Cancelled(partialRemote = true)); pendingCancel = null
+                    val closedOperation = operation
+                    operation = null
+                    val cancelledTransfer = transfer
+                    val pendingUploadCancel = pendingCancel
+                    pendingCancel = null
                     val removed = cleanup()
                     connection.close()
                     mutable.value = mutable.value.copy(connected = false, busy = false, batchBusy = false, confirmation = null,
                         message = removed?.let { downloadCleanupMessage(text(R.string.files_cancelled), it) } ?: mutable.value.message)
+                    closedOperation?.completeExceptionally(java.io.IOException("Session closed"))
+                    cancelledTransfer?.completeCancelledOnClose()
+                    pendingUploadCancel?.completion?.complete(TransferOutcome.Cancelled(partialRemote = true))
                 }
             } } finally {
                 worker.cancel()
@@ -1262,10 +1269,11 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         timeout?.cancel()
         listingId = null
         verification = null
-        pendingCancel?.completion?.complete(TransferOutcome.Cancelled(partialRemote = true))
+        val pendingUploadCancel = pendingCancel
         pendingCancel = null
         mutable.value = mutable.value.copy(busy = false, path = listingPath, entries = emptyList(),
             message = text(R.string.phone_files_directory_too_large))
+        pendingUploadCancel?.completion?.complete(TransferOutcome.Cancelled(partialRemote = true))
     }
 
     /** A queued subfolder listing failed: end that row only, never the shared session. */
@@ -1406,8 +1414,8 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                 // not tear down the relay that is still needed for later queued files.
                 val message = text(R.string.review_local_failed)
                 cleanupTransfer()
-                current.queued.complete(TransferOutcome.Failed(message))
                 mutable.value = mutable.value.copy(busy = false, message = message)
+                current.queued.complete(TransferOutcome.Failed(message))
                 return
             }
         }
@@ -1423,9 +1431,10 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                 val bytes = current.expectedSize ?: current.bytes
                 reportProgress(current, bytes)
                 cleanupTransfer(keepDownload = true)
-                current.queued?.complete(TransferOutcome.Success(bytes))
                 mutable.value = mutable.value.copy(busy = false, message = text(
                     if (verifiedUpload) R.string.files_sftp_upload_verified else R.string.files_download_complete))
+                // The queue may resume immediately and check busy before listing or cleaning up.
+                current.queued?.complete(TransferOutcome.Success(bytes))
             }
         }
     }
@@ -1434,8 +1443,8 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         val current = transfer ?: return
         val removed = cleanupTransfer()
         val message = removed?.let { downloadCleanupMessage(text(reason), it) } ?: text(reason)
-        current.queued?.complete(TransferOutcome.Failed(message))
         mutable.value = mutable.value.copy(busy = false, message = message)
+        current.queued?.complete(TransferOutcome.Failed(message))
     }
 
     private fun cleanupTransfer(keepDownload: Boolean = false): DownloadDocumentCleanup.Result? {
@@ -1563,7 +1572,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                     else -> {
                         // The upload body already ended and its read-back is in flight: there is no
                         // safe remote cancel, so end the session and report a possible replacement.
-                        completion.complete(TransferOutcome.Cancelled(partialRemote = true))
+                        current.cancelRequested = true
                         fail(R.string.files_partial)
                     }
                 }
@@ -1583,11 +1592,9 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         return completion.await()
     }
 
-    private fun completeQueued(outcome: TransferOutcome) {
-        transfer?.queued?.complete(outcome)
+    private fun Transfer.completeCancelledOnClose() {
+        queued?.complete(TransferOutcome.Cancelled(partialRemote = remoteTouched || expectedDigest != null))
     }
-
-    private fun transferTouchedRemote(): Boolean = transfer?.let { it.remoteTouched || it.expectedDigest != null } == true
 
     private fun reportProgress(current: Transfer, bytes: Long) {
         runCatching { current.progress?.invoke(bytes) }

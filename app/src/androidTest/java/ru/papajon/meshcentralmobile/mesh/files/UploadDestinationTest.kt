@@ -1,5 +1,6 @@
 package ru.papajon.meshcentralmobile.mesh.files
 
+import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -11,6 +12,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -156,8 +158,75 @@ class UploadDestinationTest(private val protocol: RelayProtocol) {
             val row = controller.batch.state.value.rows.single()
             assertEquals(ALTERNATE, row.name)
             assertEquals(DownloadStatus.Succeeded, row.status)
+            assertTrue(controller.state.value.entries.any { it.name == ALTERNATE })
             assertArrayEquals(sha256(replacement), sha256(File(directory, ALTERNATE).readBytes()))
             assertOriginal(ORIGINAL, ALTERNATE)
+        } finally {
+            FixtureDocumentsProvider.resetForTest(context)
+        }
+    }
+
+    @Test fun verifiedUploadPublishesIdleStateBeforeResumingCaller() = runBlocking {
+        // Fence the initial listing handler. Withhold the transfer replies until the inline
+        // caller has suspended in uploadQueued, then observe state at the point it resumes.
+        controller.reserveBatch(false)
+        val result = async(Dispatchers.Unconfined) {
+            val outcome = controller.uploadQueued(contentUri(), ALTERNATE, DIRECTORY)
+            outcome to controller.state.value
+        }
+        relay.replyToListing(relay.next("ls"))
+        completeUpload(relay.next("upload"), replacement)
+
+        val (outcome, snapshot) = withTimeout(5_000) { result.await() }
+        assertEquals(TransferOutcome.Success(replacement.size.toLong()), outcome)
+        assertFalse("The resumed upload caller must be able to refresh the folder", snapshot.busy)
+        assertTrue(snapshot.connected)
+        assertNull(snapshot.transferName)
+        assertNull(snapshot.transferred)
+        assertEquals(UiText.resource(R.string.files_sftp_upload_verified), snapshot.message)
+        assertArrayEquals(replacement, File(directory, ALTERNATE).readBytes())
+        assertOriginal(ORIGINAL, ALTERNATE)
+    }
+
+    @Test fun verifiedDownloadPublishesIdleStateBeforeResumingCaller() = runBlocking {
+        checkDownloadCompletion(rejected = false)
+    }
+
+    @Test fun rejectedDownloadPublishesIdleStateBeforeResumingCaller() = runBlocking {
+        checkDownloadCompletion(rejected = true)
+    }
+
+    private suspend fun checkDownloadCompletion(rejected: Boolean) = coroutineScope {
+        val destination = FixtureDocumentsProvider.addForTest(context, "download.bin", byteArrayOf(), true, true)
+        val expected = original.readBytes()
+        try {
+            controller.reserveBatch(false)
+            val result = async(Dispatchers.Unconfined) {
+                val outcome = controller.downloadQueued(DIRECTORY, RemoteFile(ORIGINAL, 3), destination, {})
+                outcome to controller.state.value
+            }
+            relay.replyToListing(relay.next("ls"))
+            val request = relay.next("download")
+            relay.reply(JSONObject().put("action", "download").put("sub", "start").put("id", request.getInt("id")))
+            assertEquals("startack", relay.next("download").getString("sub"))
+            val payload = if (rejected) expected.copyOf(expected.size + 1) else expected
+            relay.frames.send(RelayFrame.Binary(byteArrayOf(1, 0, 0, 1) + payload))
+            if (rejected || protocol == RelayProtocol.SshFiles) assertEquals("stop", relay.next("download").getString("sub"))
+            if (!rejected) relay.replyToListing(relay.next("ls"))
+
+            val (outcome, snapshot) = withTimeout(5_000) { result.await() }
+            assertTrue(snapshot.connected)
+            assertFalse("The resumed download caller must be able to clean up the remote archive", snapshot.busy)
+            assertNull(snapshot.transferName)
+            assertNull(snapshot.transferred)
+            if (rejected) {
+                assertEquals((outcome as TransferOutcome.Failed).error, snapshot.message)
+                assertFalse(FixtureDocumentsProvider.backingFileExists(context, DocumentsContract.getDocumentId(destination)))
+            } else {
+                assertEquals(TransferOutcome.Success(expected.size.toLong()), outcome)
+                assertEquals(UiText.resource(R.string.files_download_complete), snapshot.message)
+                assertArrayEquals(expected, context.contentResolver.openInputStream(destination)!!.use { it.readBytes() })
+            }
         } finally {
             FixtureDocumentsProvider.resetForTest(context)
         }

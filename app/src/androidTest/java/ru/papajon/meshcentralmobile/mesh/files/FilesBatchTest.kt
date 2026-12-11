@@ -236,6 +236,8 @@ class FilesBatchTest {
             assertTrue(controller.batch.prepare(controller.state.value.entries))
             controller.batch.chosen(tree); done(controller)
             assertEquals(1, controller.batch.state.value.completed)
+            assertNull(controller.batch.state.value.rows.single().detail)
+            assertTrue(controller.state.value.connected)
             assertEquals(1, relay.zips)
             assertEquals("folder.zip", documents().single().second)
             assertTrue(relay.files.keys.none { it.endsWith(".zip") })
