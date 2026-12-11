@@ -297,7 +297,10 @@ class FilesReviewTest {
             assertEquals(0, c.batch.state.value.completed)
             assertEquals(DownloadStatus.Failed, c.batch.state.value.rows.single().status)
             assertTrue(names().isEmpty())
-            assertTrue(relay.files.keys.none { it.endsWith(".zip") })
+            assertTrue(c.state.value.connected)
+            assertEquals(1, relay.zips)
+            assertEquals(1, relay.deletes)
+            assertEquals(setOf("/fixture/folder/a"), relay.files.keys)
         }
     }
 
