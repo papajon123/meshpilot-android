@@ -1,15 +1,10 @@
-## MeshPilot 0.14.1
+## MeshPilot 0.14.2
 
 MeshPilot is an independent Android client for MeshCentral servers.
 
-- **Keep controlling the desktop when the computer user's input is locked:** the phone's pointer, keyboard and session controls remain usable when the Windows agent locks the computer user's mouse and keyboard. The top bar shows the lock status ([#79](https://github.com/papajon123/meshpilot-android/pull/79)).
-- **Double-click on Windows and Linux:** double taps and the Double click button now open folders, files and shortcuts as expected. macOS behaviour is unchanged ([#76](https://github.com/papajon123/meshpilot-android/pull/76)).
-- **Recover terminal and file session slots:** sessions that the agent ends before becoming usable close automatically, with its explanation when available. Sessions that worked before stay available for an explicit reconnect ([#75](https://github.com/papajon123/meshpilot-android/pull/75)).
-- **End Intel AMT sessions when their device group is deleted:** the stream closes, the last picture is cleared and Retry cannot reopen it. Other access changes during a session can still apply with a delay; the remaining part of [#58](https://github.com/papajon123/meshpilot-android/issues/58) is deferred ([#88](https://github.com/papajon123/meshpilot-android/pull/88)).
-- Build dependencies and GitHub Actions have also been updated.
+- **Intel AMT desktop access.** During an open session, MeshPilot checks access again when permissions or the connection change. It hides the desktop while viewing access is uncertain and ends the session if it cannot confirm access. ([#115](https://github.com/papajon123/meshpilot-android/pull/115))
+- **Safer file uploads.** Computer Agent and SFTP uploads stop when the destination listing shows a matching name. You can retry with a different name. A file that the listing missed or that appeared after the check can still be overwritten. ([#120](https://github.com/papajon123/meshpilot-android/pull/120))
+- **Recovery from an unreadable saved sign-in.** MeshPilot explains the problem and lets you sign in again to the affected profile. Other saved profiles remain available. ([#121](https://github.com/papajon123/meshpilot-android/pull/121))
+- **Empty files in folder downloads.** MeshPilot verifies that empty files can be downloaded before including them in a completed folder. If verification fails, the folder remains marked as partial and keeps the files already verified. ([#126](https://github.com/papajon123/meshpilot-android/pull/126))
 
-**Verification and limitations:** all five required Android checks passed on the reviewed source before the version bump. The optional live acceptance workflow on MeshCentral 1.3.2 passed five of seven ordinary cases; two stopped during test-profile login persistence preparation. This is partial evidence, not a claim of full MeshCentral 1.3.2 compatibility. Intel AMT support has been tested with a fake relay, not on real Intel AMT hardware. Physical-phone and live Windows acceptance remain separate.
-
-Application identity and signing certificate are unchanged. This remains a prerelease.
-
-See the [changelog](https://github.com/papajon123/meshpilot-android/blob/main/CHANGELOG.md) and [known limitations](https://github.com/papajon123/meshpilot-android/blob/main/docs/KNOWN_LIMITATIONS.md).
+This is a prerelease. Live Intel AMT event delivery and testing on real Intel AMT hardware are still pending. See the [changelog](https://github.com/papajon123/meshpilot-android/blob/main/CHANGELOG.md) and [known limitations](https://github.com/papajon123/meshpilot-android/blob/main/docs/KNOWN_LIMITATIONS.md).

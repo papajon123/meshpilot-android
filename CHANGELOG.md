@@ -1,3 +1,17 @@
+# 0.14.2
+
+- During an open Intel AMT desktop session, MeshPilot rechecks access when permissions or the connection change.
+  The picture is hidden and input is blocked while viewing access is uncertain. If viewing access is confirmed
+  while input rights remain uncertain, the desktop is view-only. The session ends if viewing access is revoked or
+  cannot be confirmed. Live event delivery and real Intel AMT hardware testing are still pending. ([#115](https://github.com/papajon123/meshpilot-android/pull/115))
+- Computer Agent and SFTP uploads stop before writing when the destination listing shows a matching name. You can
+  retry with a different name. Files missing from the listing or created after the check can still be overwritten.
+  ([#120](https://github.com/papajon123/meshpilot-android/pull/120))
+- If a profile's saved sign-in cannot be read, MeshPilot explains why sign-in is needed again and opens the sign-in
+  form for that profile. Other saved profiles remain available. ([#121](https://github.com/papajon123/meshpilot-android/pull/121))
+- Folder downloads verify empty files through the same download path as other files. If verification fails, the
+  folder remains marked as partial and keeps the files already verified. ([#126](https://github.com/papajon123/meshpilot-android/pull/126))
+
 # 0.14.1 — 2026-12-04
 
 - A double tap on a Windows or Linux computer now double-clicks, so folders, files and shortcuts open; before, it
