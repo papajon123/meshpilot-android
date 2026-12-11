@@ -1,4 +1,4 @@
-# 0.14.2
+# 0.14.3
 
 - During an open Intel AMT desktop session, MeshPilot rechecks access when permissions or the connection change.
   The picture is hidden and input is blocked while viewing access is uncertain. If viewing access is confirmed
@@ -11,6 +11,8 @@
   form for that profile. Other saved profiles remain available. ([#121](https://github.com/papajon123/meshpilot-android/pull/121))
 - Folder downloads verify empty files through the same download path as other files. If verification fails, the
   folder remains marked as partial and keeps the files already verified. ([#126](https://github.com/papajon123/meshpilot-android/pull/126))
+- Fixed a timing issue that could skip the folder refresh after a computer Agent or SFTP upload, or leave a temporary
+  ZIP on the computer after a successful folder download or a rejected archive. ([#94](https://github.com/papajon123/meshpilot-android/issues/94))
 
 # 0.14.1 — 2026-12-04
 
