@@ -235,5 +235,17 @@ class ReportTest(unittest.TestCase):
 
     def test_control_trace_rejects_non_enum_values_and_unrelated_socket_ordinals(self):
         for raw in ('stored-control-trace truncated=false 1:0:PREPARING:0 unexpected-value',
-                    'stored-control-trace truncated=false 1:0:PREPARING:0 1:1:SOCKET_OPEN:4'):
+                    'stored-control-trace truncated=false 1:0:PREPARING:0 1:1:SOCKET_OPEN:4',
+                    'stored-control-trace truncated=false 1:0:PREPARING:0 1:0:PREPARATION_STOPPED:4:unexpected',
+                    'stored-control-trace truncated=false 1:0:PREPARING:0:CANCELLED'):
             self.assertEqual(stored_control_trace(raw), {'status': 'rejected'})
+
+    def test_control_trace_retains_fixed_stop_reasons_and_accepts_historical_stops(self):
+        prefix = 'stored-control-trace truncated=false 1:0:PREPARING:0 1:0:PREPARATION_STOPPED:4'
+        self.assertNotIn('stopReason', stored_control_trace(prefix)['events'][-1])
+        for reason in ('CREDENTIAL_REREAD_UNAVAILABLE', 'ACCESS_KEY_SNAPSHOT_NOT_CURRENT', 'CANCELLED'):
+            with self.subTest(reason=reason):
+                trace = stored_control_trace(f'{prefix}:{reason}')
+                self.assertEqual(trace['lastPhase'], 'PREPARATION_STOPPED')
+                self.assertEqual(trace['events'][-1], {'attempt': 1, 'socket': 0, 'phase': 'PREPARATION_STOPPED',
+                                                      'elapsedMs': 4, 'stopReason': reason})

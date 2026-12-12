@@ -10,6 +10,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -70,6 +71,8 @@ import ru.papajon.meshcentralmobile.model.ConnectionState
 import ru.papajon.meshcentralmobile.security.SecureVault
 import ru.papajon.meshcentralmobile.security.CredentialOperation
 import ru.papajon.meshcentralmobile.security.RememberedDeviceTrust
+import ru.papajon.meshcentralmobile.security.SavedSignIn
+import ru.papajon.meshcentralmobile.mesh.StoredControlTrace.StopReason
 import ru.papajon.meshcentralmobile.mesh.session.ManagedRelayConnection
 import ru.papajon.meshcentralmobile.mesh.session.RelayConnection
 import ru.papajon.meshcentralmobile.mesh.session.RelayCredentials
@@ -967,12 +970,12 @@ class MeshCentralClient(
     ) {
         if (source != null && source.whileCurrent { true } == null) return
         if (automatic && !allowsAutomaticSignIn()) {
-            trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
+            trace?.stop(StopReason.AUTOMATIC_SIGN_IN_BLOCKED)
             return
         }
         val parsed = serverUrl.toHttpUrlOrNullNormalized()
         if (parsed == null) {
-            trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
+            trace?.stop(StopReason.INVALID_SERVER)
             _clientState.value = MeshClientState(
                 connectionState = ConnectionState.Failed,
                 message = UiText.Resource(R.string.runtime_server_invalid),
@@ -980,7 +983,7 @@ class MeshCentralClient(
             return
         }
         if (username.isBlank()) {
-            trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
+            trace?.stop(StopReason.BLANK_USERNAME)
             _clientState.update {
                 it.copy(
                     connectionState = ConnectionState.Failed,
@@ -1001,7 +1004,7 @@ class MeshCentralClient(
         // A preceding save may finish just before cancellation. Capture that result as part
         // of the new attempt instead of treating our own preceding write as a conflict.
         val record = previousRecord ?: secureVault.snapshotCredentials(operation) ?: run {
-            trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
+            trace?.stop(StopReason.CREDENTIAL_SNAPSHOT_NOT_CURRENT)
             return
         }
         storedControlAttempt = trace
@@ -1052,16 +1055,32 @@ class MeshCentralClient(
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val prepared = withContext(Dispatchers.IO) {
                 if (checkSavedCredentials) {
-                    val saved = secureVault.readCredentials(server, record)
-                    if (saved == null || saved.username != user || saved.password != password) return@withContext null
+                    val reason = when (val saved = secureVault.readSavedSignIn(server, record)) {
+                        SavedSignIn.Missing -> StopReason.CREDENTIAL_REREAD_MISSING
+                        SavedSignIn.Unreadable -> StopReason.CREDENTIAL_REREAD_UNREADABLE
+                        SavedSignIn.Unavailable -> StopReason.CREDENTIAL_REREAD_UNAVAILABLE
+                        is SavedSignIn.Available -> if (saved.credentials.username != user ||
+                            saved.credentials.password != password
+                        ) StopReason.CREDENTIAL_REREAD_MISMATCH else null
+                    }
+                    if (reason != null) {
+                        trace?.stop(reason)
+                        return@withContext null
+                    }
                 }
-                val key = secureVault.readLoginKey(server, operation) ?: return@withContext null
+                val key = secureVault.readLoginKey(server, operation) ?: run {
+                    trace?.stop(StopReason.ACCESS_KEY_SNAPSHOT_NOT_CURRENT)
+                    return@withContext null
+                }
                 val expiry = secureVault.rememberedDevice.prepareSignIn(server, user, trust, operation)
                 key to expiry
             }
-            val pending = signInPreparation?.takeIf { it.operation === operation } ?: return@launch
+            val pending = signInPreparation?.takeIf { it.operation === operation } ?: run {
+                trace?.stop(StopReason.OPERATION_REPLACED)
+                return@launch
+            }
             if (prepared == null || operation.whileCurrent { true } == null) {
-                trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
+                if (prepared != null) trace?.stop(StopReason.OPERATION_NOT_CURRENT)
                 cancelPreparingSignIn(source)
                 return@launch
             }
@@ -1073,7 +1092,8 @@ class MeshCentralClient(
         }
         signInPreparation = SignInPreparation(job, operation, source, record.takeIf { checkSavedCredentials }, trace)
         trace?.let { job.invokeOnCompletion { failure ->
-            if (failure != null) it.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
+            if (failure is CancellationException) it.stop(StopReason.CANCELLED)
+            else if (failure != null) it.stop(StopReason.INTERNAL_FAILURE)
         } }
         job.start()
         if (!networkAvailable) waitForNetwork()
@@ -1106,11 +1126,11 @@ class MeshCentralClient(
     fun loginWithStoredCredentials(serverUrl: String): Boolean {
         val trace = storedControlTrace?.begin()
         if (!allowsAutomaticSignIn()) {
-            trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
+            trace?.stop(StopReason.AUTOMATIC_SIGN_IN_BLOCKED)
             return false
         }
         val credentials = secureVault.getCredentials(serverUrl) ?: run {
-            trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
+            trace?.stop(StopReason.INITIAL_CREDENTIALS_UNAVAILABLE)
             return false
         }
         loginFrom(null, serverUrl, credentials.username, credentials.password,
@@ -2314,24 +2334,38 @@ class MeshCentralClient(
             if (!networkAvailable) { waitForNetwork(); return }
             val opened = pending.operation.whileCurrent {
                 fun open(): Boolean {
-                    if (!signInWasExplicit && !allowsAutomaticSignIn()) return false
+                    if (!signInWasExplicit && !allowsAutomaticSignIn()) {
+                        pending.trace?.stop(StopReason.AUTOMATIC_SIGN_IN_BLOCKED)
+                        return false
+                    }
                     signInPreparation = null
                     openControlSocket()
                     return true
                 }
-                secureVault.whileSignInRecordsCurrent(pending.saved, accessKey, ::open)
+                secureVault.whileSignInRecordsCurrent(pending.saved, accessKey, ::open) ?: run {
+                    pending.trace?.stop(StopReason.SIGN_IN_RECORDS_CHANGED)
+                    false
+                }
             }
+            if (opened == null) pending.trace?.stop(StopReason.OPERATION_NOT_CURRENT)
             if (opened != true) cancelPreparingSignIn(pending.source)
             return
         }
         val profile = profileCredentialOperation
         if (profile == null) openControlSocketForProfile()
-        else profile.whileCurrent { openControlSocketForProfile() }
+        else if (profile.whileCurrent { openControlSocketForProfile() } == null)
+            storedControlAttempt?.stop(StopReason.OPERATION_NOT_CURRENT)
     }
 
     private fun openControlSocketForProfile() {
-        if (!canDispatchControlSignIn()) return
-        val request = controlRequest(sessionToken) ?: return
+        if (!canDispatchControlSignIn()) {
+            storedControlAttempt?.stop(StopReason.AUTOMATIC_SIGN_IN_BLOCKED)
+            return
+        }
+        val request = controlRequest(sessionToken) ?: run {
+            storedControlAttempt?.stop(StopReason.CONTROL_REQUEST_UNAVAILABLE)
+            return
+        }
         disconnectControl(manual = true)
         sessionCredentialOperation = CredentialOperation(profileCredentialOperation)
         manualClose = false
@@ -2397,7 +2431,7 @@ class MeshCentralClient(
 
     private fun disconnectControl(manual: Boolean) {
         sessionCredentialOperation.cancel()
-        signInPreparation?.trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
+        signInPreparation?.trace?.stop(StopReason.CANCELLED)
         signInPreparation?.operation?.cancel()
         signInPreparation?.job?.cancel()
         signInPreparation = null

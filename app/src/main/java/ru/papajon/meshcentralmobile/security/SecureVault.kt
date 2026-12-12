@@ -158,7 +158,10 @@ class SecureVault internal constructor(
     }
 
     internal fun readCredentials(serverUrl: String, record: CredentialRecord): StoredCredentials? =
-        (readCredentialRecord(record.stored, serverUrl, ::decryptValue) as? SavedSignIn.Available)?.credentials
+        (readSavedSignIn(serverUrl, record) as? SavedSignIn.Available)?.credentials
+
+    internal fun readSavedSignIn(serverUrl: String, record: CredentialRecord): SavedSignIn =
+        readCredentialRecord(record.stored, serverUrl, ::decryptValue)
 
     internal class LoginKeySnapshot(val value: String?, internal val encrypted: Any?)
 

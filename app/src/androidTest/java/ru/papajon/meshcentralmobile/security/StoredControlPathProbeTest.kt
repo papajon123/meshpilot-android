@@ -1,6 +1,7 @@
 package ru.papajon.meshcentralmobile.security
 
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,6 +30,7 @@ import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
 import ru.papajon.meshcentralmobile.mesh.MeshClientState
 import ru.papajon.meshcentralmobile.mesh.StoredControlTrace
 import ru.papajon.meshcentralmobile.mesh.StoredControlTrace.Phase
+import ru.papajon.meshcentralmobile.mesh.StoredControlTrace.StopReason
 import ru.papajon.meshcentralmobile.model.ConnectionState
 import ru.papajon.meshcentralmobile.workspace.StoredSignInDispatch
 import ru.papajon.meshcentralmobile.workspace.WorkspaceReadinessTrace
@@ -59,7 +61,32 @@ class StoredControlPathProbeTest {
             assertFalse("A socket was assigned after preparation stopped", fixture.hasSocket())
             assertEquals("A request escaped stopped preparation", 0, fixture.server.requestCount)
             fixture.expectUnobservedSocket()
-            assertEquals(listOf(Phase.PREPARING, Phase.PREPARATION_STOPPED), fixture.phases())
+            fixture.expectPreparationStop(StopReason.CREDENTIAL_REREAD_UNAVAILABLE)
+        }
+    }
+
+    @Test fun expiredOperationStopsAccessKeyPreparationAfterCredentialReread() {
+        val operation = CredentialOperation()
+        withClient(onSecondRead = operation::cancel) { fixture ->
+            fixture.configureProfile(operation)
+            fixture.awaitPreparation(fixture.startStoredLogin())
+            assertEquals(2, fixture.credentialReads.get())
+            assertTrue(fixture.hasStatus(R.string.runtime_session_ended))
+            assertFalse(fixture.hasSocket())
+            assertEquals(0, fixture.server.requestCount)
+            fixture.expectUnobservedSocket()
+            fixture.expectPreparationStop(StopReason.ACCESS_KEY_SNAPSHOT_NOT_CURRENT)
+        }
+    }
+
+    @Test fun cancelledCredentialRereadRecordsCancellationForItsAttempt() {
+        withClient(onSecondRead = { throw CancellationException() }) { fixture ->
+            fixture.awaitPreparation(fixture.startStoredLogin())
+            assertEquals(2, fixture.credentialReads.get())
+            assertFalse(fixture.hasSocket())
+            assertEquals(0, fixture.server.requestCount)
+            fixture.expectUnobservedSocket()
+            fixture.expectPreparationStop(StopReason.CANCELLED)
         }
     }
 
@@ -155,6 +182,7 @@ class StoredControlPathProbeTest {
     private fun withClient(
         failSecondRead: Boolean = false,
         singleAttempt: Boolean = true,
+        onSecondRead: () -> Unit = {},
         check: (Fixture) -> Unit,
     ) {
         MockWebServer().use { server ->
@@ -164,7 +192,12 @@ class StoredControlPathProbeTest {
             val key = KeyGenerator.getInstance("AES").generateKey()
             val reads = AtomicInteger()
             val keys = VaultKeyAccess(
-                lookup = { if (reads.incrementAndGet() == 2 && failSecondRead) null else key },
+                lookup = {
+                    if (reads.incrementAndGet() == 2) {
+                        onSecondRead()
+                        if (failSecondRead) null else key
+                    } else key
+                },
                 create = { error("Unexpected key creation") },
                 missingIsDefinitive = false,
             )
@@ -198,6 +231,10 @@ class StoredControlPathProbeTest {
             started.elapsedNow().inWholeMilliseconds
         }
 
+        fun configureProfile(operation: CredentialOperation) {
+            instrumentation.runOnMainSync { client.configureProfileServer(serverUrl, operation) }
+        }
+
         fun startStoredLogin(): List<Job> {
             val owner = requireNotNull(scope.coroutineContext[Job])
             lateinit var preparation: List<Job>
@@ -223,6 +260,13 @@ class StoredControlPathProbeTest {
         fun hasStatus(resourceId: Int): Boolean = (client.clientState.value.message as? UiText.Resource)?.id == resourceId
 
         fun phases(): List<Phase> = recorder.events().map { it.phase }
+
+        fun expectPreparationStop(reason: StopReason) {
+            val events = recorder.events()
+            assertEquals(listOf(Phase.PREPARING, Phase.PREPARATION_STOPPED), events.map { it.phase })
+            assertTrue(events.all { it.attempt == 1 && it.socket == 0 })
+            assertEquals(reason, events.last().stopReason)
+        }
 
         fun socketPhases(attempt: Int = 1): List<Phase> =
             recorder.events().filter { it.attempt == attempt && it.socket == 1 }.map { it.phase }

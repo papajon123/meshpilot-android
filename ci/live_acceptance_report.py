@@ -224,16 +224,26 @@ def stored_control_trace(raw):
 
     phases = ('PREPARING', 'PREPARATION_READY', 'PREPARATION_STOPPED', 'NETWORK_WAIT',
               'SOCKET_CREATE', 'SOCKET_OPEN', 'SOCKET_FAILED_BEFORE_OPEN', 'STALE_CALLBACK')
-    pattern = re.compile(r'([1-9][0-9]{0,2}):([0-9]{1,3}):(' + '|'.join(phases) + r'):([0-9]{1,6})')
+    stop_reasons = (
+        'AUTOMATIC_SIGN_IN_BLOCKED', 'INVALID_SERVER', 'BLANK_USERNAME', 'INITIAL_CREDENTIALS_UNAVAILABLE',
+        'CREDENTIAL_SNAPSHOT_NOT_CURRENT', 'CREDENTIAL_REREAD_MISSING', 'CREDENTIAL_REREAD_UNREADABLE',
+        'CREDENTIAL_REREAD_UNAVAILABLE', 'CREDENTIAL_REREAD_MISMATCH', 'ACCESS_KEY_SNAPSHOT_NOT_CURRENT',
+        'OPERATION_REPLACED', 'OPERATION_NOT_CURRENT', 'SIGN_IN_RECORDS_CHANGED', 'CONTROL_REQUEST_UNAVAILABLE',
+        'CANCELLED', 'INTERNAL_FAILURE',
+    )
+    pattern = re.compile(r'([1-9][0-9]{0,2}):([0-9]{1,3}):(' + '|'.join(phases) +
+                         r'):([0-9]{1,6})(?::(' + '|'.join(stop_reasons) + r'))?')
     attempts = {}
     events = []
     for token in tokens:
         match = pattern.fullmatch(token)
         if not match:
             return invalid
-        attempt, socket, phase, elapsed = match.groups()
+        attempt, socket, phase, elapsed, reason = match.groups()
         attempt, socket, elapsed = int(attempt), int(socket), int(elapsed)
         if (phase in phases[:4]) != (socket == 0):
+            return invalid
+        if reason is not None and phase != 'PREPARATION_STOPPED':
             return invalid
         if phase == 'PREPARING':
             if attempt != len(attempts) + 1:
@@ -249,7 +259,10 @@ def stored_control_trace(raw):
             current['sockets'] = socket
         if socket > current['sockets']:
             return invalid
-        events.append({'attempt': attempt, 'socket': socket, 'phase': phase, 'elapsedMs': elapsed})
+        event = {'attempt': attempt, 'socket': socket, 'phase': phase, 'elapsedMs': elapsed}
+        if reason is not None:
+            event['stopReason'] = reason
+        events.append(event)
 
     latest = max(attempts, default=0)
     last = next((e['phase'] for e in reversed(events) if e['attempt'] == latest and e['phase'] != 'STALE_CALLBACK'), None)
@@ -315,9 +328,10 @@ def main():
         lines += ['', '### Stored control trace (Companion)', '', f"Trace status: {trace['status']}.", '']
         if trace['status'] == 'recorded':
             lines += [f"Truncated: {str(trace['truncated']).lower()}.", '',
-                      '| Attempt | Socket | Phase | Elapsed (ms) |', '|---|---|---|---|']
+                      '| Attempt | Socket | Phase | Elapsed (ms) | Stop reason |', '|---|---|---|---|---|']
             for event in trace['events']:
-                lines.append(f"| {event['attempt']} | {event['socket']} | {event['phase']} | {event['elapsedMs']} |")
+                lines.append(f"| {event['attempt']} | {event['socket']} | {event['phase']} | "
+                             f"{event['elapsedMs']} | {event.get('stopReason', '—')} |")
     lines += ['', 'Excluded: SFTP denial/hazard scenarios, limited server rights, 2FA, real computers and physical phones.', '']
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps({'success': success, 'versions': versions, 'classes': rows,

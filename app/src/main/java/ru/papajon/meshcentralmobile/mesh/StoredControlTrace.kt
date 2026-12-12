@@ -9,28 +9,39 @@ internal class StoredControlTrace {
         SOCKET_CREATE, SOCKET_OPEN, SOCKET_FAILED_BEFORE_OPEN, STALE_CALLBACK,
     }
 
-    data class Event(val attempt: Int, val socket: Int, val phase: Phase, val elapsedMs: Long)
+    enum class StopReason {
+        AUTOMATIC_SIGN_IN_BLOCKED, INVALID_SERVER, BLANK_USERNAME, INITIAL_CREDENTIALS_UNAVAILABLE,
+        CREDENTIAL_SNAPSHOT_NOT_CURRENT, CREDENTIAL_REREAD_MISSING, CREDENTIAL_REREAD_UNREADABLE,
+        CREDENTIAL_REREAD_UNAVAILABLE, CREDENTIAL_REREAD_MISMATCH, ACCESS_KEY_SNAPSHOT_NOT_CURRENT,
+        OPERATION_REPLACED, OPERATION_NOT_CURRENT, SIGN_IN_RECORDS_CHANGED, CONTROL_REQUEST_UNAVAILABLE,
+        CANCELLED, INTERNAL_FAILURE,
+    }
+
+    data class Event(
+        val attempt: Int, val socket: Int, val phase: Phase, val elapsedMs: Long,
+        val stopReason: StopReason? = null,
+    )
 
     class Attempt internal constructor(private val trace: StoredControlTrace, private val number: Int) {
         private val started = TimeSource.Monotonic.markNow()
         private var nextSocket = 0
         private var stopped = false
 
+        fun record(phase: Phase) = record(0, phase)
+
         @Synchronized
-        fun record(phase: Phase) {
-            if (phase == Phase.PREPARATION_STOPPED) {
-                if (stopped) return
-                stopped = true
-            }
-            record(0, phase)
+        fun stop(reason: StopReason) {
+            if (stopped || nextSocket != 0) return
+            stopped = true
+            record(0, Phase.PREPARATION_STOPPED, reason)
         }
 
         @Synchronized
         fun newSocket(): Socket = Socket(this, ++nextSocket)
 
         @Synchronized
-        internal fun record(socket: Int, phase: Phase) {
-            trace.add(Event(number, socket, phase, started.elapsedNow().inWholeMilliseconds))
+        internal fun record(socket: Int, phase: Phase, stopReason: StopReason? = null) {
+            trace.add(Event(number, socket, phase, started.elapsedNow().inWholeMilliseconds, stopReason))
         }
     }
 
@@ -58,7 +69,10 @@ internal class StoredControlTrace {
     @Synchronized
     fun finish(): String {
         closed = true
-        val entries = events.joinToString(" ") { "${it.attempt}:${it.socket}:${it.phase.name}:${it.elapsedMs}" }
+        val entries = events.joinToString(" ") {
+            "${it.attempt}:${it.socket}:${it.phase.name}:${it.elapsedMs}" +
+                (it.stopReason?.let { reason -> ":${reason.name}" } ?: "")
+        }
         return "stored-control-trace truncated=$truncated" + if (entries.isEmpty()) "" else " $entries"
     }
 }
