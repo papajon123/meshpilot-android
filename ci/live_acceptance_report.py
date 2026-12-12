@@ -25,6 +25,14 @@ EXPECTED = {
     )),
 }
 TERMINAL = {0: 'passed', -1: 'error', -2: 'failed', -3: 'skipped', -4: 'skipped'}
+WORKSPACE_READINESS_CONDITIONS = ('transportConnected', 'signInAccepted', 'snapshotCurrent', 'agentPresent', 'sshPresent')
+WORKSPACE_SIGN_IN_STAGE = 'authenticate through the Application runtime'
+WORKSPACE_STORED_LOGIN_FAILURE = 'Profile-scoped fixture credentials were not available'
+WORKSPACE_READINESS = re.compile(
+    r'workspace-readiness storedLogin=(?P<storedLogin>not_attempted|returned_false|returned_true)'
+    r' elapsedMs=(?P<elapsedMs>[0-9]{1,6})'
+    + ''.join(rf' {key}=(?P<{key}>true|false)@(?P<{key}Ms>[0-9]{{1,6}}|-)' for key in WORKSPACE_READINESS_CONDITIONS)
+)
 
 
 def parse(output, class_name, methods):
@@ -73,8 +81,32 @@ def parse(output, class_name, methods):
     return statuses, not invalid and final_codes == ['-1']
 
 
+def workspace_readiness(stack):
+    timeout_detail = WORKSPACE_SIGN_IN_STAGE + ' (TimeoutCancellationException)'
+    for prefix, detail, dispatch_failed in (
+        (f'java.lang.AssertionError: Live workspace failed at {WORKSPACE_SIGN_IN_STAGE} (TimeoutCancellationException; ',
+         timeout_detail, False),
+        (f'java.lang.AssertionError: {WORKSPACE_STORED_LOGIN_FAILURE} (', WORKSPACE_STORED_LOGIN_FAILURE, True),
+    ):
+        if stack.startswith(prefix) and stack.endswith(')'):
+            match = WORKSPACE_READINESS.fullmatch(stack[len(prefix):-1])
+            if not match or (match['storedLogin'] == 'returned_false') != dispatch_failed:
+                return None
+            elapsed = int(match['elapsedMs'])
+            conditions = {}
+            for key in WORKSPACE_READINESS_CONDITIONS:
+                observed = match[key] == 'true'
+                first = match[key + 'Ms']
+                first_ms = None if first == '-' else int(first)
+                if (observed and first_ms is None) or (first_ms is not None and first_ms > elapsed):
+                    return None
+                conditions[key] = {'atFailure': observed, 'firstObservedMs': first_ms}
+            return detail, {'storedLogin': match['storedLogin'], 'elapsedMs': elapsed, 'conditions': conditions}
+    return None
+
+
 def failure_details(output, class_name, methods):
-    """Extract only proof-safe literals from the existing test's public source.
+    """Extract proof-safe literals and strictly typed Workspace readiness observations.
 
     Never copy exception messages, arbitrary stack frames or UI trees to artifacts.
     """
@@ -88,10 +120,15 @@ def failure_details(output, class_name, methods):
     assertions = {item for item in re.findall(r'assert\w+\("([^"\n]+)"', source)
                   if re.fullmatch(r"[A-Za-z0-9 /_'\-]{1,160}", item)}
     details = {}
+    readiness = {}
+    workspace_class, workspace_methods = EXPECTED['workspace']
+    actual_class = None
     name = None
     stack = None
     for line in output.splitlines():
-        if line.startswith('INSTRUMENTATION_STATUS: test='):
+        if line.startswith('INSTRUMENTATION_STATUS: class='):
+            actual_class = line.split('=', 1)[1]
+        elif line.startswith('INSTRUMENTATION_STATUS: test='):
             name = line.split('=', 1)[1]
         elif line.startswith('INSTRUMENTATION_STATUS: stack='):
             stack = line.split('=', 1)[1]
@@ -99,7 +136,11 @@ def failure_details(output, class_name, methods):
             if name in methods and stack and line.split(': ', 1)[1] in ('-1', '-2'):
                 detail = 'failure reason unavailable (raw output not exported)'
                 wrapped = re.fullmatch(r'java\.lang\.AssertionError: Live (?:fixture step failed:|workspace failed at) (.+?) \(([A-Za-z][A-Za-z0-9]{0,60})(?:[;)].*)?', stack)
-                if wrapped and wrapped.group(1) in safe_stages:
+                observation = (workspace_readiness(stack)
+                               if actual_class == class_name == workspace_class and name in workspace_methods else None)
+                if observation:
+                    detail, readiness[name] = observation
+                elif wrapped and wrapped.group(1) in safe_stages:
                     detail = wrapped.group(1) + ' (' + wrapped.group(2) + ')'
                 else:
                     for assertion in sorted(assertions, key=len, reverse=True):
@@ -107,9 +148,10 @@ def failure_details(output, class_name, methods):
                             detail = assertion
                             break
                 details[name] = detail
+            actual_class = None
             name = None
             stack = None
-    return details
+    return details, readiness
 
 
 def collect(directory):
@@ -132,9 +174,10 @@ def collect(directory):
         if len(entries) == 1 and len(entries[0]) == 4 and entries[0][3].isdigit():
             duration = int(entries[0][3])
         complete &= ended and command_ok and all(status == 'passed' for status in statuses.values())
+        details, readiness = failure_details(raw, class_name, methods)
         rows.append({'class': class_name, 'durationSeconds': duration, 'commandSucceeded': command_ok,
                      'instrumentationFinished': ended, 'tests': statuses,
-                     'failureDetails': failure_details(raw, class_name, methods)})
+                     'failureDetails': details, 'readinessDetails': readiness})
     return rows, complete and len(class_lines) == len(EXPECTED)
 
 
@@ -182,6 +225,15 @@ def main():
         lines.extend(f'| {short}.{name} | {status}' + (f' — {row["failureDetails"][name]}' if name in row['failureDetails'] else '') + ' |'
                      for name, status in row['tests'].items())
         lines.append(f"| {short} runner ({row['durationSeconds']}s) | {'complete' if row['commandSucceeded'] and row['instrumentationFinished'] else 'incomplete'} |")
+    for row in rows:
+        short = row['class'].rsplit('.', 1)[-1]
+        for name, readiness in row['readinessDetails'].items():
+            lines += ['', f'### Workspace readiness — {short}.{name}', '',
+                      f"Stored-login call: `{readiness['storedLogin']}`. Elapsed: {readiness['elapsedMs']} ms.", '',
+                      '| Condition | At failure | First observed (ms) |', '|---|---|---|']
+            for label, sample in readiness['conditions'].items():
+                first = sample['firstObservedMs']
+                lines.append(f"| {label} | {str(sample['atFailure']).lower()} | {'not observed' if first is None else first} |")
     lines += ['', 'Excluded: SFTP denial/hazard scenarios, limited server rights, 2FA, real computers and physical phones.', '']
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps({'success': success, 'versions': versions, 'classes': rows, 'counts': dict(counts)}, indent=2) + '\n')

@@ -17,6 +17,15 @@ credentials are not uploaded. The ordinary SFTP byte-transfer case is included; 
 `SftpLiveAcceptanceTest` filesystem denial/hazard scenarios, limited server rights and 2FA
 are outside this workflow's scope. Physical devices and live Windows hosts remain unverified.
 
+If the initial Workspace readiness wait times out or starting a saved sign-in returns false,
+the safe report includes the saved sign-in call's result, elapsed time, and five observed
+conditions. A true return from the call does not confirm that the request reached the server.
+Each condition has its value at failure and the first elapsed time it was observed true.
+A socket upgrade and accepted sign-in are separate. Accepted sign-in reflects
+the client's state after processing `userinfo` and can carry over through an automatic
+reconnect. The times describe observations of client state and do not capture every socket
+transition. Device presence is reported separately from snapshot freshness because a stale
+list can still contain both devices.
 
 ## Intel AMT remote desktop — 2026-11-30
 
