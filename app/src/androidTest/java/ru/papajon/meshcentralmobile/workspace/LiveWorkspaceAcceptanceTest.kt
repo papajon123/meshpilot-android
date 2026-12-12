@@ -197,8 +197,7 @@ class LiveWorkspaceAcceptanceTest {
                 workspace.message = null
                 runCatching { workspace.client.logout(clearStoredCredentials = false) }
                 runCatching { workspace.bindIdentity(FIXTURE_SERVER, null) }
-                if (workspace.profileId != initialProfileId) workspace.switchProfile(initialProfileId)
-                workspace.client.setAllowSelfSignedCertificates(true)
+                workspace.prepareLiveFixtureProfile(settings)
             }
 
             fixture.remove("password")
@@ -736,4 +735,10 @@ class LiveWorkspaceAcceptanceTest {
         private const val FIXTURE_SERVER = "https://10.0.2.2:19856"
         private const val FIXTURE_DIRECTORY = "/tmp/mesh-fixture"
     }
+}
+
+internal fun ConnectionWorkspace.prepareLiveFixtureProfile(settings: SettingsRepository) {
+    val selectedProfileId = settings.activeProfile.id
+    if (profileId != selectedProfileId) switchProfile(selectedProfileId)
+    client.setAllowSelfSignedCertificates(true)
 }
