@@ -17,6 +17,15 @@ credentials are not uploaded. The ordinary SFTP byte-transfer case is included; 
 `SftpLiveAcceptanceTest` filesystem denial/hazard scenarios, limited server rights and 2FA
 are outside this workflow's scope. Physical devices and live Windows hosts remain unverified.
 
+If the initial Workspace readiness wait times out or starting a saved sign-in returns false,
+the safe report includes the saved sign-in call's result, elapsed time, and five observed
+conditions. A true return from the call does not confirm that the request reached the server.
+For a timeout, each condition has its last value collected inside the wait and its first
+elapsed time observed true. Unobserved values are unknown. The report does not reread state
+after a timeout. It only reports client state across the wait. The client's sign-in
+requirement can stay cleared through an automatic reconnect, and StateFlow can conflate
+socket transitions, so sign-in for an individual socket is unknown. A stale list can still
+contain both expected devices. Presence and snapshot freshness are reported separately.
 
 ## Intel AMT remote desktop — 2026-11-30
 

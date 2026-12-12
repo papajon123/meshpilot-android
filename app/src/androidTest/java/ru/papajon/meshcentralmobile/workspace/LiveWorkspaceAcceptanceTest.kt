@@ -25,6 +25,7 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -506,20 +507,23 @@ class LiveWorkspaceAcceptanceTest {
 
     private fun launch() {
         stage = "authenticate through the Application runtime"
-        val state = workspace.client.clientState.value
-        if (!state.socketConnected || state.requiresSignIn) {
-            workspace.client.setAllowSelfSignedCertificates(true)
-            assertTrue("Profile-scoped fixture credentials were not available",
-                workspace.client.loginWithStoredCredentials(FIXTURE_SERVER))
-        }
-        runBlocking {
-            withTimeout(60_000) {
-                workspace.client.clientState.first { state ->
-                    state.socketConnected && !state.requiresSignIn && state.devicesCurrent &&
-                        state.devices.any { it.nodeId == agentNodeId } && state.devices.any { it.nodeId == sshNodeId }
-                }
+        val started = TimeSource.Monotonic.markNow()
+        val trace = WorkspaceReadinessTrace(agentNodeId, sshNodeId) { started.elapsedNow().inWholeMilliseconds }
+        val client = workspace.client
+        val state = client.clientState.value
+        val dispatch = if (!state.socketConnected || state.requiresSignIn) {
+            client.setAllowSelfSignedCertificates(true)
+            if (!client.loginWithStoredCredentials(FIXTURE_SERVER)) {
+                trace.observe(client.clientState.value)
+                throw AssertionError(
+                    "Profile-scoped fixture credentials were not available (${trace.evidence(StoredSignInDispatch.ReturnedFalse)})",
+                )
             }
+            StoredSignInDispatch.ReturnedTrue
+        } else {
+            StoredSignInDispatch.NotAttempted
         }
+        runBlocking { trace.awaitReady(client.clientState, dispatch, stage, timeoutMillis = 60_000) }
         stage = "launch MainActivity"
         scenario = ActivityScenario.launch(MainActivity::class.java)
         bindActivity()
