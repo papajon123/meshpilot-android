@@ -1,5 +1,9 @@
 package ru.papajon.meshcentralmobile.workspace
 
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import ru.papajon.meshcentralmobile.mesh.MeshClientState
 
 internal enum class StoredSignInDispatch(val label: String) {
@@ -8,45 +12,59 @@ internal enum class StoredSignInDispatch(val label: String) {
     ReturnedTrue("returned_true"),
 }
 
-/** Records only the test's view of client state, which may omit intermediate socket transitions. */
+/** Samples client state across the wait. StateFlow may conflate disconnects and reconnects. */
 internal class WorkspaceReadinessTrace(
     private val agentNodeId: String,
     private val sshNodeId: String,
     private val elapsedMs: () -> Long,
 ) {
     private val transport = Observation("transportConnected")
-    private val signIn = Observation("signInAccepted")
+    private val signIn = Observation("clientDoesNotRequireSignIn")
     private val snapshot = Observation("snapshotCurrent")
     private val agent = Observation("agentPresent")
     private val ssh = Observation("sshPresent")
 
+    suspend fun awaitReady(
+        states: Flow<MeshClientState>,
+        dispatch: StoredSignInDispatch,
+        stage: String,
+        timeoutMillis: Long,
+    ) {
+        try {
+            withTimeout(timeoutMillis) { states.first(::observe) }
+        } catch (_: TimeoutCancellationException) {
+            throw AssertionError("Live workspace failed at $stage (TimeoutCancellationException; ${evidence(dispatch)})")
+        }
+    }
+
     fun observe(state: MeshClientState): Boolean {
         val now = elapsedMs()
+        val agentPresent = state.devices.any { it.nodeId == agentNodeId }
+        val sshPresent = state.devices.any { it.nodeId == sshNodeId }
         transport.update(state.socketConnected, now)
-        // WebSocket upgrade precedes authentication. UserInfo clears requiresSignIn after a clean logout.
-        // The flag can carry over during an automatic reconnect, so this is not per-socket proof.
+        // UserInfo clears this requirement, which can stay cleared when a socket is replaced.
         signIn.update(!state.requiresSignIn, now)
         snapshot.update(state.devicesCurrent, now)
-        agent.update(state.devices.any { it.nodeId == agentNodeId }, now)
-        ssh.update(state.devices.any { it.nodeId == sshNodeId }, now)
-        return transport.current && signIn.current && snapshot.current && agent.current && ssh.current
+        agent.update(agentPresent, now)
+        ssh.update(sshPresent, now)
+        return state.socketConnected && !state.requiresSignIn && state.devicesCurrent &&
+            agentPresent && sshPresent
     }
 
     fun evidence(dispatch: StoredSignInDispatch): String {
         val samples = listOf(transport, signIn, snapshot, agent, ssh).joinToString(" ") { it.evidence() }
-        return "workspace-readiness storedLogin=${dispatch.label} elapsedMs=${elapsedMs()} $samples"
+        return "workspace-readiness scope=client_state storedLogin=${dispatch.label} elapsedMs=${elapsedMs()} $samples"
     }
 
     private class Observation(private val label: String) {
-        var current = false
-            private set
+        private var lastObserved: Boolean? = null
         private var firstObservedMs: Long? = null
 
         fun update(value: Boolean, elapsedMs: Long) {
-            current = value
+            lastObserved = value
             if (value && firstObservedMs == null) firstObservedMs = elapsedMs
         }
 
-        fun evidence(): String = "$label=$current@${firstObservedMs ?: "-"}"
+        fun evidence(): String = "$label=${lastObserved ?: "unknown"}@${firstObservedMs ?: "-"}"
     }
 }

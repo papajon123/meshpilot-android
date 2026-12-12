@@ -25,13 +25,23 @@ EXPECTED = {
     )),
 }
 TERMINAL = {0: 'passed', -1: 'error', -2: 'failed', -3: 'skipped', -4: 'skipped'}
-WORKSPACE_READINESS_CONDITIONS = ('transportConnected', 'signInAccepted', 'snapshotCurrent', 'agentPresent', 'sshPresent')
+FAILURE_UNAVAILABLE = 'failure reason unavailable (raw output not exported)'
+WORKSPACE_READINESS_CONDITIONS = (
+    'transportConnected', 'clientDoesNotRequireSignIn', 'snapshotCurrent', 'agentPresent', 'sshPresent',
+)
 WORKSPACE_SIGN_IN_STAGE = 'authenticate through the Application runtime'
 WORKSPACE_STORED_LOGIN_FAILURE = 'Profile-scoped fixture credentials were not available'
+WORKSPACE_RUNTIME_STACK = f'java.lang.AssertionError: Live workspace failed at {WORKSPACE_SIGN_IN_STAGE}'
+WORKSPACE_STORED_LOGIN_STACK = f'java.lang.AssertionError: {WORKSPACE_STORED_LOGIN_FAILURE}'
+WORKSPACE_TIMEOUT_STACK = f'{WORKSPACE_RUNTIME_STACK} (TimeoutCancellationException'
+WORKSPACE_LEGACY_TIMEOUT = re.compile(
+    re.escape(WORKSPACE_TIMEOUT_STACK)
+    + r'(?:; origin=[A-Za-z0-9_.$<>-]+:-?[0-9]+(?: <- [A-Za-z0-9_.$<>-]+:-?[0-9]+){0,3})?\)'
+)
 WORKSPACE_READINESS = re.compile(
-    r'workspace-readiness storedLogin=(?P<storedLogin>not_attempted|returned_false|returned_true)'
+    r'workspace-readiness scope=client_state storedLogin=(?P<storedLogin>not_attempted|returned_false|returned_true)'
     r' elapsedMs=(?P<elapsedMs>[0-9]{1,6})'
-    + ''.join(rf' {key}=(?P<{key}>true|false)@(?P<{key}Ms>[0-9]{{1,6}}|-)' for key in WORKSPACE_READINESS_CONDITIONS)
+    + ''.join(rf' {key}=(?P<{key}>true|false|unknown)@(?P<{key}Ms>[0-9]{{1,6}}|-)' for key in WORKSPACE_READINESS_CONDITIONS)
 )
 
 
@@ -81,28 +91,35 @@ def parse(output, class_name, methods):
     return statuses, not invalid and final_codes == ['-1']
 
 
-def workspace_readiness(stack):
+def workspace_failure_detail(stack):
     timeout_detail = WORKSPACE_SIGN_IN_STAGE + ' (TimeoutCancellationException)'
+    if stack == WORKSPACE_STORED_LOGIN_STACK:
+        return WORKSPACE_STORED_LOGIN_FAILURE, None
+    if WORKSPACE_LEGACY_TIMEOUT.fullmatch(stack):
+        return timeout_detail, None
+
     for prefix, detail, dispatch_failed in (
-        (f'java.lang.AssertionError: Live workspace failed at {WORKSPACE_SIGN_IN_STAGE} (TimeoutCancellationException; ',
-         timeout_detail, False),
-        (f'java.lang.AssertionError: {WORKSPACE_STORED_LOGIN_FAILURE} (', WORKSPACE_STORED_LOGIN_FAILURE, True),
+        (WORKSPACE_TIMEOUT_STACK + '; ', timeout_detail, False),
+        (WORKSPACE_STORED_LOGIN_STACK + ' (', WORKSPACE_STORED_LOGIN_FAILURE, True),
     ):
         if stack.startswith(prefix) and stack.endswith(')'):
             match = WORKSPACE_READINESS.fullmatch(stack[len(prefix):-1])
             if not match or (match['storedLogin'] == 'returned_false') != dispatch_failed:
-                return None
+                break
             elapsed = int(match['elapsedMs'])
             conditions = {}
             for key in WORKSPACE_READINESS_CONDITIONS:
-                observed = match[key] == 'true'
+                observed = None if match[key] == 'unknown' else match[key] == 'true'
                 first = match[key + 'Ms']
                 first_ms = None if first == '-' else int(first)
-                if (observed and first_ms is None) or (first_ms is not None and first_ms > elapsed):
-                    return None
-                conditions[key] = {'atFailure': observed, 'firstObservedMs': first_ms}
-            return detail, {'storedLogin': match['storedLogin'], 'elapsedMs': elapsed, 'conditions': conditions}
-    return None
+                if (observed and first_ms is None) or (first_ms is not None and (observed is None or first_ms > elapsed)):
+                    return FAILURE_UNAVAILABLE, None
+                conditions[key] = {'lastObserved': observed, 'firstObservedMs': first_ms}
+            return detail, {
+                'scope': 'client_state', 'socketSignIn': 'unknown', 'storedLogin': match['storedLogin'],
+                'elapsedMs': elapsed, 'conditions': conditions,
+            }
+    return FAILURE_UNAVAILABLE, None
 
 
 def failure_details(output, class_name, methods):
@@ -133,20 +150,25 @@ def failure_details(output, class_name, methods):
         elif line.startswith('INSTRUMENTATION_STATUS: stack='):
             stack = line.split('=', 1)[1]
         elif line.startswith('INSTRUMENTATION_STATUS_CODE: '):
-            if name in methods and stack and line.split(': ', 1)[1] in ('-1', '-2'):
-                detail = 'failure reason unavailable (raw output not exported)'
-                wrapped = re.fullmatch(r'java\.lang\.AssertionError: Live (?:fixture step failed:|workspace failed at) (.+?) \(([A-Za-z][A-Za-z0-9]{0,60})(?:[;)].*)?', stack)
-                observation = (workspace_readiness(stack)
-                               if actual_class == class_name == workspace_class and name in workspace_methods else None)
-                if observation:
-                    detail, readiness[name] = observation
-                elif wrapped and wrapped.group(1) in safe_stages:
-                    detail = wrapped.group(1) + ' (' + wrapped.group(2) + ')'
+            if name in methods and line.split(': ', 1)[1] in ('-1', '-2'):
+                stack = stack or ''
+                detail = FAILURE_UNAVAILABLE
+                readiness.pop(name, None)
+                if 'workspace-readiness' in stack or stack.startswith((WORKSPACE_RUNTIME_STACK, WORKSPACE_STORED_LOGIN_STACK)):
+                    # A malformed or misplaced readiness record must not reach the general stack parser.
+                    if actual_class == class_name == workspace_class and name in workspace_methods:
+                        detail, evidence = workspace_failure_detail(stack)
+                        if evidence is not None:
+                            readiness[name] = evidence
                 else:
-                    for assertion in sorted(assertions, key=len, reverse=True):
-                        if stack.startswith('java.lang.AssertionError: ' + assertion):
-                            detail = assertion
-                            break
+                    wrapped = re.fullmatch(r'java\.lang\.AssertionError: Live (?:fixture step failed:|workspace failed at) (.+?) \(([A-Za-z][A-Za-z0-9]{0,60})(?:[;)].*)?', stack)
+                    if wrapped and wrapped.group(1) in safe_stages:
+                        detail = wrapped.group(1) + ' (' + wrapped.group(2) + ')'
+                    else:
+                        for assertion in sorted(assertions, key=len, reverse=True):
+                            if stack.startswith('java.lang.AssertionError: ' + assertion):
+                                detail = assertion
+                                break
                 details[name] = detail
             actual_class = None
             name = None
@@ -230,10 +252,12 @@ def main():
         for name, readiness in row['readinessDetails'].items():
             lines += ['', f'### Workspace readiness — {short}.{name}', '',
                       f"Stored-login call: `{readiness['storedLogin']}`. Elapsed: {readiness['elapsedMs']} ms.", '',
-                      '| Condition | At failure | First observed (ms) |', '|---|---|---|']
+                      'Scope: observations of client state. Sign-in for an individual socket: unknown.', '',
+                      '| Condition | Last observed | First observed true (ms) |', '|---|---|---|']
             for label, sample in readiness['conditions'].items():
                 first = sample['firstObservedMs']
-                lines.append(f"| {label} | {str(sample['atFailure']).lower()} | {'not observed' if first is None else first} |")
+                last = sample['lastObserved']
+                lines.append(f"| {label} | {'unknown' if last is None else str(last).lower()} | {'not observed' if first is None else first} |")
     lines += ['', 'Excluded: SFTP denial/hazard scenarios, limited server rights, 2FA, real computers and physical phones.', '']
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps({'success': success, 'versions': versions, 'classes': rows, 'counts': dict(counts)}, indent=2) + '\n')

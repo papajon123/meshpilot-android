@@ -29,7 +29,6 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -512,7 +511,6 @@ class LiveWorkspaceAcceptanceTest {
         val trace = WorkspaceReadinessTrace(agentNodeId, sshNodeId) { started.elapsedNow().inWholeMilliseconds }
         val client = workspace.client
         val state = client.clientState.value
-        trace.observe(state)
         val dispatch = if (!state.socketConnected || state.requiresSignIn) {
             client.setAllowSelfSignedCertificates(true)
             if (!client.loginWithStoredCredentials(FIXTURE_SERVER)) {
@@ -525,16 +523,7 @@ class LiveWorkspaceAcceptanceTest {
         } else {
             StoredSignInDispatch.NotAttempted
         }
-        try {
-            runBlocking {
-                withTimeout(60_000) { client.clientState.first(trace::observe) }
-            }
-        } catch (_: TimeoutCancellationException) {
-            trace.observe(client.clientState.value)
-            throw AssertionError(
-                "Live workspace failed at $stage (TimeoutCancellationException; ${trace.evidence(dispatch)})",
-            )
-        }
+        runBlocking { trace.awaitReady(client.clientState, dispatch, stage, timeoutMillis = 60_000) }
         stage = "launch MainActivity"
         scenario = ActivityScenario.launch(MainActivity::class.java)
         bindActivity()
