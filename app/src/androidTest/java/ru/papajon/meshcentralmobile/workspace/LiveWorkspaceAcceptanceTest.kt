@@ -738,7 +738,6 @@ class LiveWorkspaceAcceptanceTest {
 }
 
 internal fun ConnectionWorkspace.prepareLiveFixtureProfile(settings: SettingsRepository) {
-    val selectedProfileId = settings.activeProfile.id
-    if (profileId != selectedProfileId) switchProfile(selectedProfileId)
-    client.setAllowSelfSignedCertificates(true)
+    // The retained client needs a current profile operation before the pre-Activity sign-in.
+    refreshProfile(settings)
 }
