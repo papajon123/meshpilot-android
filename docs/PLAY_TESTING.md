@@ -55,10 +55,24 @@ The export excludes saved usernames and passwords (including login-token pairs),
 cookies, the app PIN, biometric settings and port-forwarding rules.
 See [what the settings backup contains](../SECURITY.md#user-created-settings-backups-and-launcher-surfaces).
 
-After installing from Google Play, use **Settings → Settings backup → Import file**. Verify and confirm any
-imported server certificate key before signing in. Enter your MeshCentral credentials again and complete two-factor
-authentication if required. Set up **Remember this device**, your app PIN, biometrics and port-forwarding rules again
-if you used them.
+### Restore after reinstalling
+
+1. On first launch, enter the HTTPS address of your MeshCentral server and tap **Save address**. On the sign-in
+   screen, tap **Continue without signing in**.
+2. Open **Settings → Settings backup → Import file** and choose your export. If it is encrypted, enter the backup
+   password and tap **Decrypt backup**. Check the profile names and server addresses in the import preview. By
+   default, the import skips profiles with an address already in the app, including the one you just saved. If
+   you want to restore a profile marked as a duplicate, clear **Skip profiles whose server already exists**.
+   This adds all profiles from the file as new entries, including any duplicates.
+3. If you also want the app-wide preferences shown in the preview, select **Also replace appearance, screenshot
+   protection, auto-lock delay and stylus preferences**. Tap **Add profiles** and check the number added.
+   **Added 0 profiles** means that every profile was skipped. To restore a skipped profile, open the export again
+   and clear the duplicate checkbox in the preview.
+4. Close the backup screen and open **Settings → Server profiles**. Check that the name and address from the preview
+   appear in a new row and tap **Use** on that row. The profile you set up in step 1 stays **Active** until you switch,
+   even if it has the same address. Sign in again with your MeshCentral credentials and complete two-factor
+   authentication if required. If asked to approve an imported server certificate key, verify it before approving.
+   Set up **Remember this device**, your app PIN, biometrics and port-forwarding rules again if you used them.
 
 ## Feedback
 
