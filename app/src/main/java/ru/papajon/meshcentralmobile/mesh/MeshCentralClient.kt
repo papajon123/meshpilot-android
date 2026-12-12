@@ -184,10 +184,17 @@ class MeshCentralClient(
     private class SignInPreparation(
         val job: Job, val operation: CredentialOperation, val source: CredentialOperation?,
         val saved: SecureVault.CredentialRecord?,
+        val trace: StoredControlTrace.Attempt?,
     ) {
         var accessKey: SecureVault.LoginKeySnapshot? = null
     }
     private var signInPreparation: SignInPreparation? = null
+    internal var storedControlTrace: StoredControlTrace? = null
+        set(value) {
+            field = if (BuildConfig.DEBUG) value else null
+            if (field == null) storedControlAttempt = null
+        }
+    private var storedControlAttempt: StoredControlTrace.Attempt? = null
     private var profileCredentialOperation: CredentialOperation? = null
     private var allowsAutomaticSignIn: () -> Boolean = { true }
     private var explicitSignInChallenge: () -> String? = { null }
@@ -956,11 +963,16 @@ class MeshCentralClient(
         source: CredentialOperation?, serverUrl: String, username: String, password: String,
         token: String? = null, rememberDevice: Boolean = true, checkSavedCredentials: Boolean = false,
         automatic: Boolean = false, continuing: Boolean = false,
+        trace: StoredControlTrace.Attempt? = null,
     ) {
         if (source != null && source.whileCurrent { true } == null) return
-        if (automatic && !allowsAutomaticSignIn()) return
+        if (automatic && !allowsAutomaticSignIn()) {
+            trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
+            return
+        }
         val parsed = serverUrl.toHttpUrlOrNullNormalized()
         if (parsed == null) {
+            trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
             _clientState.value = MeshClientState(
                 connectionState = ConnectionState.Failed,
                 message = UiText.Resource(R.string.runtime_server_invalid),
@@ -968,6 +980,7 @@ class MeshCentralClient(
             return
         }
         if (username.isBlank()) {
+            trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
             _clientState.update {
                 it.copy(
                     connectionState = ConnectionState.Failed,
@@ -987,7 +1000,11 @@ class MeshCentralClient(
         disconnectControl(manual = true)
         // A preceding save may finish just before cancellation. Capture that result as part
         // of the new attempt instead of treating our own preceding write as a conflict.
-        val record = previousRecord ?: secureVault.snapshotCredentials(operation) ?: return
+        val record = previousRecord ?: secureVault.snapshotCredentials(operation) ?: run {
+            trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
+            return
+        }
+        storedControlAttempt = trace
         val previousUser = sessionUsername
         if (previousUser != user) {
             if (previousUser != null) rememberedDeviceRevision.incrementAndGet()
@@ -1044,15 +1061,20 @@ class MeshCentralClient(
             }
             val pending = signInPreparation?.takeIf { it.operation === operation } ?: return@launch
             if (prepared == null || operation.whileCurrent { true } == null) {
+                trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
                 cancelPreparingSignIn(source)
                 return@launch
             }
+            trace?.record(StoredControlTrace.Phase.PREPARATION_READY)
             pending.accessKey = prepared.first
             sessionLoginKey = prepared.first.value
             _clientState.update { it.copy(rememberedDeviceExpiresAt = prepared.second) }
             openControlSocket()
         }
-        signInPreparation = SignInPreparation(job, operation, source, record.takeIf { checkSavedCredentials })
+        signInPreparation = SignInPreparation(job, operation, source, record.takeIf { checkSavedCredentials }, trace)
+        trace?.let { job.invokeOnCompletion { failure ->
+            if (failure != null) it.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
+        } }
         job.start()
         if (!networkAvailable) waitForNetwork()
     }
@@ -1082,9 +1104,17 @@ class MeshCentralClient(
     }
 
     fun loginWithStoredCredentials(serverUrl: String): Boolean {
-        if (!allowsAutomaticSignIn()) return false
-        val credentials = secureVault.getCredentials(serverUrl) ?: return false
-        loginFrom(null, serverUrl, credentials.username, credentials.password, checkSavedCredentials = true, automatic = true)
+        val trace = storedControlTrace?.begin()
+        if (!allowsAutomaticSignIn()) {
+            trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
+            return false
+        }
+        val credentials = secureVault.getCredentials(serverUrl) ?: run {
+            trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
+            return false
+        }
+        loginFrom(null, serverUrl, credentials.username, credentials.password,
+            checkSavedCredentials = true, automatic = true, trace = trace)
         return true
     }
 
@@ -1299,6 +1329,7 @@ class MeshCentralClient(
     }
 
     private fun waitForNetwork() {
+        storedControlAttempt?.record(StoredControlTrace.Phase.NETWORK_WAIT)
         waitingForNetwork = true
         _clientState.update { it.copy(connectionState = ConnectionState.Reconnecting,
             socketConnected = false, devicesCurrent = false,
@@ -2023,6 +2054,7 @@ class MeshCentralClient(
         relay.disconnect()
         disconnectAmtDesktop()
         disconnectControl(manual = true)
+        storedControlAttempt = null
         cookieJar.clear()
         sessionUsername = null
         sessionPassword = null
@@ -2310,7 +2342,15 @@ class MeshCentralClient(
         _clientState.update {
             it.copy(connectionState = ConnectionState.Connecting, message = UiText.Resource(R.string.runtime_opening_control_channel))
         }
-        controlSocket = socketFactory.newWebSocket(request, controlListenerForCurrentSession())
+        val trace = storedControlAttempt?.newSocket()
+        val listener = controlListenerForCurrentSession(trace)
+        trace?.record(StoredControlTrace.Phase.SOCKET_CREATE)
+        try {
+            controlSocket = socketFactory.newWebSocket(request, listener)
+        } catch (failure: Throwable) {
+            trace?.record(StoredControlTrace.Phase.SOCKET_FAILED_BEFORE_OPEN)
+            throw failure
+        }
     }
 
     // An explicit gesture permits the first dispatch. Automatic retry is restored only
@@ -2331,22 +2371,25 @@ class MeshCentralClient(
 
     /** Control callbacks and profile/trust changes share the owner's Main scope. A late TLS result
      * must not authenticate, persist credentials or display a failure in a replacement session. */
-    private fun controlListenerForCurrentSession(): WebSocketListener {
+    private fun controlListenerForCurrentSession(trace: StoredControlTrace.Socket?): WebSocketListener {
         val generation = sessionGeneration.get()
         val transport = okHttpClient
-        val listener = ControlListener(tlsTransport.rememberedTrust)
+        val listener = ControlListener(tlsTransport.rememberedTrust, trace)
         val eventOrder = Mutex()
-        fun dispatch(action: suspend () -> Unit) {
+        fun dispatch(recordStale: Boolean = false, action: suspend () -> Unit) {
             scope.launch {
                 eventOrder.withLock {
                     if (generation == sessionGeneration.get() && transport === okHttpClient) action()
+                    else if (recordStale) trace?.record(StoredControlTrace.Phase.STALE_CALLBACK)
                 }
             }
         }
         return object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) = dispatch { listener.onOpen(webSocket, response) }
+            override fun onOpen(webSocket: WebSocket, response: Response) =
+                dispatch(recordStale = true) { listener.onOpen(webSocket, response) }
             override fun onMessage(webSocket: WebSocket, text: String) = dispatch { listener.onFrame(webSocket, text) }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = dispatch { listener.onFailure(webSocket, t, response) }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
+                dispatch(recordStale = true) { listener.onFailure(webSocket, t, response) }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = dispatch { listener.onClosing(webSocket, code, reason) }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dispatch { listener.onClosed(webSocket, code, reason) }
         }
@@ -2354,6 +2397,7 @@ class MeshCentralClient(
 
     private fun disconnectControl(manual: Boolean) {
         sessionCredentialOperation.cancel()
+        signInPreparation?.trace?.record(StoredControlTrace.Phase.PREPARATION_STOPPED)
         signInPreparation?.operation?.cancel()
         signInPreparation?.job?.cancel()
         signInPreparation = null
@@ -2647,12 +2691,19 @@ class MeshCentralClient(
         return devices.sortedWith(DeviceListUpdates.comparator)
     }
 
-    private inner class ControlListener(private val rememberedTrust: RememberedDeviceTrust?) : WebSocketListener() {
+    private inner class ControlListener(
+        private val rememberedTrust: RememberedDeviceTrust?,
+        private val trace: StoredControlTrace.Socket?,
+    ) : WebSocketListener() {
         private var opened = false
         private var closing = false
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            if (controlSocket !== webSocket) return
+            if (controlSocket !== webSocket) {
+                trace?.record(StoredControlTrace.Phase.STALE_CALLBACK)
+                return
+            }
             opened = true
+            trace?.record(StoredControlTrace.Phase.SOCKET_OPEN)
             controlConnected = true
             // MeshCentral checks credentials only after the upgrade, so an open socket does not
             // restore the retry budget; `userinfo` does.
@@ -2919,7 +2970,11 @@ class MeshCentralClient(
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            if (controlSocket !== webSocket) return
+            if (controlSocket !== webSocket) {
+                trace?.record(StoredControlTrace.Phase.STALE_CALLBACK)
+                return
+            }
+            if (!opened) trace?.record(StoredControlTrace.Phase.SOCKET_FAILED_BEFORE_OPEN)
             eventRefresh.cancel()
             t.serverCertificateFailure()?.let { rejectCertificate(it); return }
             controlRequests.disconnected()

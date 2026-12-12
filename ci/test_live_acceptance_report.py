@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from live_acceptance_report import EXPECTED, collect, failure_details, main, parse
+from live_acceptance_report import EXPECTED, collect, failure_details, main, parse, stored_control_trace
 
 
 class ReportTest(unittest.TestCase):
@@ -224,3 +224,16 @@ class ReportTest(unittest.TestCase):
             (directory / 'classes.txt').write_text('\n'.join(commands).replace('124', '0'))
             _, success = collect(directory)
             self.assertTrue(success)
+
+    def test_control_trace_keeps_stale_callback_on_its_original_attempt(self):
+        raw = ('stored-control-trace truncated=false 1:0:PREPARING:0 1:1:SOCKET_CREATE:1 '
+               '2:0:PREPARING:0 2:1:SOCKET_CREATE:2 2:1:SOCKET_OPEN:5 1:1:STALE_CALLBACK:9')
+        trace = stored_control_trace(raw)
+        self.assertEqual(trace['latestAttempt'], 2)
+        self.assertEqual(trace['lastPhase'], 'SOCKET_OPEN')
+        self.assertEqual(trace['events'][-1]['attempt'], 1)
+
+    def test_control_trace_rejects_non_enum_values_and_unrelated_socket_ordinals(self):
+        for raw in ('stored-control-trace truncated=false 1:0:PREPARING:0 unexpected-value',
+                    'stored-control-trace truncated=false 1:0:PREPARING:0 1:1:SOCKET_OPEN:4'):
+            self.assertEqual(stored_control_trace(raw), {'status': 'rejected'})

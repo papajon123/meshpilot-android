@@ -209,6 +209,54 @@ def safe_version(value):
     return text if re.fullmatch(r'[a-zA-Z0-9 ._+:/(),=@\-]{1,250}', text) else 'unavailable'
 
 
+def stored_control_trace(raw):
+    """Accept only the temporary Companion probe's fixed, bounded wire format."""
+    header = 'stored-control-trace truncated='
+    lines = [line for line in raw.splitlines() if line.startswith('stored-control-trace')]
+    if not lines:
+        return {'status': 'unavailable'}
+    invalid = {'status': 'rejected'}
+    if len(lines) != 1 or len(lines[0]) > 4096 or not lines[0].startswith(header):
+        return invalid
+    truncated, *tokens = lines[0][len(header):].split(' ')
+    if truncated not in ('true', 'false') or len(tokens) > 32:
+        return invalid
+
+    phases = ('PREPARING', 'PREPARATION_READY', 'PREPARATION_STOPPED', 'NETWORK_WAIT',
+              'SOCKET_CREATE', 'SOCKET_OPEN', 'SOCKET_FAILED_BEFORE_OPEN', 'STALE_CALLBACK')
+    pattern = re.compile(r'([1-9][0-9]{0,2}):([0-9]{1,3}):(' + '|'.join(phases) + r'):([0-9]{1,6})')
+    attempts = {}
+    events = []
+    for token in tokens:
+        match = pattern.fullmatch(token)
+        if not match:
+            return invalid
+        attempt, socket, phase, elapsed = match.groups()
+        attempt, socket, elapsed = int(attempt), int(socket), int(elapsed)
+        if (phase in phases[:4]) != (socket == 0):
+            return invalid
+        if phase == 'PREPARING':
+            if attempt != len(attempts) + 1:
+                return invalid
+            attempts[attempt] = {'sockets': 0, 'elapsed': elapsed}
+        current = attempts.get(attempt)
+        if current is None or elapsed < current['elapsed']:
+            return invalid
+        current['elapsed'] = elapsed
+        if phase == 'SOCKET_CREATE':
+            if socket != current['sockets'] + 1:
+                return invalid
+            current['sockets'] = socket
+        if socket > current['sockets']:
+            return invalid
+        events.append({'attempt': attempt, 'socket': socket, 'phase': phase, 'elapsedMs': elapsed})
+
+    latest = max(attempts, default=0)
+    last = next((e['phase'] for e in reversed(events) if e['attempt'] == latest and e['phase'] != 'STALE_CALLBACK'), None)
+    return {'status': 'recorded', 'truncated': truncated == 'true', 'latestAttempt': latest,
+            'lastPhase': last, 'events': events}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--results', type=Path, required=True)
@@ -217,6 +265,11 @@ def main():
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
     rows, success = collect(args.results)
+    trace_path = args.results / 'stored-control-trace.txt'
+    try:
+        trace = stored_control_trace(trace_path.read_text(errors='replace'))
+    except OSError:
+        trace = {'status': 'unavailable'}
     versions = {}
     try:
         data = json.loads(args.versions.read_text())
@@ -258,9 +311,17 @@ def main():
                 first = sample['firstObservedMs']
                 last = sample['lastObserved']
                 lines.append(f"| {label} | {'unknown' if last is None else str(last).lower()} | {'not observed' if first is None else first} |")
+    if trace['status'] != 'unavailable':
+        lines += ['', '### Stored control trace (Companion)', '', f"Trace status: {trace['status']}.", '']
+        if trace['status'] == 'recorded':
+            lines += [f"Truncated: {str(trace['truncated']).lower()}.", '',
+                      '| Attempt | Socket | Phase | Elapsed (ms) |', '|---|---|---|---|']
+            for event in trace['events']:
+                lines.append(f"| {event['attempt']} | {event['socket']} | {event['phase']} | {event['elapsedMs']} |")
     lines += ['', 'Excluded: SFTP denial/hazard scenarios, limited server rights, 2FA, real computers and physical phones.', '']
     args.report.parent.mkdir(parents=True, exist_ok=True)
-    args.report.write_text(json.dumps({'success': success, 'versions': versions, 'classes': rows, 'counts': dict(counts)}, indent=2) + '\n')
+    args.report.write_text(json.dumps({'success': success, 'versions': versions, 'classes': rows,
+                                      'counts': dict(counts), 'storedControlTrace': trace}, indent=2) + '\n')
     with args.summary.open('a') as handle:
         handle.write('\n'.join(lines))
     return 0 if success else 1

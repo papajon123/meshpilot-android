@@ -58,6 +58,7 @@ import ru.papajon.meshcentralmobile.companion.CompanionProcesses
 import ru.papajon.meshcentralmobile.companion.CompanionTemplate
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
+import ru.papajon.meshcentralmobile.mesh.StoredControlTrace
 import ru.papajon.meshcentralmobile.mesh.files.FileChange
 import ru.papajon.meshcentralmobile.mesh.files.FilesController
 import ru.papajon.meshcentralmobile.mesh.session.RelayPhase
@@ -380,7 +381,7 @@ class LiveWorkspaceAcceptanceTest {
 
     @Test fun companionDiagnosticsAndProcessesSurviveControlReconnect() = safe {
         stage = "launch for companion capabilities"
-        launch()
+        launch(traceStoredControl = true)
         val companion = CompanionClient(model.client)
         runBlocking {
             val capabilities = companion.capabilities()
@@ -505,25 +506,34 @@ class LiveWorkspaceAcceptanceTest {
         runCatching { runBlocking { deleteRemoteFiles(replacement, names + retryName) } }
     }
 
-    private fun launch() {
+    private fun launch(traceStoredControl: Boolean = false) {
         stage = "authenticate through the Application runtime"
         val started = TimeSource.Monotonic.markNow()
         val trace = WorkspaceReadinessTrace(agentNodeId, sshNodeId) { started.elapsedNow().inWholeMilliseconds }
         val client = workspace.client
-        val state = client.clientState.value
-        val dispatch = if (!state.socketConnected || state.requiresSignIn) {
-            client.setAllowSelfSignedCertificates(true)
-            if (!client.loginWithStoredCredentials(FIXTURE_SERVER)) {
-                trace.observe(client.clientState.value)
-                throw AssertionError(
-                    "Profile-scoped fixture credentials were not available (${trace.evidence(StoredSignInDispatch.ReturnedFalse)})",
-                )
+        val recorder = if (traceStoredControl && BuildConfig.DEBUG) StoredControlTrace() else null
+        if (recorder != null) client.storedControlTrace = recorder
+        try {
+            val state = client.clientState.value
+            val dispatch = if (!state.socketConnected || state.requiresSignIn) {
+                client.setAllowSelfSignedCertificates(true)
+                if (!client.loginWithStoredCredentials(FIXTURE_SERVER)) {
+                    trace.observe(client.clientState.value)
+                    throw AssertionError(
+                        "Profile-scoped fixture credentials were not available (${trace.evidence(StoredSignInDispatch.ReturnedFalse)})",
+                    )
+                }
+                StoredSignInDispatch.ReturnedTrue
+            } else {
+                StoredSignInDispatch.NotAttempted
             }
-            StoredSignInDispatch.ReturnedTrue
-        } else {
-            StoredSignInDispatch.NotAttempted
+            runBlocking { trace.awaitReady(client.clientState, dispatch, stage, timeoutMillis = 60_000) }
+        } finally {
+            if (recorder != null) {
+                client.storedControlTrace = null
+                android.util.Log.i("MeshPilotStoredTrace", recorder.finish())
+            }
         }
-        runBlocking { trace.awaitReady(client.clientState, dispatch, stage, timeoutMillis = 60_000) }
         stage = "launch MainActivity"
         scenario = ActivityScenario.launch(MainActivity::class.java)
         bindActivity()

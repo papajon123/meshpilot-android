@@ -47,4 +47,5 @@ run_class() {
 : > "$out/classes.txt"
 run_class session ru.papajon.meshcentralmobile.mesh.session.LiveSessionAcceptanceTest -e liveFixture "$live_fixture"
 run_class workspace ru.papajon.meshcentralmobile.workspace.LiveWorkspaceAcceptanceTest -e liveFixture "$live_fixture"
+adb logcat -d -v raw 'MeshPilotStoredTrace:I' '*:S' > "$out/stored-control-trace.txt" 2>/dev/null || true
 exit 0

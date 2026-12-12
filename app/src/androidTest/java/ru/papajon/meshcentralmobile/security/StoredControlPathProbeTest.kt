@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
@@ -26,6 +27,8 @@ import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
 import ru.papajon.meshcentralmobile.mesh.MeshClientState
+import ru.papajon.meshcentralmobile.mesh.StoredControlTrace
+import ru.papajon.meshcentralmobile.mesh.StoredControlTrace.Phase
 import ru.papajon.meshcentralmobile.model.ConnectionState
 import ru.papajon.meshcentralmobile.workspace.StoredSignInDispatch
 import ru.papajon.meshcentralmobile.workspace.WorkspaceReadinessTrace
@@ -56,6 +59,7 @@ class StoredControlPathProbeTest {
             assertFalse("A socket was assigned after preparation stopped", fixture.hasSocket())
             assertEquals("A request escaped stopped preparation", 0, fixture.server.requestCount)
             fixture.expectUnobservedSocket()
+            assertEquals(listOf(Phase.PREPARING, Phase.PREPARATION_STOPPED), fixture.phases())
         }
     }
 
@@ -69,10 +73,14 @@ class StoredControlPathProbeTest {
             assertFalse("A socket was assigned while waiting for the network", fixture.hasSocket())
             assertEquals("A request escaped the network-wait gate", 0, fixture.server.requestCount)
             fixture.expectUnobservedSocket()
+            assertTrue(Phase.PREPARATION_READY in fixture.phases())
+            assertTrue(Phase.NETWORK_WAIT in fixture.phases())
+            assertFalse(Phase.SOCKET_CREATE in fixture.phases())
 
             instrumentation.runOnMainSync { fixture.client.onNetworkAvailable() }
             fixture.awaitWorkspaceReady()
             assertEquals("Network recovery did not dispatch exactly one handshake", 1, fixture.server.requestCount)
+            assertEquals(listOf(Phase.SOCKET_CREATE, Phase.SOCKET_OPEN), fixture.socketPhases())
         }
     }
 
@@ -92,10 +100,12 @@ class StoredControlPathProbeTest {
                 assertTrue("The client did not publish the opening state",
                     fixture.hasStatus(R.string.runtime_opening_control_channel))
                 fixture.expectUnobservedSocket()
+                assertEquals(listOf(Phase.SOCKET_CREATE), fixture.socketPhases())
             } finally {
                 release.countDown()
             }
             fixture.awaitWorkspaceReady()
+            assertEquals(listOf(Phase.SOCKET_CREATE, Phase.SOCKET_OPEN), fixture.socketPhases())
         }
     }
 
@@ -107,6 +117,38 @@ class StoredControlPathProbeTest {
             assertEquals("The failure did not follow one handshake attempt", 1, fixture.server.requestCount)
             assertTrue("The failed socket was never assigned", fixture.hasSocket())
             fixture.expectUnobservedSocket()
+            assertEquals(listOf(Phase.SOCKET_CREATE, Phase.SOCKET_FAILED_BEFORE_OPEN), fixture.socketPhases())
+        }
+    }
+
+    @Test fun delayedFailureOfReplacedSocketKeepsItsOriginalAttempt() {
+        withClient { fixture ->
+            val firstRequest = CountDownLatch(1)
+            val releaseFirst = CountDownLatch(1)
+            val dispatches = AtomicInteger()
+            val response = upgrade()
+            fixture.server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (dispatches.incrementAndGet() != 1) return response
+                    firstRequest.countDown()
+                    releaseFirst.await(10, TimeUnit.SECONDS)
+                    return MockResponse().setResponseCode(503)
+                }
+            }
+            try {
+                fixture.startStoredLogin()
+                assertTrue("The first handshake did not reach the fixture", firstRequest.await(7, TimeUnit.SECONDS))
+                fixture.startStoredLogin()
+                fixture.awaitWorkspaceReady()
+                assertFalse("The first callback arrived before it was released", Phase.STALE_CALLBACK in fixture.phases())
+                releaseFirst.countDown()
+                fixture.awaitTrace(Phase.STALE_CALLBACK)
+                assertEquals(listOf(Phase.SOCKET_CREATE, Phase.STALE_CALLBACK), fixture.socketPhases(attempt = 1))
+                assertEquals(listOf(Phase.SOCKET_CREATE, Phase.SOCKET_OPEN), fixture.socketPhases(attempt = 2))
+                assertTrue("The stale callback changed the active socket", fixture.client.clientState.value.socketConnected)
+            } finally {
+                releaseFirst.countDown()
+            }
         }
     }
 
@@ -129,10 +171,12 @@ class StoredControlPathProbeTest {
             val vault = SecureVault(context, "fixture", preferencesName, false, keys)
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             val client = MeshCentralClient(vault, scope, singleAttempt)
+            val recorder = StoredControlTrace()
             try {
                 vault.saveCredentials("fixture", "synthetic-only", serverUrl)
                 reads.set(0)
-                check(Fixture(server, serverUrl, client, scope, reads))
+                instrumentation.runOnMainSync { client.storedControlTrace = recorder }
+                check(Fixture(server, serverUrl, client, scope, reads, recorder))
             } finally {
                 instrumentation.runOnMainSync { client.close() }
                 scope.cancel()
@@ -147,6 +191,7 @@ class StoredControlPathProbeTest {
         val client: MeshCentralClient,
         private val scope: CoroutineScope,
         val credentialReads: AtomicInteger,
+        private val recorder: StoredControlTrace,
     ) {
         private val started = TimeSource.Monotonic.markNow()
         private val trace = WorkspaceReadinessTrace("node//agent", "node//ssh") {
@@ -176,6 +221,15 @@ class StoredControlPathProbeTest {
         }
 
         fun hasStatus(resourceId: Int): Boolean = (client.clientState.value.message as? UiText.Resource)?.id == resourceId
+
+        fun phases(): List<Phase> = recorder.events().map { it.phase }
+
+        fun socketPhases(attempt: Int = 1): List<Phase> =
+            recorder.events().filter { it.attempt == attempt && it.socket == 1 }.map { it.phase }
+
+        fun awaitTrace(phase: Phase) = runBlocking {
+            withTimeout(7_500) { while (phase !in phases()) delay(10) }
+        }
 
         fun awaitState(predicate: (MeshClientState) -> Boolean) {
             runBlocking { withTimeout(7_500) { client.clientState.first(predicate) } }
