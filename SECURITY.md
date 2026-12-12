@@ -107,10 +107,14 @@ These properties are implemented in the current source tree:
 - The raw Debug WebView is available only in debug builds and does not inherit native pins. It disables
   file and content access and blocks mixed content.
 - Screenshot blocking is optional and uses `FLAG_SECURE` when enabled.
-- The app has no in-app updater or installer. GitHub Releases distribute APKs; Google Play closed testing delivers the Play build to testers. If Google Play refuses to install over a GitHub APK, uninstall the GitHub version first.
+- The app has no in-app updater or installer. GitHub Releases distribute APKs; Google Play closed testing delivers the Play build to testers.
 
 ## Updates
 
-Install release APKs only from the project's GitHub Releases page. Android will reject an APK whose package name or signing key differs from the installed app; this is expected and protects app data. A maintainer-signed release APK cannot be replaced by a locally built APK, and vice versa.
+For GitHub installations, download APKs only from the project's GitHub Releases page. Android checks the package name and signing certificate against the installed app before accepting an update. A maintainer-signed release APK cannot be replaced by a locally built APK, and vice versa.
+
+If Google Play refuses to update a GitHub installation, keep the installed version while you check test access
+and update availability. Uninstalling erases the app's local data. If you choose to reinstall, export your settings
+before removing the app. Follow the [Google Play migration steps](docs/PLAY_TESTING.md#switching-from-github-to-google-play).
 
 This is a volunteer project: there is no bug bounty and no guaranteed response time. Reports are handled on a best-effort basis.
