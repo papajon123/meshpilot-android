@@ -82,6 +82,7 @@ class ReconnectActionsWorkspaceTest {
     private lateinit var profile: String
     private lateinit var updates: UpdatePreferencesStore
     private lateinit var originalUpdates: UpdatePreferences
+    private val showScreens = mutableStateOf(true)
     private val pickerOwner = mutableStateOf(PickerRegistry())
     private val pickers get() = pickerOwner.value
 
@@ -104,11 +105,13 @@ class ReconnectActionsWorkspaceTest {
         val vault = workspace.credentialVault
         val lock = AppLockController(settings, vault)
         compose.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides pickers) {
-                MeshCentralMobileTheme {
-                    MeshCentralApp(settingsRepository = settings, secureVault = vault,
-                        appLockController = lock, onScreenshotBlockingChanged = {},
-                        onBiometricUnlockRequested = { it(false, null) }, onRemoteFullscreenChanged = {})
+            if (showScreens.value) {
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides pickers) {
+                    MeshCentralMobileTheme {
+                        MeshCentralApp(settingsRepository = settings, secureVault = vault,
+                            appLockController = lock, onScreenshotBlockingChanged = {},
+                            onBiometricUnlockRequested = { it(false, null) }, onRemoteFullscreenChanged = {})
+                    }
                 }
             }
         }
@@ -251,11 +254,15 @@ class ReconnectActionsWorkspaceTest {
     }
 
     @Test fun eitherCallbackOrderKeepsHealthyTerminalAndFilesRelays() {
+        // Exercise the real workspace and relays independently of Chromium. The API 26
+        // system image cannot render xterm, and renderer failure deliberately closes the shell.
+        compose.runOnIdle { showScreens.value = false }
         val terminalSession = open(DeviceTab.Terminal)
         val terminal = requireNotNull(terminalSession.terminal)
+        compose.runOnIdle { terminal.connect() }
         compose.waitUntil(10_000) { terminal.state.value.ready }
         compose.runOnIdle { assertTrue(terminal.sendInput(COMMAND)) }
-        val filesSession = openFilesInFolder()
+        val filesSession = openFilesInFolder(connectWithoutScreen = true)
         val files = requireNotNull(filesSession.files)
         val groups = workspace.client.clientState.value.groups
         files.propose(FileChange.CreateDirectory)
@@ -746,9 +753,10 @@ class ReconnectActionsWorkspaceTest {
         assumeFalse("The terminal renderer needs Chromium 80 or newer ($version)", major != null && major < 80)
     }
 
-    private fun openFilesInFolder(): OpenSession {
+    private fun openFilesInFolder(connectWithoutScreen: Boolean = false): OpenSession {
         val session = open(DeviceTab.Files)
         val files = requireNotNull(session.files)
+        if (connectWithoutScreen) compose.runOnIdle { files.connect() }
         compose.waitUntil(10_000) { files.state.value.entries.any { it.name == FOLDER } }
         files.open(files.state.value.entries.single { it.name == FOLDER })
         compose.waitUntil(10_000) { files.state.value.path == FOLDER && !files.state.value.busy }

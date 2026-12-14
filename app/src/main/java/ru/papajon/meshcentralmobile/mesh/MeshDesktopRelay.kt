@@ -146,7 +146,7 @@ class MeshDesktopRelay(
         _desktopState.update {
             it.copy(connectionState = ConnectionState.Reconnecting, message = UiText.Resource(R.string.runtime_desktop_reconnecting_relay))
         }
-        openRelay(allowLocked = resetBudget)
+        openRelay(allowWhilePaused = resetBudget)
     }
 
     fun hasActiveSession(): Boolean = currentBaseUrl != null && currentDevice != null && !manualClose
@@ -441,13 +441,13 @@ class MeshDesktopRelay(
         return relaySocket?.send(ByteString.of(*packet)) == true
     }
 
-    private fun openRelay(allowLocked: Boolean = false) {
+    private fun openRelay(allowWhilePaused: Boolean = false) {
         val baseUrl = currentBaseUrl ?: return
         val device = currentDevice ?: return
         if (!networkAvailable || !controlAvailable) { waitForNetwork(); return }
-        // A manual reconnect retains its existing locked-stream behavior. Automatic recovery
-        // waits until the desktop can be shown, and a locked stream still blocks all input.
-        if (screenPaused || !appVisible || (appLocked && !allowLocked)) {
+        // Automatic recovery waits for visibility. An explicit reconnect can prepare the
+        // same desktop while paused; playback and input still honor the pause and lock.
+        if (playbackPaused && !allowWhilePaused) {
             waitingForNetwork = true
             return
         }
