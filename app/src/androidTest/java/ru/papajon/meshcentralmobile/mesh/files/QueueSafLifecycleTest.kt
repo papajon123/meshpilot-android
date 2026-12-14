@@ -31,7 +31,7 @@ class QueueSafLifecycleTest {
         val c = FilesController(relay, scope, context)
         var destination: Uri? = null
         try {
-            c.connect(); withTimeout(5000) { c.state.first { it.connected && !it.busy } }
+            c.connectToBatchFixture()
             assertTrue(c.batch.prepare(c.state.value.entries))
             compose.setContent { MeshCentralMobileTheme {
                 val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->

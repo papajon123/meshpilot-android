@@ -12,7 +12,6 @@ import ru.papajon.meshcentralmobile.localization.asString
 class FilesReviewTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val tree get() = DocumentsContract.buildTreeDocumentUri(context.packageName + FixtureDocumentsProvider.AUTHORITY_SUFFIX, FixtureDocumentsProvider.ROOT_ID)
-    private suspend fun ready(c: FilesController) { withTimeout(5000) { c.state.first { it.connected && !it.busy } } }
     private suspend fun done(c: FilesController, limit: Long = 10_000) {
         withTimeout(limit) { c.batch.state.first { it.rows.isNotEmpty() && !it.pending } }
         withTimeout(limit) { c.state.first { !it.batchBusy } }
@@ -30,7 +29,7 @@ class FilesReviewTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val controller = FilesController(relay, scope, context, operationTimeoutMillis = 300,
             uploadCancelTimeoutMillis = 310, archiveStartTimeoutMillis = 100, archiveCancelTimeoutMillis = 500)
-        try { controller.connect(); ready(controller); block(controller) }
+        try { controller.connectToBatchFixture(); block(controller) }
         finally { controller.close(); withTimeout(3000) { controller.state.first { !it.connected } }; scope.cancel(); FixtureDocumentsProvider.resetForTest(context); ArchiveCleanupNotice.pending.value.toList().forEach(ArchiveCleanupNotice::dismiss) }
     }
 
@@ -111,7 +110,6 @@ class FilesReviewTest {
             files["/fixture/folder/c-good"] = byteArrayOf(5)
         }
         fixture(relay) { c ->
-            c.browse("/fixture"); withTimeout(5000) { c.state.first { it.path == "/fixture" && !it.busy } }
             assertTrue(c.batch.prepare(c.state.value.entries)); c.batch.chosen(tree); done(c)
             assertTrue(c.state.value.connected)
             assertEquals(DownloadStatus.Failed, c.batch.state.value.rows.single().status)
@@ -128,7 +126,6 @@ class FilesReviewTest {
             stallDownload = true
         }
         fixture(relay) { c ->
-            c.browse("/fixture"); withTimeout(5000) { c.state.first { it.path == "/fixture" && !it.busy } }
             assertTrue(c.batch.prepare(c.state.value.entries)); c.batch.chosen(tree); done(c)
             assertFalse(c.state.value.connected)
             assertEquals(listOf(DownloadStatus.Failed, DownloadStatus.Paused), c.batch.state.value.rows.map { it.status })
@@ -214,7 +211,6 @@ class FilesReviewTest {
         }
         relay.nullListPaths += "/fixture/folder"
         fixture(relay) { c ->
-            c.browse("/fixture"); withTimeout(5000) { c.state.first { it.path == "/fixture" && !it.busy } }
             assertTrue(c.batch.prepare(c.state.value.entries)); c.batch.chosen(tree); done(c)
             assertTrue(c.state.value.connected)
             assertEquals(listOf(DownloadStatus.Failed, DownloadStatus.Succeeded), c.batch.state.value.rows.map { it.status })
@@ -259,7 +255,6 @@ class FilesReviewTest {
     @Test fun zeroLengthEntryIsWrittenAfterVerifiedOpen() = runBlocking {
         val relay = BatchRelay(sftp = true).apply { files["/fixture/folder/empty"] = byteArrayOf() }
         fixture(relay) { c ->
-            c.browse("/fixture"); withTimeout(5000) { c.state.first { it.path == "/fixture" && !it.busy } }
             assertTrue(c.batch.prepare(c.state.value.entries)); c.batch.chosen(tree); done(c)
             assertEquals(1, c.batch.state.value.completed)
             assertEquals(1, relay.downloads)
@@ -327,7 +322,7 @@ class FilesReviewTest {
             val root = DocumentsContract.buildDocumentUriUsingTree(tree, FixtureDocumentsProvider.ROOT_ID)
             fun destination() = DocumentsContract.createDocument(context.contentResolver, root, "application/octet-stream", "file")!!
             try {
-                c.connect(); ready(c)
+                c.connectToBatchFixture()
                 assertTrue(c.batch.prepare(c.state.value.entries, singleDocument = single))
                 c.batch.chosen(if (single) destination() else tree, isDocument = single)
                 withTimeout(5000) { while (relay.downloads == 0) delay(10) }
@@ -361,7 +356,7 @@ class FilesReviewTest {
             operationTimeoutMillis = 60_000)
         val source = FixtureDocumentsProvider.addForTest(context, "upload.bin", ByteArray(32_000) { 8 }, true, true)
         try {
-            c.connect(); ready(c); c.proposeUpload(source); withTimeout(2000) { c.state.first { it.confirmation != null } }; c.confirm("upload.bin")
+            c.connectToBatchFixture(); c.proposeUpload(source); withTimeout(2000) { c.state.first { it.confirmation != null } }; c.confirm("upload.bin")
             withTimeout(2000) { relay.uploadRequested.await() }
             c.batch.cancel(); done(c, 40_000)
             assertFalse(c.state.value.connected)

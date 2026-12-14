@@ -16,7 +16,6 @@ class FilesBatchTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val tree get() = DocumentsContract.buildTreeDocumentUri(context.packageName + FixtureDocumentsProvider.AUTHORITY_SUFFIX, FixtureDocumentsProvider.ROOT_ID)
 
-    private suspend fun ready(controller: FilesController) = withTimeout(5000) { controller.state.first { it.connected && !it.busy } }
     private suspend fun done(controller: FilesController) {
         withTimeout(8000) { controller.batch.state.first { it.rows.isNotEmpty() && !it.pending } }
         withTimeout(5000) { controller.state.first { !it.batchBusy } }
@@ -37,7 +36,7 @@ class FilesBatchTest {
         relay.files["/fixture/two.bin"] = ByteArray(32_800) { (it % 251).toByte() }
         val controller = FilesController(relay, scope, context)
         try {
-            controller.connect(); ready(controller)
+            controller.connectToBatchFixture()
             assertTrue(controller.batch.prepare(controller.state.value.entries))
             assertTrue(controller.state.value.batchBusy)
             controller.batch.chosen(tree); done(controller)
@@ -58,7 +57,7 @@ class FilesBatchTest {
             created++; BatchRelay(relay.files).also { fresh = it }
         })
         try {
-            controller.connect(); ready(controller)
+            controller.connectToBatchFixture()
             assertTrue(controller.batch.prepare(controller.state.value.entries))
             controller.batch.chosen(tree); done(controller)
             assertEquals(DownloadStatus.Failed, controller.batch.state.value.rows.single().status)
@@ -84,9 +83,7 @@ class FilesBatchTest {
         }
         val controller = FilesController(relay, scope, context)
         try {
-            controller.connect(); ready(controller)
-            controller.browse("/fixture")
-            withTimeout(5000) { controller.state.first { it.path == "/fixture" && !it.busy } }
+            controller.connectToBatchFixture()
             assertTrue(controller.batch.prepare(controller.state.value.entries))
             controller.batch.chosen(tree); done(controller)
             assertEquals(1, controller.batch.state.value.completed)
@@ -117,11 +114,7 @@ class FilesBatchTest {
         val controller = FilesController(relay, scope, context,
             operationTimeoutMillis = 2_000, archiveStartTimeoutMillis = 500)
         try {
-            controller.connect(); ready(controller)
-            if (sftp) {
-                controller.browse("/fixture")
-                withTimeout(5000) { controller.state.first { it.path == "/fixture" && !it.busy } }
-            }
+            controller.connectToBatchFixture()
             assertTrue(controller.batch.prepare(controller.state.value.entries))
             controller.batch.chosen(tree)
             if (cancel) {
@@ -232,7 +225,7 @@ class FilesBatchTest {
         val relay = BatchRelay().apply { files["/fixture/folder/a"] = byteArrayOf(8) }
         val controller = FilesController(relay, scope, context)
         try {
-            controller.connect(); ready(controller)
+            controller.connectToBatchFixture()
             assertTrue(controller.batch.prepare(controller.state.value.entries))
             controller.batch.chosen(tree); done(controller)
             assertEquals(1, controller.batch.state.value.completed)
@@ -257,7 +250,7 @@ class FilesBatchTest {
         val payload = ByteArray(32_800) { (it % 127).toByte() }
         val source = FixtureDocumentsProvider.addForTest(context, "upload.bin", payload, true, true)
         try {
-            controller.connect(); ready(controller)
+            controller.connectToBatchFixture()
             controller.proposeUpload(source)
             withTimeout(5000) { controller.state.first { it.confirmation != null } }
             assertEquals(0, relay.uploads)
@@ -280,7 +273,7 @@ class FilesBatchTest {
         val relay = BatchRelay().apply { files["/fixture/a"] = ByteArray(5); stallDelete = true }
         val controller = FilesController(relay, scope, context)
         try {
-            controller.connect(); ready(controller)
+            controller.connectToBatchFixture()
             assertTrue(controller.batch.prepare(controller.state.value.entries))
             val missingTree = DocumentsContract.buildTreeDocumentUri(context.packageName + FixtureDocumentsProvider.AUTHORITY_SUFFIX, "missing-root")
             controller.batch.chosen(missingTree); done(controller)
@@ -305,7 +298,7 @@ class FilesBatchTest {
         val relay = BatchRelay().apply { files["/fixture/a"] = ByteArray(200); files["/fixture/b"] = ByteArray(100); stallDownload = true }
         val controller = FilesController(relay, scope, context)
         try {
-            controller.connect(); ready(controller)
+            controller.connectToBatchFixture()
             assertTrue(controller.batch.prepare(controller.state.value.entries))
             controller.batch.chosen(tree)
             withTimeout(5000) { controller.state.first { it.transferName != null } }
@@ -319,9 +312,18 @@ class FilesBatchTest {
 }
 
 /** Synthetic Agent/SFTP server. Answers through public relay frames, not controller internals. */
+internal suspend fun FilesController.connectToBatchFixture() {
+    connect()
+    val root = withTimeout(5_000) { state.first { it.connected && !it.busy } }
+    assertEquals("/", root.path)
+    open(root.entries.single { it.name == "fixture" && it.directory })
+    withTimeout(5_000) { state.first { it.connected && !it.busy && it.path == "/fixture" } }
+}
+
 internal class BatchRelay(
     val files: MutableMap<String, ByteArray> = java.util.concurrent.ConcurrentHashMap(),
     private val sftp: Boolean = false,
+    private val directories: Set<String> = setOf("/fixture"),
 ) : RelayConnection {
     override val protocol = if (sftp) RelayProtocol.SshFiles else RelayProtocol.AgentFiles
     override val state = MutableStateFlow(RelayStatus())
@@ -366,22 +368,29 @@ internal class BatchRelay(
         commands += request
         when (request.optString("action")) {
             "ls" -> {
-                val path = request.optString("path").ifEmpty { "/fixture" }
+                val path = request.getString("path").ifEmpty { "/" }
+                val reply = JSONObject().put("action", "ls").put("path", path).put("reqid", request.getInt("reqid"))
                 beforeList?.invoke(path)
                 if (path in nullListPaths) {
-                    emit(request.put("path", path).put("dir", JSONObject.NULL).toString())
+                    emit(reply.put("dir", JSONObject.NULL).toString())
                     return true
                 }
                 val names = linkedMapOf<String, JSONObject>()
+                val prefix = path.trimEnd('/') + "/"
+                directories.forEach { directory ->
+                    if (directory.startsWith(prefix)) {
+                        val child = directory.removePrefix(prefix).substringBefore('/')
+                        names[child] = JSONObject().put("n", child).put("t", 2)
+                    }
+                }
                 files.forEach { (name, data) ->
-                    val prefix = path.trimEnd('/') + "/"
                     if (name.startsWith(prefix)) {
                         val relative = name.removePrefix(prefix)
                         val child = relative.substringBefore('/')
                         names[child] = JSONObject().put("n", child).put("t", if ('/' in relative) 2 else 3).put("s", if ('/' in relative) 0 else sizes[name] ?: data.size.toLong())
                     }
                 }
-                emit(request.put("path", path).put("dir", JSONArray(names.values.toList())).toString())
+                emit(reply.put("dir", JSONArray(names.values.toList())).toString())
             }
             "download" -> when (request.optString("sub")) {
                 "start" -> {

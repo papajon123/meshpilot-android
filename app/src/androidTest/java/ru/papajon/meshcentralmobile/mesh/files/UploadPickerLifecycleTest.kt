@@ -20,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -68,38 +69,38 @@ class UploadPickerLifecycleTest {
     }
 
     @Test fun reserveUploadPickerHoldsLeaseUntilChoice() = runBlocking {
-        assertTrue("The idle listing must grant the picker lease", controller.prepareUpload())
+        assertNotNull("The idle listing must grant the picker lease", controller.prepareUpload())
         val reserved = controller.state.value
         assertTrue("The reserved picker owns the controller", reserved.busy)
         assertTrue("The lifecycle must expose the pending picker", reserved.uploadPickerPending)
         assertEquals("/tmp", reserved.path)
         assertNull(reserved.confirmation)
 
-        assertFalse("A second reserve must not steal the lease", controller.prepareUpload())
+        assertNull("A second reserve must not steal the lease", controller.prepareUpload())
         assertTrue(controller.state.value.busy)
         assertTrue(controller.state.value.uploadPickerPending)
         assertNoCommands()
     }
 
     @Test fun nullChoiceReleasesLeaseAndAllowsAnotherReservation() = runBlocking {
-        assertTrue(controller.prepareUpload())
-        controller.uploadChosen(null)
+        val request = requireNotNull(controller.prepareUpload())
+        controller.uploadChosen(request, null)
         waitFor { !controller.state.value.busy && !controller.state.value.uploadPickerPending }
         assertNull(controller.state.value.confirmation)
         val message = controller.state.value.message
         assertTrue(message == null || message == UiText.resource(R.string.files_cancelled))
         assertNoCommands()
 
-        assertTrue("A cancelled picker must leave a usable reservation", controller.prepareUpload())
+        val next = requireNotNull(controller.prepareUpload())
         assertTrue(controller.state.value.busy)
         assertTrue(controller.state.value.uploadPickerPending)
-        controller.uploadChosen(null)
+        controller.uploadChosen(next, null)
         waitFor { !controller.state.value.busy && !controller.state.value.uploadPickerPending }
     }
 
     @Test fun failedLaunchReleasesLeaseAndLateUriNeverDeletesSource() = runBlocking {
-        assertTrue(controller.prepareUpload())
-        controller.uploadPreparationFailed()
+        val request = requireNotNull(controller.prepareUpload())
+        controller.uploadPreparationFailed(request)
         waitFor { !controller.state.value.busy && !controller.state.value.uploadPickerPending }
         assertTrue(controller.state.value.connected)
         assertNull(controller.state.value.confirmation)
@@ -108,7 +109,7 @@ class UploadPickerLifecycleTest {
 
         val bytes = "late-source-after-failed-launch".toByteArray(Charsets.UTF_8)
         val late = newDocument("late-source.bin", bytes)
-        controller.uploadChosen(late)
+        controller.uploadChosen(request, late)
         assertNoCommands()
         assertNull("A released picker must not create a confirmation", controller.state.value.confirmation)
         assertFalse(controller.state.value.uploadPickerPending)
@@ -116,11 +117,20 @@ class UploadPickerLifecycleTest {
         assertTrue(FixtureDocumentsProvider.backingFileExists(context, DocumentsContract.getDocumentId(late)))
     }
 
+    @Test fun cancellationBeforeLaunchReleasesTheReservationWithoutACallback() = runBlocking {
+        val request = requireNotNull(controller.prepareUpload())
+        controller.cancel()
+        waitFor { !controller.state.value.uploadPickerOutstanding }
+        assertFalse(request.start())
+        assertNotNull(controller.prepareUpload())
+        assertNoCommands()
+    }
+
     @Test fun validChoiceCreatesUploadConfirmationWithoutRemoteMutation() = runBlocking {
         val bytes = ByteArray(45) { (it + 1).toByte() }
         val source = newDocument("source.bin", bytes)
-        assertTrue(controller.prepareUpload())
-        controller.uploadChosen(source)
+        val request = requireNotNull(controller.prepareUpload())
+        controller.uploadChosen(request, source)
         waitFor { controller.state.value.confirmation != null }
 
         val state = controller.state.value
@@ -139,7 +149,7 @@ class UploadPickerLifecycleTest {
 
     @Test fun disconnectWhilePickerPendingDropsLateUriWithoutReconnect() = runBlocking {
         val bytes = "late-source-after-disconnect".toByteArray(Charsets.UTF_8)
-        assertTrue(controller.prepareUpload())
+        val request = requireNotNull(controller.prepareUpload())
         val connectsBefore = relay.connects
         relay.close()
         waitFor { !controller.state.value.connected && !controller.state.value.busy &&
@@ -148,7 +158,7 @@ class UploadPickerLifecycleTest {
         assertEquals("A disconnect must not reconnect", connectsBefore, relay.connects)
 
         val late = newDocument("disconnected-source.bin", bytes)
-        controller.uploadChosen(late)
+        controller.uploadChosen(request, late)
         assertNoCommands()
         assertEquals("A late URI must not reconnect", connectsBefore, relay.connects)
         assertNull(controller.state.value.confirmation)
@@ -158,7 +168,7 @@ class UploadPickerLifecycleTest {
     }
 
     @Test fun ownerCancellationReleasesPendingUploadPicker() = runBlocking {
-        assertTrue(controller.prepareUpload())
+        assertNotNull(controller.prepareUpload())
         scope.cancel()
         waitFor { !controller.state.value.busy && !controller.state.value.uploadPickerPending }
         assertNull(controller.state.value.confirmation)
@@ -166,14 +176,15 @@ class UploadPickerLifecycleTest {
     }
 
     @Test fun controllerCancelWhilePickerPendingDropsLateUriWithoutRemoteMutation() = runBlocking {
-        assertTrue(controller.prepareUpload())
+        val request = requireNotNull(controller.prepareUpload())
+        assertTrue(request.start())
         controller.cancel()
         waitFor { !controller.state.value.busy && !controller.state.value.uploadPickerPending }
         assertNull(controller.state.value.confirmation)
 
         val bytes = "late-source-after-controller-cancel".toByteArray(Charsets.UTF_8)
         val late = newDocument("cancelled-source.bin", bytes)
-        controller.uploadChosen(late)
+        controller.uploadChosen(request, late)
         assertNoCommands()
         assertNull(controller.state.value.confirmation)
         assertFalse(controller.state.value.uploadPickerPending)
@@ -184,48 +195,53 @@ class UploadPickerLifecycleTest {
     @Test fun cancelledPickerBlocksNewUploadUntilItsLateUriIsIgnored() = runBlocking {
         val bytes = "cancelled-picker-source".toByteArray()
         val oldSource = newDocument("cancelled-picker.bin", bytes)
-        assertTrue(controller.prepareUpload())
+        val request = requireNotNull(controller.prepareUpload())
+        assertTrue(request.start())
         controller.cancel()
         waitFor { !controller.state.value.busy && !controller.state.value.uploadPickerPending }
-        assertFalse("The cancelled system picker still owns its outstanding callback", controller.prepareUpload())
-        controller.uploadChosen(oldSource)
-        withTimeout(3_000) { while (!controller.prepareUpload()) delay(10) }
+        assertNull("The cancelled system picker still owns its outstanding callback", controller.prepareUpload())
+        controller.uploadChosen(request, oldSource)
+        waitFor { !controller.state.value.uploadPickerOutstanding }
+        val next = requireNotNull(controller.prepareUpload())
         assertTrue("A new picker must own its own reservation", controller.state.value.uploadPickerPending)
         assertNull("The old URI must not become the new picker result", controller.state.value.confirmation)
         assertArrayEquals(bytes, contents(oldSource))
         assertNoCommands()
-        controller.uploadChosen(null)
+        controller.uploadChosen(next, null)
         waitFor { !controller.state.value.uploadPickerPending }
     }
 
     @Test fun cancelledPickerBlocksNewUploadUntilItsLateNullIsConsumed() = runBlocking {
-        assertTrue(controller.prepareUpload())
+        val request = requireNotNull(controller.prepareUpload())
+        assertTrue(request.start())
         controller.cancel()
         waitFor { !controller.state.value.busy && !controller.state.value.uploadPickerPending }
-        assertFalse("An outstanding cancelled picker must block another launch", controller.prepareUpload())
-        controller.uploadChosen(null)
-        withTimeout(3_000) { while (!controller.prepareUpload()) delay(10) }
+        assertNull("An outstanding cancelled picker must block another launch", controller.prepareUpload())
+        controller.uploadChosen(request, null)
+        waitFor { !controller.state.value.uploadPickerOutstanding }
+        val next = requireNotNull(controller.prepareUpload())
         assertTrue(controller.state.value.busy)
         assertTrue(controller.state.value.uploadPickerPending)
         assertNull(controller.state.value.confirmation)
         assertNoCommands()
-        controller.uploadChosen(null)
+        controller.uploadChosen(next, null)
         waitFor { !controller.state.value.uploadPickerPending }
     }
 
     @Test fun cancelledPickerResultDoesNotCancelAnUnrelatedDirectoryRead() = runBlocking {
         val source = newDocument("ignored-source.bin", byteArrayOf(1, 2, 3))
-        assertTrue(controller.prepareUpload())
+        val request = requireNotNull(controller.prepareUpload())
+        assertTrue(request.start())
         controller.cancel()
         waitFor { !controller.state.value.busy && !controller.state.value.uploadPickerPending }
         controller.browse("/other")
-        val request = nextJson()
-        assertEquals("ls", request.getString("action"))
-        controller.uploadChosen(source)
+        val listing = nextJson()
+        assertEquals("ls", listing.getString("action"))
+        controller.uploadChosen(request, source)
         assertNoCommands()
         assertTrue("The pending directory read still owns busy", controller.state.value.busy)
         assertNull(controller.state.value.confirmation)
-        listing(request.getInt("reqid"), "/other", "[]")
+        listing(listing.getInt("reqid"), "/other", "[]")
         waitFor { !controller.state.value.busy }
         assertEquals("/other", controller.state.value.path)
         assertArrayEquals(byteArrayOf(1, 2, 3), contents(source))

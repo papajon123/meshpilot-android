@@ -57,8 +57,8 @@ class UploadCancelReconnectTest {
             assertLocation(controller, "/fixture", "old-item")
 
             val source = FixtureDocumentsProvider.addForTest(context, "copy.bin", byteArrayOf(21, 0, 23), true, true)
-            assertTrue(controller.prepareUpload())
-            controller.uploadChosen(source)
+            val request = requireNotNull(controller.prepareUpload())
+            controller.uploadChosen(request, source)
             controller.state.first { it.confirmation != null }
             controller.confirm("copy.bin")
             old.replyToList(old.next("ls"), "/fixture", "old-item")

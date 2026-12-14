@@ -73,6 +73,7 @@ import ru.papajon.meshcentralmobile.discovery.RecentDevicesStore
 import ru.papajon.meshcentralmobile.model.ProfileCatalog
 import ru.papajon.meshcentralmobile.security.CredentialScope
 import androidx.compose.runtime.key
+import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.localization.asString
 import ru.papajon.meshcentralmobile.ui.components.SessionWorkspaceSheet
 import ru.papajon.meshcentralmobile.management.DeviceInspectorController
@@ -190,11 +191,6 @@ fun MeshCentralApp(
     val updateState by updateModel.state.collectAsState()
     val notificationController = remember(activeProfileId, settings.serverUrl, clientState.userId, meshClient) {
         NotificationController(context, activeProfileId, settings.serverUrl, clientState.userId.orEmpty(), meshClient, workspace.scope)
-    }
-    fun reopenSelectedTool() {
-        val tab = sessionViewModel.deviceTab
-        workspace.selectedSession?.let { sessionViewModel.closeSession(it.id) }
-        sessionViewModel.selectDeviceTab(tab)
     }
     LaunchedEffect(workspace.transfers, transfers.any { it.status == ru.papajon.meshcentralmobile.transfer.TransferStatus.Queued || it.status == ru.papajon.meshcentralmobile.transfer.TransferStatus.Active }) {
         if (workspace.transfers.hasPending) {
@@ -841,12 +837,17 @@ fun MeshCentralApp(
                             }
                         },
                     ) else {
-                        val device = clientState.devices.firstOrNull { it.nodeId == sessionViewModel.selectedDeviceId }
-                        var androidTasks by remember(meshClient, device?.nodeId) { mutableStateOf(false) }
-                        LaunchedEffect(meshClient, device?.nodeId, device?.conn, device?.rights, clientState.devicesCurrent, clientState.socketConnected) {
-                            if (device?.isAndroidAgent == true && ru.papajon.meshcentralmobile.management.tasks.TaskToolsProtocol.canRead(device, clientState.devicesCurrent && clientState.socketConnected)) {
+                        val currentDevice = clientState.devices.firstOrNull { it.nodeId == sessionViewModel.selectedDeviceId }
+                        val toolSession = workspace.selectedSession
+                        val device = currentDevice ?: toolSession?.deviceAtOpen
+                        val toolSessionBlock = sessionViewModel.deviceTab.protocol?.let {
+                            workspace.toolSessionBlock(clientState, currentDevice, it)
+                        }
+                        var androidTasks by remember(meshClient, currentDevice?.nodeId) { mutableStateOf(false) }
+                        LaunchedEffect(meshClient, currentDevice?.nodeId, currentDevice?.conn, currentDevice?.rights, clientState.devicesCurrent, clientState.socketConnected) {
+                            if (currentDevice?.isAndroidAgent == true && ru.papajon.meshcentralmobile.management.tasks.TaskToolsProtocol.canRead(currentDevice, clientState.devicesCurrent && clientState.socketConnected)) {
                                 androidTasks = try {
-                                    ru.papajon.meshcentralmobile.management.tasks.TaskToolsProtocol.processes(meshClient.taskTools(device.nodeId).read("ps"))
+                                    ru.papajon.meshcentralmobile.management.tasks.TaskToolsProtocol.processes(meshClient.taskTools(currentDevice.nodeId).read("ps"))
                                     true
                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                     if (cancelled !is kotlinx.coroutines.TimeoutCancellationException) throw cancelled
@@ -878,9 +879,10 @@ fun MeshCentralApp(
                         } else DeviceScreen(
                             device = device,
                             server = clientState.serverCapabilities,
-                            current = clientState.socketConnected && clientState.devicesCurrent,
+                            current = currentDevice != null && clientState.socketConnected && clientState.devicesCurrent,
                             selected = sessionViewModel.deviceTab,
-                            taskToolsSupported = androidTasks || ru.papajon.meshcentralmobile.management.tasks.TaskToolsProtocol.visible(device),
+                            taskToolsSupported = currentDevice != null &&
+                                (androidTasks || ru.papajon.meshcentralmobile.management.tasks.TaskToolsProtocol.visible(currentDevice)),
                             hasChat = workspace.sessions.any { it.nodeId == device.nodeId && it.chat != null },
                             onSelect = { tab ->
                                 if (tab == DeviceTab.Desktop) {
@@ -938,25 +940,35 @@ fun MeshCentralApp(
                                 DeviceTab.Desktop -> EndedSession {
                                     if (sessionViewModel.connectDesktop(device)) currentDestination = AppDestination.Session
                                 }
-                                DeviceTab.Terminal, DeviceTab.Ssh -> sessionViewModel.terminalController?.let { controller ->
+                                DeviceTab.Terminal, DeviceTab.Ssh -> toolSession?.terminal?.let { controller ->
                                     // A shell switch replaces the controller; keying recreates the WebView host
                                     // (AndroidView builds its view once) instead of keeping the disposed one.
                                     androidx.compose.runtime.key(controller) {
-                                    TerminalScreen(controller, onBack = sessionViewModel::showOverview, onReopen = ::reopenSelectedTool,
-                                        favoriteCommands = profiles.firstOrNull { it.id == activeProfileId }?.favoriteCommands.orEmpty(),
-                                        onAddFavorite = { settingsRepository.addFavoriteCommand(activeProfileId, it) },
-                                        onRemoveFavorite = { settingsRepository.removeFavoriteCommand(activeProfileId, it) }, profileId = activeProfileId,
-                                        shells = if (sessionViewModel.deviceTab == DeviceTab.Terminal) ru.papajon.meshcentralmobile.mesh.TerminalShell.available(device) else emptyList(),
-                                        shell = workspace.terminalShell(device),
-                                        onShellSelected = { shell -> workspace.selectTerminalShell(device, shell); sessionViewModel.rememberSelection() })
+                                        TerminalScreen(controller, onBack = sessionViewModel::showOverview,
+                                            onReopen = { workspace.reopenTerminal(toolSession) },
+                                            favoriteCommands = profiles.firstOrNull { it.id == activeProfileId }?.favoriteCommands.orEmpty(),
+                                            onAddFavorite = { settingsRepository.addFavoriteCommand(activeProfileId, it) },
+                                            onRemoveFavorite = { settingsRepository.removeFavoriteCommand(activeProfileId, it) }, profileId = activeProfileId,
+                                            shells = if (sessionViewModel.deviceTab == DeviceTab.Terminal && currentDevice != null)
+                                                ru.papajon.meshcentralmobile.mesh.TerminalShell.available(device) else emptyList(),
+                                            shell = workspace.terminalShell(device),
+                                            onShellSelected = { shell -> workspace.selectTerminalShell(toolSession, shell); sessionViewModel.rememberSelection() },
+                                            reconnectBlocked = toolSessionBlock,
+                                            onReconnectRejected = { workspace.terminalReconnectRejected(toolSession) })
                                     }
-                                } ?: EndedSession { sessionViewModel.selectDeviceTab(sessionViewModel.deviceTab) }
-                                DeviceTab.Files, DeviceTab.Sftp -> sessionViewModel.filesController?.let { controller ->
+                                } ?: EndedSession(toolSessionBlock) { sessionViewModel.selectDeviceTab(sessionViewModel.deviceTab) }
+                                DeviceTab.Files, DeviceTab.Sftp -> toolSession?.files?.let { controller ->
                                     Column(Modifier.fillMaxSize()) {
-                                        ShareDestinationPanel(workspace, settingsRepository.activeProfile.name, device, controller) { managingTransfers = true }
-                                        FilesScreen(controller, onBack = sessionViewModel::showOverview, modifier = Modifier.weight(1f), preserveOnBack = true, onReopen = ::reopenSelectedTool)
+                                        currentDevice?.let {
+                                            ShareDestinationPanel(workspace, settingsRepository.activeProfile.name, it, controller) { managingTransfers = true }
+                                        }
+                                        val reopenBlocked = toolSessionBlock ?: if (
+                                            workspace.transfers.target?.controller === controller && workspace.transfers.hasPending
+                                        ) UiText.resource(R.string.workspace_transfers_active) else null
+                                        FilesScreen(controller, onBack = sessionViewModel::showOverview, modifier = Modifier.weight(1f),
+                                            preserveOnBack = true, onReopen = { workspace.reopenFiles(toolSession) }, reopenBlocked = reopenBlocked)
                                     }
-                                } ?: EndedSession { sessionViewModel.selectDeviceTab(sessionViewModel.deviceTab) }
+                                } ?: EndedSession(toolSessionBlock) { sessionViewModel.selectDeviceTab(sessionViewModel.deviceTab) }
                                 DeviceTab.System -> {
                                     val inspector = remember(meshClient, device.nodeId) { workspace.inspector(device.nodeId) }
                                     val info by inspector.state.collectAsState()
@@ -1114,9 +1126,10 @@ private fun rememberServerLoginKey(
 }
 
 @Composable
-private fun EndedSession(onReopen: () -> Unit) {
+private fun EndedSession(reopenBlocked: UiText? = null, onReopen: () -> Unit) {
     Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.workspace_ended))
-        TextButton(onClick = onReopen) { Text(stringResource(R.string.workspace_reopen)) }
+        reopenBlocked?.let { Text(it.asString()) }
+        TextButton(onClick = onReopen, enabled = reopenBlocked == null) { Text(stringResource(R.string.workspace_reopen)) }
     }
 }

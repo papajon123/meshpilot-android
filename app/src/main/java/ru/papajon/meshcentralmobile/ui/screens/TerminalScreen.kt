@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import ru.papajon.meshcentralmobile.R
+import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.localization.asString
 import ru.papajon.meshcentralmobile.mesh.session.RelayPhase
 import ru.papajon.meshcentralmobile.terminal.TerminalAuth
@@ -60,6 +62,8 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
     shells: List<ru.papajon.meshcentralmobile.mesh.TerminalShell> = emptyList(),
     shell: ru.papajon.meshcentralmobile.mesh.TerminalShell = ru.papajon.meshcentralmobile.mesh.TerminalShell.Default,
     onShellSelected: (ru.papajon.meshcentralmobile.mesh.TerminalShell) -> Unit = {},
+    reconnectBlocked: UiText? = null,
+    onReconnectRejected: () -> Unit = {},
 ) {
     val state by controller.state.collectAsState()
     val context = LocalContext.current
@@ -85,6 +89,8 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
     }
     LaunchedEffect(state.ready) { if (!state.ready) { control = false; renderer?.setControl(false) } }
 
+    val showShellPicker = !controller.isSsh && shells.size > 1
+    val narrowHeader = LocalConfiguration.current.screenWidthDp < 360
     val ended = state.phase == RelayPhase.Closed || state.phase == RelayPhase.Failed
     val statusColor = when {
         state.auth != TerminalAuth.None -> MaterialTheme.colorScheme.tertiary
@@ -145,7 +151,9 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
                             )
                         }
                     }
-                    if (!controller.isSsh && shells.size > 1) TerminalShellPicker(shells, shell, onShellSelected)
+                    if (showShellPicker && !narrowHeader) {
+                        TerminalShellPicker(shells, shell, reconnectBlocked == null, onShellSelected)
+                    }
                     TextButton(
                         onClick = controller::disconnect,
                         enabled = !ended,
@@ -153,6 +161,9 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
                     ) {
                         Text(stringResource(R.string.terminal_disconnect))
                     }
+                }
+                if (showShellPicker && narrowHeader) {
+                    TerminalShellPicker(shells, shell, reconnectBlocked == null, onShellSelected)
                 }
                 if (state.recorded) {
                     Text(
@@ -162,6 +173,33 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
                         color = MaterialTheme.colorScheme.tertiary,
                     )
                 }
+            }
+        }
+        if (ended || showShellPicker) {
+            reconnectBlocked?.let { reason ->
+                Text(reason.asString(), modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (ended) {
+            when {
+                state.canReconnect -> TextButton(
+                    onClick = { if (!controller.reconnect(reconnectMarker)) onReconnectRejected() },
+                    enabled = reconnectBlocked == null,
+                ) {
+                    Text(stringResource(R.string.terminal_reconnect))
+                }
+                // A controller with a factory owns reconnect; onReopen is only for legacy callers.
+                (state.reopenRequired || !controller.supportsReconnect) && onReopen != null ->
+                    TextButton(onClick = onReopen, enabled = reconnectBlocked == null) {
+                        Text(stringResource(R.string.workspace_reopen))
+                    }
+                state.reopenRequired || !controller.supportsReconnect -> Text(
+                    text = stringResource(R.string.terminal_reopen_hint),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         state.message?.let { message ->
@@ -180,22 +218,6 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
                         .verticalScroll(rememberScrollState()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-        if (ended) {
-            when {
-                state.canReconnect -> TextButton(onClick = { controller.reconnect(reconnectMarker) }) {
-                    Text(stringResource(R.string.terminal_reconnect))
-                }
-                // A controller with a factory owns reconnect; onReopen is only for legacy callers.
-                (state.reopenRequired || !controller.supportsReconnect) && onReopen != null ->
-                    TextButton(onClick = onReopen) { Text(stringResource(R.string.workspace_reopen)) }
-                state.reopenRequired || !controller.supportsReconnect -> Text(
-                    text = stringResource(R.string.terminal_reopen_hint),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -333,12 +355,15 @@ private fun SshAuthentication(controller: TerminalController, auth: TerminalAuth
 private fun TerminalShellPicker(
     shells: List<ru.papajon.meshcentralmobile.mesh.TerminalShell>,
     current: ru.papajon.meshcentralmobile.mesh.TerminalShell,
+    enabled: Boolean,
     onSelected: (ru.papajon.meshcentralmobile.mesh.TerminalShell) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled) { if (!enabled) open = false }
     androidx.compose.foundation.layout.Box {
         TextButton(
             onClick = { open = true },
+            enabled = enabled,
             modifier = Modifier.heightIn(min = 48.dp).testTag("terminal-shell"),
         ) {
             Text(terminalShellLabel(current), maxLines = 1)
@@ -347,7 +372,7 @@ private fun TerminalShellPicker(
                 contentDescription = stringResource(R.string.terminal_shell_choose),
             )
         }
-        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        androidx.compose.material3.DropdownMenu(expanded = open && enabled, onDismissRequest = { open = false }) {
             shells.forEach { shell ->
                 androidx.compose.material3.DropdownMenuItem(
                     text = { Text(terminalShellLabel(shell)) },

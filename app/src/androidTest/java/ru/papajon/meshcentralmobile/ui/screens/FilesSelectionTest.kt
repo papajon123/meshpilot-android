@@ -15,6 +15,7 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -22,9 +23,16 @@ import org.junit.Rule
 import org.junit.Test
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.mesh.files.BatchRelay
+import ru.papajon.meshcentralmobile.mesh.files.DownloadStatus
 import ru.papajon.meshcentralmobile.mesh.files.FilesController
+import ru.papajon.meshcentralmobile.mesh.files.FixtureDocumentsProvider
+import ru.papajon.meshcentralmobile.mesh.files.connectToBatchFixture
+import ru.papajon.meshcentralmobile.mesh.session.RelayConnection
+import ru.papajon.meshcentralmobile.mesh.session.RelayPhase
+import ru.papajon.meshcentralmobile.mesh.session.RelayStatus
 import ru.papajon.meshcentralmobile.ui.theme.MeshCentralMobileTheme
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Real Android frames/actions: IO-backed controller updates must not depend on a virtual Compose clock. */
 class FilesSelectionTest {
@@ -58,8 +66,7 @@ class FilesSelectionTest {
         val controller = FilesController(relay, scope, context)
         diagnosticState = { controller.state.value.toString() }
         try {
-            controller.connect()
-            withTimeout(5000) { controller.state.first { it.connected && !it.busy } }
+            controller.connectToBatchFixture()
             activity.scenario.onActivity { host ->
                 host.setContent { MeshCentralMobileTheme { FilesScreen(controller, {}, Modifier.safeDrawingPadding()) } }
             }
@@ -99,6 +106,99 @@ class FilesSelectionTest {
         verifyFolderInteractions(sftp = true)
     }
 
+    @Test fun uploadRowCanRetryAgainAfterARefusedReconnect(): Unit = runBlocking {
+        FixtureDocumentsProvider.resetForTest(context)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val initial = BatchRelay().apply { failUpload = true }
+        val refused = BatchRelay(initial.files)
+        val recovered = BatchRelay(initial.files)
+        val opens = AtomicInteger()
+        val firstListing = CompletableDeferred<String>()
+        val controller = FilesController(initial, scope, context, connectionFactory = {
+            if (opens.incrementAndGet() == 1) {
+                object : RelayConnection by refused {
+                    override fun connect() { refused.state.value = RelayStatus(RelayPhase.Failed) }
+                }
+            } else {
+                object : RelayConnection by recovered {
+                    override fun sendText(value: String): Boolean {
+                        val request = JSONObject(value)
+                        if (request.optString("action") == "ls" && request.getString("path").isEmpty() &&
+                            firstListing.complete(value)) return true
+                        return recovered.sendText(value)
+                    }
+                }
+            }
+        })
+        val payload = ByteArray(32_800) { (it % 127).toByte() }
+        val name = "retry.bin"
+        val destination = "/fixture/$name"
+        val source = FixtureDocumentsProvider.addForTest(context, name, payload, true, true)
+        val retryRow = context.getString(R.string.tools_retry)
+        diagnosticState = {
+            "reconnects=${opens.get()} ${controller.state.value} rows=${controller.batch.state.value.rows.map { it.status }}"
+        }
+
+        suspend fun retryFromRow() {
+            scrollTo(retryRow)
+            click(retryRow)
+            awaitUi("upload retry confirmation") { visible(context.getString(R.string.transfer_retry_title)) }
+            click(context.getString(R.string.transfer_retry))
+        }
+
+        try {
+            controller.connectToBatchFixture()
+            controller.proposeUpload(source)
+            withTimeout(5_000) { controller.state.first { it.confirmation != null } }
+            controller.confirm(name)
+            withTimeout(8_000) {
+                controller.batch.state.first { it.rows.singleOrNull()?.status == DownloadStatus.Failed }
+                controller.state.first { !it.batchBusy }
+            }
+            activity.scenario.onActivity { host ->
+                host.setContent { MeshCentralMobileTheme { FilesScreen(controller, {}, Modifier.safeDrawingPadding()) } }
+            }
+
+            retryFromRow()
+            withTimeout(8_000) {
+                controller.batch.state.first { it.rows.singleOrNull()?.status == DownloadStatus.Paused }
+                controller.state.first { !it.batchBusy }
+            }
+            assertEquals(1, opens.get())
+            assertEquals(1, initial.uploads)
+            assertEquals(0, refused.uploads)
+            assertFalse(firstListing.isCompleted)
+            assertFalse(controller.state.value.connected)
+            assertTrue(controller.state.value.awaitingReplacementListing)
+
+            retryFromRow()
+            val rootRequest = withTimeout(8_000) { firstListing.await() }
+            assertEquals(2, opens.get())
+            assertEquals("/fixture", controller.state.value.path)
+            assertFalse(controller.state.value.connected)
+            assertTrue(controller.state.value.awaitingReplacementListing)
+            assertEquals(0, recovered.uploads)
+            assertFalse(recovered.files.containsKey(destination))
+            val refresh = context.getString(R.string.files_refresh)
+            scrollTo(refresh, forward = false)
+            assertNull(findActionable(refresh))
+            assertTrue(recovered.sendText(rootRequest))
+
+            withTimeout(8_000) {
+                controller.batch.state.first { !it.pending && it.completed == 1 }
+                controller.state.first { !it.batchBusy }
+            }
+            assertEquals(1, recovered.uploads)
+            assertArrayEquals(payload, recovered.files.getValue(destination))
+            assertArrayEquals(payload, context.contentResolver.openInputStream(source)!!.use { it.readBytes() })
+        } finally {
+            controller.close()
+            withTimeoutOrNull(5_000) { controller.state.first { !it.connected } }
+            scope.cancel()
+            FixtureDocumentsProvider.resetForTest(context)
+        }
+    }
+
     /**
      * BatchRelay(sftp = true) completes the SFTP handshake with a direct `c` frame, so no SSH
      * credential UI is involved in this navigation and selection contract.
@@ -106,7 +206,7 @@ class FilesSelectionTest {
     private suspend fun verifyFolderInteractions(sftp: Boolean) {
         val mode = if (sftp) "sftp" else "agent"
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val relay = BatchRelay(sftp = sftp).apply {
+        val relay = BatchRelay(sftp = sftp, directories = emptySet()).apply {
             files["/folder/one.txt"] = byteArrayOf(1)
             files["/second/two.txt"] = byteArrayOf(2)
         }
@@ -200,7 +300,7 @@ class FilesSelectionTest {
     private fun firstNode(predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         fun visit(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             if (node == null) return null
-            if (node.isVisibleToUser && predicate(node)) return node
+            if (predicate(node)) return node
             repeat(node.childCount) { visit(node.getChild(it))?.let { found -> return found } }
             return null
         }
@@ -214,7 +314,10 @@ class FilesSelectionTest {
         return text == label || text?.startsWith("$label\n") == true ||
             description == label || description?.startsWith("$label\n") == true
     }
-    private fun find(label: String) = firstNode { matches(it, label) }
+    private fun find(label: String) = firstNode { node ->
+        // After scrolling, Compose can report old bounds for a label inside a visible button.
+        matches(node, label) && (node.isVisibleToUser || node.parent?.let { it.isClickable && it.isVisibleToUser } == true)
+    }
     // A dismissed dialog can remain the active Android 8 window; skip its non-clickable title.
     private fun findActionable(label: String, longClick: Boolean = false) =
         firstNode { matches(it, label) && actionable(it, longClick) != null }?.let { actionable(it, longClick) }
@@ -228,7 +331,7 @@ class FilesSelectionTest {
         val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         repeat(8) {
             if (visible(label)) return
-            val list = firstNode { it.isScrollable }
+            val list = firstNode { it.isVisibleToUser && it.isScrollable }
             // A short listing has no scroll container. Its selection label can still be
             // pending recomposition after a click; keep the bounded wait in that case.
             list?.performAction(action)
@@ -238,8 +341,7 @@ class FilesSelectionTest {
     }
 
     private suspend fun click(label: String) {
-        awaitUi("click $label") { findActionable(label) != null }
-        assertTrue(findActionable(label)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        awaitUi("click $label") { findActionable(label)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true }
     }
     private suspend fun awaitUi(stage: String, condition: () -> Boolean) {
         val completed = withTimeoutOrNull(15_000) {

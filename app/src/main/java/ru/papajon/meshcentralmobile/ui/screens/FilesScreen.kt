@@ -4,6 +4,7 @@ import android.content.Intent
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.key
 import androidx.compose.foundation.clickable
@@ -64,6 +65,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -86,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.background.FileTransferService
+import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.localization.asString
 import ru.papajon.meshcentralmobile.mesh.files.FileChange
 import ru.papajon.meshcentralmobile.mesh.files.FilesController
@@ -100,7 +103,9 @@ import kotlinx.coroutines.withContext
 
 /** SAF access is leased for the queue; no storage-wide permission or saved transfer is used. */
 @Composable
-fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modifier = Modifier, preserveOnBack: Boolean = false, onReopen: (() -> Unit)? = null) {
+fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modifier = Modifier,
+    preserveOnBack: Boolean = false, onReopen: (() -> Unit)? = null, reopenBlocked: UiText? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by controller.state.collectAsState()
@@ -151,13 +156,31 @@ fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modif
             scope.launch { controller.downloadChosen(uri) }
         }
     }
-    val openDocument = key(controller) {
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> controller.uploadChosen(uri) }
+    val uploadRequest = state.uploadPickerRequest
+    if (uploadRequest != null) {
+        val registry = checkNotNull(LocalActivityResultRegistryOwner.current).activityResultRegistry
+        DisposableEffect(registry, controller, uploadRequest) {
+            val launcher = registry.register(uploadRequest.registryKey, ActivityResultContracts.OpenDocument()) { uri ->
+                controller.uploadChosen(uploadRequest, uri)
+            }
+            val latest = controller.state.value
+            if (latest.uploadPickerRequest === uploadRequest && latest.uploadPickerPending && uploadRequest.start()) {
+                try {
+                    ContextCompat.startForegroundService(context,
+                        Intent(context, FileTransferService::class.java).setAction(FileTransferService.PICKER_RESERVATION))
+                    launcher.launch(arrayOf("*/*"))
+                } catch (_: Exception) {
+                    controller.uploadPreparationFailed(uploadRequest)
+                }
+            }
+            onDispose { launcher.unregister() }
+        }
     }
     val requestBack: () -> Unit = { if ((state.busy || state.batchBusy) && !preserveOnBack) leaving = true else onBack() }
     BackHandler(onBack = requestBack)
     LaunchedEffect(controller) { controller.connect() }
-    val enabled = state.connected && !state.busy && !state.batchBusy && !batch.pending && state.confirmation == null
+    val canRetryBatch = !state.busy && !state.authRequired && !state.batchBusy && state.confirmation == null
+    val enabled = state.connected && !state.awaitingReplacementListing && canRetryBatch && !batch.pending
     val spacing = MeshTheme.spacing
     val canParent = state.path.isNotEmpty() && state.path != "/"
 
@@ -194,21 +217,30 @@ fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modif
                     )
                 }
                 PathSurface(path = state.path)
+                if (!state.connected && !state.busy && !state.authRequired) {
+                    val blocked = reopenBlocked ?: if (state.batchBusy || batch.pending) UiText.resource(R.string.workspace_transfers_active) else null
+                    onReopen?.let { action ->
+                        TextButton(onClick = action, enabled = blocked == null) { Text(stringResource(R.string.workspace_reopen)) }
+                    }
+                    if (blocked != null || onReopen == null) Text(
+                        text = blocked?.asString() ?: stringResource(R.string.files_reopen),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (state.authRequired) {
+                    SftpAuthentication(controller, state.askKeyPass)
+                }
+                state.message?.let { message ->
+                    MessageBanner(message = message.asString())
+                }
                 FilesToolbar(
                     enabled = enabled,
                     canParent = canParent,
                     onParent = controller::parent,
                     onRefresh = controller::refresh,
                     onCreateDirectory = { controller.propose(FileChange.CreateDirectory) },
-                    onUpload = { scope.launch {
-                        if (controller.prepareUpload()) {
-                            try {
-                                ContextCompat.startForegroundService(context,
-                                    Intent(context, FileTransferService::class.java).setAction(FileTransferService.PICKER_RESERVATION))
-                                openDocument.launch(arrayOf("*/*"))
-                            } catch (_: Exception) { controller.uploadPreparationFailed() }
-                        }
-                    } },
+                    onUpload = { scope.launch { controller.prepareUpload() } },
                     canCreateDirectory = !state.androidPhone,
                     canUpload = !state.uploadPickerOutstanding && (!state.androidPhone || state.path.isNotEmpty()),
                 )
@@ -226,7 +258,7 @@ fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modif
                             Formatter.formatShortFileSize(context, batch.bytes)))
                         LinearProgressIndicator(progress = { batch.completed.toFloat() / batch.rows.size }, modifier = Modifier.fillMaxWidth())
                         if (!batch.uploading && !batch.singleDocument && !batch.pending && batch.rows.any { it.status in setOf(DownloadStatus.Failed, DownloadStatus.Cancelled, DownloadStatus.Paused) }) {
-                            TextButton(onClick = { scope.launch { controller.batch.retry() } }, enabled = !state.busy && !state.batchBusy && state.confirmation == null) {
+                            TextButton(onClick = { scope.launch { controller.batch.retry() } }, enabled = canRetryBatch) {
                                 Text(stringResource(R.string.review_retry_all))
                             }
                         }
@@ -235,20 +267,6 @@ fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modif
                 }
                 if (state.sftp) Text(stringResource(R.string.review_sftp_types), style = MaterialTheme.typography.bodySmall)
                 if (state.androidPhone) Text(stringResource(R.string.phone_files_limits), style = MaterialTheme.typography.bodySmall)
-                if (!state.connected && !state.busy && !state.authRequired) {
-                    onReopen?.let { action -> TextButton(onClick = action) { Text(stringResource(R.string.workspace_reopen)) } }
-                    if (onReopen == null) Text(
-                        text = stringResource(R.string.files_reopen),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (state.authRequired) {
-                    SftpAuthentication(controller, state.askKeyPass)
-                }
-                state.message?.let { message ->
-                    MessageBanner(message = message.asString())
-                }
                 if (state.busy && !batch.pending) {
                     TransferBanner(
                         name = state.transferName,
@@ -280,7 +298,7 @@ fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modif
                     row.detail?.let { Text(it.asString(), style = MaterialTheme.typography.bodySmall) }
                 }
                 if (!batch.pending && row.status in setOf(DownloadStatus.Failed, DownloadStatus.Cancelled, DownloadStatus.Paused)) {
-                    TextButton(onClick = { retry(index) }, enabled = !state.busy && !state.batchBusy && state.confirmation == null) { Text(stringResource(R.string.tools_retry)) }
+                    TextButton(onClick = { retry(index) }, enabled = canRetryBatch) { Text(stringResource(R.string.tools_retry)) }
                 }
             }
         }
@@ -427,7 +445,7 @@ fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modif
                 confirmButton = {
                     TextButton(onClick = { scope.launch {
                         if (controller.batch.retry(index, uploadName = name)) uploadRetry = null
-                    } }, enabled = !state.busy && !state.batchBusy && controller.validUploadName(state.path, name),
+                    } }, enabled = canRetryBatch && controller.validUploadName(state.path, name),
                         modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.transfer_retry)) }
                 },
                 dismissButton = {
