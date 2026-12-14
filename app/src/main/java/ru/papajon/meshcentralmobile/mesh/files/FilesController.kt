@@ -527,11 +527,17 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             else TransferOutcome.Failed(message))
     }
 
-    internal suspend fun reserveBatch(active: Boolean, owner: Any = batch, expectedPath: String? = null) = mutex.withLock {
+    internal suspend fun reserveBatch(
+        active: Boolean, owner: Any = batch, expectedPath: String? = null, retry: Boolean = false,
+    ) = mutex.withLock {
         if (active) {
-            check(!disposed.get() && mutable.value.confirmation == null &&
-                (batchOwner === owner || (!mutable.value.busy && !mutable.value.awaitingReplacementListing && batchOwner == null)) &&
-                (expectedPath == null || mutable.value.path == expectedPath))
+            val state = mutable.value
+            // An explicit retry can reserve a disconnected queue before its next relay opens.
+            val canReserve = batchOwner == null && !state.busy && !state.authRequired &&
+                (!state.awaitingReplacementListing || (retry && closed.get()))
+            check(!disposed.get() && state.confirmation == null &&
+                (canReserve || (!retry && batchOwner === owner)) &&
+                (expectedPath == null || state.path == expectedPath))
             batchOwner = owner
         } else {
             if (batchOwner !== owner) return@withLock

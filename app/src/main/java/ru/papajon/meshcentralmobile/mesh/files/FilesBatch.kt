@@ -133,7 +133,7 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
             if (disposed || pickerPending || !single || mutable.value.pending || task?.isCompleted == false ||
                 model?.state?.rows?.getOrNull(index)?.status !in setOf(DownloadStatus.Failed, DownloadStatus.Cancelled, DownloadStatus.Paused)) return null
         }
-        try { controller.reserveBatch(true) } catch (_: Exception) { return null }
+        try { controller.reserveBatch(true, retry = true) } catch (_: Exception) { return null }
         discardUnstartedDocument()
         releaseGrants()
         synchronized(lock) { document = null; retryPicker = index; pickerPending = true; pickerDocument = true; mutable.value = requireNotNull(model).state.copy(choosing = true) }
@@ -146,7 +146,7 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
         synchronized(lock) {
             if (disposed || single || mutable.value.pending || task?.isCompleted == false || (tree == null && upload == null)) return false
         }
-        try { controller.reserveBatch(true) } catch (_: Exception) { return false }
+        try { controller.reserveBatch(true, retry = true) } catch (_: Exception) { return false }
         val accepted = synchronized(lock) {
             if (disposed || task?.isCompleted == false) false else {
                 val accepted = if (uploadName != null) {

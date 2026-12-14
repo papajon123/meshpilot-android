@@ -179,8 +179,8 @@ fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modif
     val requestBack: () -> Unit = { if ((state.busy || state.batchBusy) && !preserveOnBack) leaving = true else onBack() }
     BackHandler(onBack = requestBack)
     LaunchedEffect(controller) { controller.connect() }
-    val canRetryBatch = !state.awaitingReplacementListing && !state.busy && !state.batchBusy && state.confirmation == null
-    val enabled = state.connected && canRetryBatch && !batch.pending
+    val canRetryBatch = !state.busy && !state.authRequired && !state.batchBusy && state.confirmation == null
+    val enabled = state.connected && !state.awaitingReplacementListing && canRetryBatch && !batch.pending
     val spacing = MeshTheme.spacing
     val canParent = state.path.isNotEmpty() && state.path != "/"
 
