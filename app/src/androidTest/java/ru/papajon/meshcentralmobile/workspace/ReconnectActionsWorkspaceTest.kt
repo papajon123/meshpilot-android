@@ -448,10 +448,20 @@ class ReconnectActionsWorkspaceTest {
         interruptAndAwaitStaleList()
         fixture.releaseNodes()
         awaitCurrentList()
+        compose.runOnIdle {
+            assertTrue(workspace.selectTab(DeviceTab.Files))
+            assertSame(session, workspace.selectSession(session.id))
+        }
         picker.assertIsEnabled().performClick()
         compose.onNodeWithTag("terminal-shell-User").performClick()
         compose.waitUntil(10_000) { fixture.terminalRelays.get() == 2 }
-        compose.runOnIdle { assertNotSame(session, workspace.selectedSession) }
+        compose.runOnIdle {
+            val replacement = requireNotNull(workspace.selectedSession)
+            assertNotSame(session, replacement)
+            workspace.browseDevices()
+            workspace.openDevice(workspace.client.clientState.value.devices.single { it.nodeId == NODE })
+            assertSame(replacement, workspace.selectedSession)
+        }
         assertEquals(listOf(COMMAND), fixture.terminalInput)
     }
 

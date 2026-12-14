@@ -589,6 +589,7 @@ class ConnectionWorkspace private constructor(private val application: Applicati
         registry.close(session.id)
         admitSession(session.id) { replacement }
         terminalShells = terminalShells + (device.nodeId to shell)
+        lastTabs[device.nodeId] = session.tab
         return true
     }
     fun browseDevices() { selectedDeviceId = null; deviceTab = DeviceTab.Overview; client.setRemotePaused(true) }
