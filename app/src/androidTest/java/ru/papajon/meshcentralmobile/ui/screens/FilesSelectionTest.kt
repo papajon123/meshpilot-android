@@ -300,7 +300,7 @@ class FilesSelectionTest {
     private fun firstNode(predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         fun visit(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             if (node == null) return null
-            if (node.isVisibleToUser && predicate(node)) return node
+            if (predicate(node)) return node
             repeat(node.childCount) { visit(node.getChild(it))?.let { found -> return found } }
             return null
         }
@@ -314,7 +314,10 @@ class FilesSelectionTest {
         return text == label || text?.startsWith("$label\n") == true ||
             description == label || description?.startsWith("$label\n") == true
     }
-    private fun find(label: String) = firstNode { matches(it, label) }
+    private fun find(label: String) = firstNode { node ->
+        // After scrolling, Compose can report old bounds for a label inside a visible button.
+        matches(node, label) && (node.isVisibleToUser || node.parent?.let { it.isClickable && it.isVisibleToUser } == true)
+    }
     // A dismissed dialog can remain the active Android 8 window; skip its non-clickable title.
     private fun findActionable(label: String, longClick: Boolean = false) =
         firstNode { matches(it, label) && actionable(it, longClick) != null }?.let { actionable(it, longClick) }
@@ -328,7 +331,7 @@ class FilesSelectionTest {
         val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         repeat(8) {
             if (visible(label)) return
-            val list = firstNode { it.isScrollable }
+            val list = firstNode { it.isVisibleToUser && it.isScrollable }
             // A short listing has no scroll container. Its selection label can still be
             // pending recomposition after a click; keep the bounded wait in that case.
             list?.performAction(action)
