@@ -528,21 +528,51 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         mutable.value = mutable.value.copy(batchBusy = active)
     }
 
+    /** Starts a new connection in the current window. Only the initial directory listing is requested. */
+    internal suspend fun reopen(): UiText? = mutex.withLock {
+        val state = mutable.value
+        when {
+            disposed.get() || !worker.isActive || state.refused -> text(R.string.files_disconnected)
+            state.batchBusy || batch.state.value.pending || pendingPicker.get() -> text(R.string.workspace_transfers_active)
+            !closed.get() -> null // A second tap can arrive after the new connection has already started.
+            !connectReplacementLocked() -> text(R.string.relay_connection_failed)
+            else -> {
+                lateDocumentMessage.set(null)
+                null
+            }
+        }
+    }
+
     internal suspend fun reconnectForBatch(): Boolean {
         mutex.withLock {
             if (disposed.get() || !worker.isActive) return false
             if (!closed.get()) return mutable.value.connected
-            val fresh = connectionFactory?.invoke() ?: return false
-            check(fresh.protocol == connection.protocol && fresh.androidFiles == androidPhone)
-            frameJob?.cancel(); stateJob?.cancel(); consentJob?.cancel(); connection.close()
-            connection = fresh
-            closed.set(false); started.set(false); listedGrants = -1; listingAnsweredOnConnection = false
-            mutable.value = mutable.value.copy(connected = false, busy = false, authRequired = false, message = null, refused = false)
-            connect()
+            if (!connectReplacementLocked()) return false
         }
         // A human entering SSH credentials is deliberately not put on a password deadline.
         state.first { (it.connected && !it.busy) || closed.get() }
         return state.value.connected
+    }
+
+    private fun connectReplacementLocked(): Boolean {
+        val fresh = connectionFactory?.invoke() ?: return false
+        if (fresh === connection) return false
+        if (fresh.protocol != connection.protocol || fresh.androidFiles != androidPhone) {
+            fresh.close()
+            return false
+        }
+        frameJob?.cancel()
+        stateJob?.cancel()
+        consentJob?.cancel()
+        connection.close()
+        connection = fresh
+        closed.set(false)
+        started.set(false)
+        listedGrants = -1
+        listingAnsweredOnConnection = false
+        mutable.value = mutable.value.copy(connected = false, busy = false, authRequired = false, message = null, refused = false)
+        connect()
+        return true
     }
 
     internal suspend fun listQueued(path: String): List<RemoteFile> {

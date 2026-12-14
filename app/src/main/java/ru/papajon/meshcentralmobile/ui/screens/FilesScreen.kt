@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.background.FileTransferService
+import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.localization.asString
 import ru.papajon.meshcentralmobile.mesh.files.FileChange
 import ru.papajon.meshcentralmobile.mesh.files.FilesController
@@ -100,7 +101,9 @@ import kotlinx.coroutines.withContext
 
 /** SAF access is leased for the queue; no storage-wide permission or saved transfer is used. */
 @Composable
-fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modifier = Modifier, preserveOnBack: Boolean = false, onReopen: (() -> Unit)? = null) {
+fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modifier = Modifier,
+    preserveOnBack: Boolean = false, onReopen: (() -> Unit)? = null, reopenBlocked: UiText? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by controller.state.collectAsState()
@@ -236,9 +239,12 @@ fun FilesScreen(controller: FilesController, onBack: () -> Unit, modifier: Modif
                 if (state.sftp) Text(stringResource(R.string.review_sftp_types), style = MaterialTheme.typography.bodySmall)
                 if (state.androidPhone) Text(stringResource(R.string.phone_files_limits), style = MaterialTheme.typography.bodySmall)
                 if (!state.connected && !state.busy && !state.authRequired) {
-                    onReopen?.let { action -> TextButton(onClick = action) { Text(stringResource(R.string.workspace_reopen)) } }
-                    if (onReopen == null) Text(
-                        text = stringResource(R.string.files_reopen),
+                    val blocked = reopenBlocked ?: if (state.batchBusy || batch.pending) UiText.resource(R.string.workspace_transfers_active) else null
+                    onReopen?.let { action ->
+                        TextButton(onClick = action, enabled = blocked == null) { Text(stringResource(R.string.workspace_reopen)) }
+                    }
+                    if (blocked != null || onReopen == null) Text(
+                        text = blocked?.asString() ?: stringResource(R.string.files_reopen),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

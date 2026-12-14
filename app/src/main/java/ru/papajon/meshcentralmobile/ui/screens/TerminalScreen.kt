@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import ru.papajon.meshcentralmobile.R
+import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.localization.asString
 import ru.papajon.meshcentralmobile.mesh.session.RelayPhase
 import ru.papajon.meshcentralmobile.terminal.TerminalAuth
@@ -60,6 +61,8 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
     shells: List<ru.papajon.meshcentralmobile.mesh.TerminalShell> = emptyList(),
     shell: ru.papajon.meshcentralmobile.mesh.TerminalShell = ru.papajon.meshcentralmobile.mesh.TerminalShell.Default,
     onShellSelected: (ru.papajon.meshcentralmobile.mesh.TerminalShell) -> Unit = {},
+    reconnectBlocked: UiText? = null,
+    onReconnectRejected: () -> Unit = {},
 ) {
     val state by controller.state.collectAsState()
     val context = LocalContext.current
@@ -184,13 +187,22 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
             }
         }
         if (ended) {
+            reconnectBlocked?.let { reason ->
+                Text(reason.asString(), modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             when {
-                state.canReconnect -> TextButton(onClick = { controller.reconnect(reconnectMarker) }) {
+                state.canReconnect -> TextButton(
+                    onClick = { if (!controller.reconnect(reconnectMarker)) onReconnectRejected() },
+                    enabled = reconnectBlocked == null,
+                ) {
                     Text(stringResource(R.string.terminal_reconnect))
                 }
                 // A controller with a factory owns reconnect; onReopen is only for legacy callers.
                 (state.reopenRequired || !controller.supportsReconnect) && onReopen != null ->
-                    TextButton(onClick = onReopen) { Text(stringResource(R.string.workspace_reopen)) }
+                    TextButton(onClick = onReopen, enabled = reconnectBlocked == null) {
+                        Text(stringResource(R.string.workspace_reopen))
+                    }
                 state.reopenRequired || !controller.supportsReconnect -> Text(
                     text = stringResource(R.string.terminal_reopen_hint),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
