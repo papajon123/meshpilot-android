@@ -408,6 +408,8 @@ class ChatRelayFixture(
      * server retains its slot. Ignoring the abandoned socket's server callback models the
      * interval before TCP keepalive detects a network blackhole. */
     fun retainAbruptAdminLoss() {
+        // The client can observe the upgrade before the server-side onOpen registers its peer.
+        await { admin != null }
         synchronized(lock) { retained.add(admin ?: error("No administrator relay to interrupt")) }
         onMain { client.onNetworkLost() }
         onMain { client.onNetworkAvailable() }
