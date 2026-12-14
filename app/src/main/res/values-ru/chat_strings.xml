@@ -6,6 +6,8 @@
     <string name="chat_connected">Пользователь в чате</string>
     <string name="chat_peer_left">Пользователь вышел из чата или связь прервалась</string>
     <string name="chat_failed">Чат отключён. Запросите окно ещё раз, чтобы подключиться снова.</string>
+    <string name="chat_sign_in_required">Чтобы восстановить чат, войдите на сервер с кодом подтверждения. Повторный вход закроет текущий чат и прервёт активные подключения.</string>
+    <string name="chat_sign_in">Перейти ко входу</string>
     <string name="chat_closed">Чат закрыт. Откройте его снова из меню устройства.</string>
     <string name="chat_request">Запросить окно чата ещё раз</string>
     <string name="chat_close">Закрыть чат</string>

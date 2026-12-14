@@ -37,7 +37,7 @@ class DesktopResumeIntegrationTest {
 
             val initialUnpauses = firstPackets.countPacket(KvmInputEncoder.pause(false))
             val initialRefreshes = firstPackets.countPacket(KvmInputEncoder.refresh())
-            assertTrue(relay.setPaused(true))
+            relay.onAppBackground()
             assertEquals(DesktopResumeAction.Refresh, relay.resumeAfterBackground(controlReady = true))
             await {
                 firstPackets.countPacket(KvmInputEncoder.pause(false)) > initialUnpauses &&

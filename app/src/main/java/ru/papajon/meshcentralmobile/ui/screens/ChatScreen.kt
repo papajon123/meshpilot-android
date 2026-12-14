@@ -37,7 +37,7 @@ import java.util.Date
 @Composable
 fun ChatScreen(controller: ChatController, onClose: () -> Unit, modifier: Modifier = Modifier, onRead: () -> Unit = {},
     deviceName: String = stringResource(R.string.chat_title), onBack: () -> Unit = onClose,
-    onKeepAlive: () -> Boolean = { true }, screenVisible: Boolean = true) {
+    onKeepAlive: () -> Boolean = { true }, screenVisible: Boolean = true, onSignIn: () -> Unit = {}) {
     val state by controller.state.collectAsState()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
@@ -62,7 +62,7 @@ fun ChatScreen(controller: ChatController, onClose: () -> Unit, modifier: Modifi
     }
     ChatContent(state, controller::setDraft, { controller.send() }, { if (onKeepAlive()) controller.requestWindow() }, onClose,
         modifier = modifier, notificationsEnabled = notifications, deviceName = deviceName,
-        notificationPermissionDenied = permissionAttempted && !notifications, onBack = onBack,
+        notificationPermissionDenied = permissionAttempted && !notifications, onBack = onBack, onSignIn = onSignIn,
         onEnableNotifications = {
             if (!permissionAttempted && Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context,
                     Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -88,9 +88,13 @@ fun ChatContent(
     deviceName: String = stringResource(R.string.chat_title),
     notificationPermissionDenied: Boolean = false,
     onBack: () -> Unit = onClose,
+    onSignIn: () -> Unit = {},
 ) {
     var confirmClose by remember { mutableStateOf(false) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(state.phase) {
+        if (state.phase == ChatPhase.SignInRequired) keyboard?.hide()
+    }
     val requestClose = {
         keyboard?.hide()
         if (state.messages.isNotEmpty() || state.draft.isNotEmpty()) confirmClose = true else onClose()
@@ -110,12 +114,12 @@ fun ChatContent(
     }
     Column(modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!scrollHeader) ChatHeader(deviceName, requestClose, onBack)
-        if (state.phase != ChatPhase.Connected && !compactRecovery) ChatConnectionControls(state, onRequest)
+        if (state.phase != ChatPhase.Connected && !compactRecovery) ChatConnectionControls(state, onRequest, onSignIn)
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("chat-messages"), state = list,
             verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             item(key = "chat-controls") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (state.phase == ChatPhase.Connected) ChatConnectionControls(state, onRequest)
+                    if (state.phase == ChatPhase.Connected) ChatConnectionControls(state, onRequest, onSignIn)
                     if (state.invitationUnavailable) Text(stringResource(R.string.chat_invite_unavailable))
                     if (state.recorded) Text(stringResource(R.string.chat_recorded), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.tertiary)
@@ -159,7 +163,7 @@ fun ChatContent(
                     Text(if (state.sendFailed) stringResource(R.string.chat_send_failed)
                         else stringResource(R.string.chat_length, ChatProtocol.MAX_TEXT))
                 }) else null)
-            if (compactRecovery) ChatRetry(state, onRequest)
+            if (compactRecovery) ChatRetry(state, onRequest, onSignIn)
             else FilledIconButton(onClick = onSend, enabled = state.canSend, modifier = Modifier.size(48.dp).testTag("chat-send")) {
                 Icon(Icons.AutoMirrored.Outlined.Send, stringResource(R.string.chat_send))
             }
@@ -172,10 +176,10 @@ fun ChatContent(
 
 /** Recovery controls stay above the transcript; with a landscape IME they share the composer. */
 @Composable
-private fun ChatConnectionControls(state: ChatState, onRequest: () -> Unit) {
+private fun ChatConnectionControls(state: ChatState, onRequest: () -> Unit, onSignIn: () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ChatStatus(state)
-        ChatRetry(state, onRequest)
+        ChatRetry(state, onRequest, onSignIn)
     }
 }
 
@@ -191,13 +195,18 @@ private fun ChatStatus(state: ChatState, small: Boolean = false) {
             ChatPhase.Connected -> R.string.chat_connected
             ChatPhase.PeerLeft -> R.string.chat_peer_left
             ChatPhase.Failed -> R.string.chat_failed
+            ChatPhase.SignInRequired -> R.string.chat_sign_in_required
             ChatPhase.Closed -> R.string.chat_closed
         }), Modifier.testTag("chat-status"), style = if (small) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodyMedium)
 }
 
 @Composable
-private fun ChatRetry(state: ChatState, onRequest: () -> Unit) {
-        if (state.phase != ChatPhase.Connected && state.phase != ChatPhase.Closed) {
+private fun ChatRetry(state: ChatState, onRequest: () -> Unit, onSignIn: () -> Unit) {
+        if (state.phase == ChatPhase.SignInRequired) {
+            OutlinedButton(onClick = onSignIn, modifier = Modifier.testTag("chat-sign-in")) {
+                Text(stringResource(R.string.chat_sign_in))
+            }
+        } else if (state.phase != ChatPhase.Connected && state.phase != ChatPhase.Closed) {
             OutlinedButton(onClick = onRequest, enabled = state.canRequest && state.phase !in setOf(ChatPhase.Connecting, ChatPhase.Verifying, ChatPhase.ServerRetained),
                 modifier = Modifier.testTag("chat-request")) { Text(stringResource(R.string.chat_request)) }
         }

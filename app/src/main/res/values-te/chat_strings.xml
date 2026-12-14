@@ -6,6 +6,8 @@
     <string name="chat_connected">వినియోగదారు చాట్‌లో ఉన్నారు</string>
     <string name="chat_peer_left">వినియోగదారు చాట్ నుండి నిష్క్రమించారు లేదా కనెక్షన్ తెగిపోయింది</string>
     <string name="chat_failed">చాట్ కనెక్షన్ తెగిపోయింది. మళ్లీ కనెక్ట్ కావడానికి విండోను అభ్యర్థించండి.</string>
+    <string name="chat_sign_in_required">చాట్‌ను పునరుద్ధరించడానికి ధృవీకరణ కోడ్‌తో మళ్లీ సైన్ ఇన్ చేయండి. దీనివల్ల ప్రస్తుత చాట్ మూసివేయబడుతుంది, సక్రియ కనెక్షన్‌లు తెగిపోతాయి.</string>
+    <string name="chat_sign_in">సైన్ ఇన్ పేజీకి వెళ్లండి</string>
     <string name="chat_closed">చాట్ మూసివేయబడింది. పరికర మెనూ నుండి దాన్ని మళ్లీ తెరవండి.</string>
     <string name="chat_request">చాట్ విండోను మళ్లీ అభ్యర్థించండి</string>
     <string name="chat_close">చాట్‌ను మూసివేయి</string>

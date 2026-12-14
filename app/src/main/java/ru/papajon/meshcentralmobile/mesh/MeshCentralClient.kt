@@ -4,6 +4,7 @@ import ru.papajon.meshcentralmobile.json.optText
 import ru.papajon.meshcentralmobile.forward.canForwardPorts
 
 import android.util.Log
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import java.io.Closeable
 import java.util.Locale
@@ -66,6 +67,10 @@ import ru.papajon.meshcentralmobile.mesh.amt.amtAddressedDevice
 import ru.papajon.meshcentralmobile.mesh.amt.amtMeshes
 import ru.papajon.meshcentralmobile.mesh.amt.amtNode
 import ru.papajon.meshcentralmobile.mesh.amt.readAmtSignedInSnapshot
+import ru.papajon.meshcentralmobile.mesh.chat.ChatController
+import ru.papajon.meshcentralmobile.mesh.chat.ChatPhase
+import ru.papajon.meshcentralmobile.mesh.chat.ChatRelayAuthorization
+import ru.papajon.meshcentralmobile.mesh.chat.readChatRelayAuthorization
 import ru.papajon.meshcentralmobile.model.ConnectionState
 import ru.papajon.meshcentralmobile.security.SecureVault
 import ru.papajon.meshcentralmobile.security.CredentialOperation
@@ -91,6 +96,7 @@ class MeshCentralClient(
     private val secureVault: SecureVault,
     private val scope: CoroutineScope,
     private val singleAttempt: Boolean = false,
+    private val chatCookieElapsedMillis: () -> Long = SystemClock::elapsedRealtime,
     private val requestUserConsent: () -> Boolean = { false },
 ) : Closeable, NativeRemoteInputSink {
     private val cookieJar = MeshCookieJar()
@@ -168,8 +174,12 @@ class MeshCentralClient(
     @Volatile private var controlConnected = false
     private val controlRetry = ConnectionRetryPolicy()
     private var networkAvailable = true
+    private var networkLossPending = false
     private var waitingForNetwork = false
     private var controlReconnectJob: Job? = null
+    private data class ControlHandoffCheck(val socket: WebSocket, val tag: String, val deadline: Job)
+    private var controlHandoffCheck: ControlHandoffCheck? = null
+    private var handoffSerial = 0L
     private var authCookieJob: Job? = null
     private var manualClose = false
     @Volatile private var authRejected = false
@@ -204,8 +214,13 @@ class MeshCentralClient(
     private val sessionGeneration = AtomicLong()
     private val additionalRelays = ConcurrentHashMap.newKeySet<ManagedRelayConnection>()
     private val chatIdentityGeneration = AtomicLong()
-    @Volatile private var chatCookieGeneration = -1L
-    @Volatile private var chatControlNeedsRefresh = false
+    private class ChatRelayCookie(val value: String, val receivedAt: Long, val isolated: Boolean)
+    private var chatNetworkRevision = 0L
+    private var chatControlNetworkRevision = -1L
+    private var chatRelayCookie: ChatRelayCookie? = null
+    private val rejectedChatCookies = mutableSetOf<String>()
+    private var chatCookieRefresh: Job? = null
+    private var chatSignInRejection: Close? = null
     private val chats = ConcurrentHashMap.newKeySet<ru.papajon.meshcentralmobile.mesh.chat.ChatController>()
     private val chatDeviceIds = ConcurrentHashMap<ru.papajon.meshcentralmobile.mesh.chat.ChatController, String>()
     private val _controlFailures = kotlinx.coroutines.flow.MutableSharedFlow<ru.papajon.meshcentralmobile.mesh.control.ControlRequestFailure>(extraBufferCapacity = 64)
@@ -1025,7 +1040,7 @@ class MeshCentralClient(
                 requiresSignIn = it.requiresSignIn || !allowsAutomaticSignIn(),
                 message = UiText.Resource(R.string.runtime_connecting_server),
                 lastError = null,
-                twoFactorChallenge = null,
+                twoFactorChallenge = it.twoFactorChallenge.takeIf { chatSignInRejection != null },
                 certificateFailure = null,
                 rememberedDeviceExpiresAt = null,
             )
@@ -1076,6 +1091,7 @@ class MeshCentralClient(
         submitTwoFactorCode(code, rememberDevice, null)
 
     internal fun submitTwoFactorCode(code: String, rememberDevice: Boolean, source: CredentialOperation?) {
+        if (chatSignInRejection != null && !MeshAuth.isVerificationCode(code)) return
         val username = sessionUsername ?: return
         val password = sessionPassword ?: return
         loginFrom(source, baseUrl?.toString() ?: return, username, password, code, rememberDevice, continuing = true)
@@ -1266,10 +1282,14 @@ class MeshCentralClient(
     }
 
     fun onNetworkAvailable() {
+        networkLossPending = false
         networkAvailable = true
-        chatCookieGeneration = -1L
-        chatControlNeedsRefresh = true
+        invalidateChatNetworkBinding()
         relay.onNetworkAvailable()
+        if (_clientState.value.controlVerificationRequired && sessionToken == null) {
+            waitForChatVerification()
+            return
+        }
         // New chat relays must use a cookie issued on the replacement network, including its IP
         // binding. Do not wait for the old control socket's ping timeout after a network handoff.
         if (chats.any { it.state.value.active } && sessionUsername != null && !manualClose &&
@@ -1284,17 +1304,60 @@ class MeshCentralClient(
         }
     }
 
+    internal fun onDefaultNetworkChanged() {
+        networkLossPending = false
+        if (waitingForNetwork) {
+            onNetworkAvailable()
+            return
+        }
+        // A new chat relay may need an IP-bound cookie even when the existing sockets still work.
+        invalidateChatNetworkBinding()
+        val socket = controlSocket ?: return
+        val state = _clientState.value
+        if (singleAttempt || !controlConnected || !state.devicesCurrent || state.requiresSignIn ||
+            sessionToken != null || manualClose || authRejected || certificateRejected || controlRetry.exhausted) return
+
+        // MeshCentral echoes the tag on a meshes read. A pong can be unsolicited or belong
+        // to an earlier check, and a health read must not update the current device groups.
+        cancelControlHandoffCheck()
+        val tag = "$CONTROL_HANDOFF_TAG_PREFIX${++handoffSerial}"
+        val deadline = scope.launch(start = CoroutineStart.LAZY) {
+            if (socket.send(MeshControlMessages.meshes().put("tag", tag).toString())) delay(CONTROL_HANDOFF_TIMEOUT_MILLIS)
+            if (controlSocket === socket && controlHandoffCheck?.tag == tag && controlConnected &&
+                !networkLossPending && !authRejected && !certificateRejected) {
+                if (chatSignInRejection == null) openControlSocket(cancelPrevious = true)
+                else {
+                    disconnectControl(manual = false, cancelSocket = true)
+                    waitForChatVerification()
+                }
+            }
+        }
+        controlHandoffCheck = ControlHandoffCheck(socket, tag, deadline)
+        deadline.start()
+    }
+
+    private fun cancelControlHandoffCheck() {
+        controlHandoffCheck?.deadline?.cancel()
+        controlHandoffCheck = null
+    }
+
+    internal fun onDefaultNetworkLossPending() {
+        networkLossPending = true
+        cancelControlHandoffCheck()
+        cancelChatCookieRefresh()
+    }
+
     fun onNetworkLost() {
+        networkLossPending = false
         networkAvailable = false
+        cancelChatCookieRefresh()
         concurrentSnapshot(chats).forEach { it.onNetworkLost() }
         relay.onNetworkLost()
         amtControlDisconnected()
         amtDesktop.onNetworkLost()
-        if (signInPreparation != null || !canDispatchControlSignIn() || manualClose || authRejected || certificateRejected ||
+        if (signInPreparation != null || !canResumeControl() || manualClose || authRejected || certificateRejected ||
             controlRetry.exhausted || sessionUsername == null) return
-        val previous = controlSocket
-        disconnectControl(manual = false)
-        previous?.cancel()
+        disconnectControl(manual = false, cancelSocket = true)
         waitForNetwork()
     }
 
@@ -1305,22 +1368,26 @@ class MeshCentralClient(
             message = UiText.Resource(R.string.reliability_waiting_network)) }
     }
 
+    private fun waitForChatVerification() {
+        waitingForNetwork = false
+        _clientState.update { it.copy(connectionState = ConnectionState.Failed,
+            message = UiText.Resource(R.string.runtime_auth_two_factor_required)) }
+    }
+
     fun onAppBackground() {
         appForeground = false
         nodesRefreshJob?.cancel()
-        relay.setPaused(true)
+        relay.onAppBackground()
         amtDesktop.setPaused(true)
     }
 
     fun onAppForeground() {
         appForeground = true
         startMembershipWorker()
-        if (networkAvailable && waitingForNetwork) onNetworkAvailable()
+        if (networkAvailable && !networkLossPending && waitingForNetwork) onNetworkAvailable()
         if (amtOwnsDesktop) amtDesktop.setPaused(false)
-        if (relay.hasActiveSession()) {
-            pendingDesktopResume = !controlConnected
-            if (controlConnected) relay.resumeAfterBackground(controlReady = true)
-        }
+        pendingDesktopResume = relay.hasActiveSession() && !controlConnected
+        relay.resumeAfterBackground(controlReady = controlConnected)
     }
 
     fun connectDesktop(device: MeshDevice) {
@@ -1910,12 +1977,86 @@ class MeshCentralClient(
         amtControlDisconnected()
         portForwards.stopAll()
         concurrentSnapshot(additionalRelays).forEach { it.close() }
-        chatCookieGeneration = -1L
+        clearChatNetworkCookie()
     }
 
     private fun closeChats() {
         chatIdentityGeneration.incrementAndGet()
+        setChatSignInRejection(null)
         concurrentSnapshot(chats).forEach { it.close() }
+    }
+
+    private fun setChatSignInRejection(rejection: Close?) {
+        chatSignInRejection = rejection
+        _clientState.update { it.copy(chatVerificationPending = rejection != null) }
+    }
+
+    private fun invalidateChatNetworkBinding() {
+        chatNetworkRevision++
+        clearChatNetworkCookie()
+    }
+
+    private fun clearChatNetworkCookie() {
+        chatRelayCookie = null
+        rejectedChatCookies.clear()
+        cancelChatCookieRefresh()
+    }
+
+    private fun cancelChatCookieRefresh() {
+        chatCookieRefresh?.cancel()
+        chatCookieRefresh = null
+    }
+
+    private fun refreshChatCookie(owner: String) {
+        // All recovering chats share one request. A completed failure remains until an
+        // explicit retry or a route change, so the chat's wait loop cannot keep signing in.
+        if (chatCookieRefresh != null || sessionToken != null || chatSignInRejection != null) return
+        val revision = chatNetworkRevision
+        val generation = sessionGeneration.get()
+        val profile = profileCredentialOperation
+        if (profile != null && profile.whileCurrent { true } != true) return
+        val primaryOnRoute = chatControlNetworkRevision == revision
+        val request = if (primaryOnRoute) null else (controlRequest(token = null, isolated = true) ?: return)
+        chatCookieRefresh = scope.launch(start = CoroutineStart.LAZY) {
+            if (request == null) {
+                if (sendControlJson(MeshControlMessages.authCookie())) delay(CHAT_COOKIE_REFRESH_TIMEOUT_MILLIS)
+                return@launch
+            }
+            val authorization = withTimeoutOrNull(CHAT_COOKIE_REFRESH_TIMEOUT_MILLIS) {
+                readChatRelayAuthorization(socketFactory, request, owner)
+            } ?: return@launch
+            fun applyAuthorization() {
+                if (revision != chatNetworkRevision || generation != sessionGeneration.get() ||
+                    _clientState.value.userId != owner || authRejected || certificateRejected || networkLossPending) return
+                when (authorization) {
+                    is ChatRelayAuthorization.Cookie ->
+                        storeChatRelayCookie(authorization.value, isolated = true)
+                    is ChatRelayAuthorization.SignInRequired ->
+                        setChatSignInRejection(authorization.rejection)
+                }
+            }
+            if (profile == null) applyAuthorization() else profile.whileCurrent(::applyAuthorization)
+        }
+        chatCookieRefresh?.start()
+    }
+
+    private fun storeChatRelayCookie(value: String?, isolated: Boolean) {
+        if (value.isNullOrBlank() || value in rejectedChatCookies || value == chatRelayCookie?.value) return
+        chatRelayCookie = ChatRelayCookie(value, chatCookieElapsedMillis(), isolated)
+        cancelChatCookieRefresh()
+    }
+
+    private fun rejectChatCookie(cookie: ChatRelayCookie) {
+        if (chatRelayCookie !== cookie) return
+        rejectedChatCookies.add(cookie.value)
+        chatRelayCookie = null
+    }
+
+    private fun currentChatCookie(): ChatRelayCookie? {
+        val cookie = chatRelayCookie ?: return null
+        if (chatCookieElapsedMillis() - cookie.receivedAt < CHAT_COOKIE_MAX_AGE_MILLIS) return cookie
+        rejectChatCookie(cookie)
+        return null
     }
 
     /** Messenger authenticates with authcookie.cookie (userid/domainid), not the agent rcookie. */
@@ -1935,20 +2076,33 @@ class MeshCentralClient(
         val chat = ru.papajon.meshcentralmobile.mesh.chat.ChatController(
             scope = scope, socketFactory = socketFactory,
             request = {
-                val cookie = authCookie
-                if (valid() && networkAvailable && !chatControlNeedsRefresh && controlConnected && _clientState.value.devicesCurrent &&
-                    chatCookieGeneration == sessionGeneration.get() && server != null && owner != null && !cookie.isNullOrBlank())
-                    ru.papajon.meshcentralmobile.mesh.chat.ChatProtocol.request(server, device.nodeId, owner, cookie)
-                else null
+                if (!valid() || !networkAvailable || networkLossPending || !controlConnected ||
+                    !_clientState.value.devicesCurrent || server == null || owner == null) null
+                else {
+                    currentChatCookie()?.let { cookie ->
+                        ru.papajon.meshcentralmobile.mesh.chat.ChatProtocol.request(server, device.nodeId, owner, cookie.value)
+                            .newBuilder().tag(ChatRelayCookie::class.java, cookie).build()
+                    } ?: run {
+                        refreshChatCookie(owner)
+                        null
+                    }
+                }
             },
             validSession = ::valid,
             refreshAuthorization = {
-                // A passive chat does not interrupt other tools on a network event. The next
-                // explicit request refreshes the IP-bound cookie before opening a relay.
-                chatControlNeedsRefresh.also { stale ->
-                    if (stale && valid() && networkAvailable) retryConnection()
+                (valid() && currentChatCookie() == null).also { stale ->
+                    if (stale && chatCookieRefresh?.isCompleted == true) chatCookieRefresh = null
                 }
             },
+            onAuthorizationRejected = { request, earlyClose ->
+                val cookie = request.tag(ChatRelayCookie::class.java)
+                if (!valid() || cookie == null || (earlyClose && !cookie.isolated)) false
+                else {
+                    rejectChatCookie(cookie)
+                    true
+                }
+            },
+            signInRequired = { chatSignInRejection != null },
             invite = {
                 val state = _clientState.value
                 val target = state.devices.firstOrNull { it.nodeId == device.nodeId }
@@ -1970,6 +2124,41 @@ class MeshCentralClient(
         }
         if (generation != chatIdentityGeneration.get()) chat.close()
         return chat
+    }
+
+    /** A user gesture hands a chat's challenge to the normal sign-in screen. */
+    internal fun beginChatSignIn(chat: ChatController): Boolean {
+        if (chat !in chats || chat.state.value.phase != ChatPhase.SignInRequired) return false
+        return beginPendingChatSignIn()
+    }
+
+    /** A lost control connection can be recovered even after its originating chat is closed. */
+    internal fun beginControlSignIn(): Boolean {
+        if (!_clientState.value.controlVerificationRequired) return false
+        return beginPendingChatSignIn()
+    }
+
+    private fun beginPendingChatSignIn(): Boolean {
+        val rejection = chatSignInRejection ?: return false
+        fun begin(): Boolean {
+            val state = _clientState.value
+            if (!state.requiresSignIn || state.twoFactorChallenge == null) handleClose(rejection)
+            return true
+        }
+        val profile = profileCredentialOperation
+        return if (profile == null) begin() else profile.whileCurrent(::begin) == true
+    }
+
+    /** Leaving the code screen cancels its attempt but keeps the challenge available. */
+    internal fun cancelPendingChatSignIn(): Boolean {
+        val rejection = chatSignInRejection ?: return false
+        if (!_clientState.value.requiresSignIn) return false
+        if (signInPreparation != null || !authRejected) {
+            disconnectControl(manual = true, cancelSocket = true)
+            explicitAttemptPending = false
+            handleClose(rejection)
+        }
+        return true
     }
 
     fun reconnectDesktop() {
@@ -2045,7 +2234,9 @@ class MeshCentralClient(
 
     internal fun cancelPreparingSignIn(source: CredentialOperation?) {
         val preparing = signInPreparation ?: return
-        if (preparing.source === source) logout(clearStoredCredentials = false, clearRememberedDevice = false)
+        if (preparing.source === source && !cancelPendingChatSignIn()) {
+            logout(clearStoredCredentials = false, clearRememberedDevice = false)
+        }
     }
 
     internal fun cancelPreparingSignIn() {
@@ -2276,7 +2467,11 @@ class MeshCentralClient(
         return relay.sendMouseScroll(x, y, delta)
     }
 
-    private fun openControlSocket() {
+    private fun openControlSocket(cancelPrevious: Boolean = false) {
+        if (networkLossPending) {
+            waitingForNetwork = true
+            return
+        }
         signInPreparation?.let { pending ->
             val accessKey = pending.accessKey ?: return
             if (!networkAvailable) { waitForNetwork(); return }
@@ -2284,7 +2479,7 @@ class MeshCentralClient(
                 fun open(): Boolean {
                     if (!signInWasExplicit && !allowsAutomaticSignIn()) return false
                     signInPreparation = null
-                    openControlSocket()
+                    openControlSocket(cancelPrevious)
                     return true
                 }
                 secureVault.whileSignInRecordsCurrent(pending.saved, accessKey, ::open)
@@ -2293,19 +2488,19 @@ class MeshCentralClient(
             return
         }
         val profile = profileCredentialOperation
-        if (profile == null) openControlSocketForProfile()
-        else profile.whileCurrent { openControlSocketForProfile() }
+        if (profile == null) openControlSocketForProfile(cancelPrevious)
+        else profile.whileCurrent { openControlSocketForProfile(cancelPrevious) }
     }
 
-    private fun openControlSocketForProfile() {
+    private fun openControlSocketForProfile(cancelPrevious: Boolean) {
         if (!canDispatchControlSignIn()) return
         val request = controlRequest(sessionToken) ?: return
-        disconnectControl(manual = true)
+        disconnectControl(manual = true, cancelSocket = cancelPrevious)
         sessionCredentialOperation = CredentialOperation(profileCredentialOperation)
         manualClose = false
         if (!networkAvailable) { waitForNetwork(); return }
         explicitAttemptPending = false
-        chatControlNeedsRefresh = false
+        chatControlNetworkRevision = chatNetworkRevision
         waitingForNetwork = false
         _clientState.update {
             it.copy(connectionState = ConnectionState.Connecting, message = UiText.Resource(R.string.runtime_opening_control_channel))
@@ -2316,6 +2511,9 @@ class MeshCentralClient(
     // An explicit gesture permits the first dispatch. Automatic retry is restored only
     // for an accepted in-memory session or after the recovery restriction is lifted.
     private fun canDispatchControlSignIn(): Boolean =
+        (chatSignInRejection == null || explicitAttemptPending && sessionToken != null) && canResumeControl()
+
+    private fun canResumeControl(): Boolean =
         explicitAttemptPending || !_clientState.value.requiresSignIn || allowsAutomaticSignIn()
 
     private fun controlRequest(token: String?, isolated: Boolean = false, passwordOverride: String? = null): Request? {
@@ -2334,7 +2532,7 @@ class MeshCentralClient(
     private fun controlListenerForCurrentSession(): WebSocketListener {
         val generation = sessionGeneration.get()
         val transport = okHttpClient
-        val listener = ControlListener(tlsTransport.rememberedTrust)
+        val listener = ControlListener(tlsTransport.rememberedTrust, chatNetworkRevision)
         val eventOrder = Mutex()
         fun dispatch(action: suspend () -> Unit) {
             scope.launch {
@@ -2352,7 +2550,8 @@ class MeshCentralClient(
         }
     }
 
-    private fun disconnectControl(manual: Boolean) {
+    private fun disconnectControl(manual: Boolean, cancelSocket: Boolean = false) {
+        cancelControlHandoffCheck()
         sessionCredentialOperation.cancel()
         signInPreparation?.operation?.cancel()
         signInPreparation?.job?.cancel()
@@ -2391,7 +2590,7 @@ class MeshCentralClient(
         authCookieJob = null
         val previous = controlSocket
         controlSocket = null
-        previous?.close(1000, "control closed")
+        if (cancelSocket) previous?.cancel() else previous?.close(1000, "control closed")
     }
 
     private fun requestControlSnapshot() {
@@ -2418,7 +2617,7 @@ class MeshCentralClient(
             }
             return
         }
-        waitingForNetwork = networkFailure
+        waitingForNetwork = networkFailure || networkLossPending
         _clientState.update {
             it.copy(
                 connectionState = ConnectionState.Reconnecting,
@@ -2433,7 +2632,7 @@ class MeshCentralClient(
         controlReconnectJob?.cancel()
         // No polling when Android reports no default network. DNS/connect failures on an
         // available network still get bounded backoff, since no new callback may arrive.
-        if (!networkAvailable) { controlReconnectJob = null; return }
+        if (!networkAvailable || networkLossPending) { controlReconnectJob = null; return }
         controlReconnectJob = scope.launch {
             delay(backoff)
             if (manualClose || authRejected || certificateRejected) return@launch
@@ -2647,7 +2846,10 @@ class MeshCentralClient(
         return devices.sortedWith(DeviceListUpdates.comparator)
     }
 
-    private inner class ControlListener(private val rememberedTrust: RememberedDeviceTrust?) : WebSocketListener() {
+    private inner class ControlListener(
+        private val rememberedTrust: RememberedDeviceTrust?,
+        private val openedOnNetworkRevision: Long,
+    ) : WebSocketListener() {
         private var opened = false
         private var closing = false
         override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -2670,6 +2872,14 @@ class MeshCentralClient(
         suspend fun onFrame(webSocket: WebSocket, text: String) {
             if (controlSocket !== webSocket || closing) return
             val frame = ru.papajon.meshcentralmobile.mesh.control.ControlFrameDecoder.decode(text) ?: return
+            val tag = frame.optText("tag")
+            if (frame.optText("action") == "meshes" && tag.startsWith(CONTROL_HANDOFF_TAG_PREFIX)) {
+                val check = controlHandoffCheck
+                if (check != null && check.socket === webSocket && check.tag == tag && frame.optJSONArray("meshes") != null) {
+                    cancelControlHandoffCheck()
+                }
+                return
+            }
             if (acceptNodesControl(frame)) return
             val change = frame.takeIf { it.optText("action") == "event" }?.optJSONObject("event")
             if (change?.optText("action") == "sysinfohash") refreshPhoneInput(change.optText("nodeid"))
@@ -2695,6 +2905,7 @@ class MeshCentralClient(
                 is UserInfo -> {
                     // Acceptance consumes the code even if the socket changes while saving.
                     val shouldRemember = rememberDeviceRequested && MeshAuth.isVerificationCode(sessionToken)
+                    val answeredChatSignIn = chatSignInRejection != null && MeshAuth.isVerificationCode(sessionToken)
                     val rememberRevision = rememberedDeviceRevision.get()
                     rememberDeviceRequested = false
                     sessionToken = null
@@ -2726,6 +2937,8 @@ class MeshCentralClient(
                         if (saved != null) sessionCredentialRecord = saved
                         saved == null && !singleAttempt
                     } else false
+                    val completedChatSignIn = answeredChatSignIn && event.userId != null
+                    if (completedChatSignIn) chatSignInRejection = null
                     if (event.userId != null) synchronized(phoneInfoLock) {
                         val first = amtConnection.login == null
                         val owner = amtConnection.login?.userId
@@ -2768,6 +2981,8 @@ class MeshCentralClient(
                         state.copy(
                             userId = event.userId ?: state.userId,
                             requiresSignIn = false,
+                            twoFactorChallenge = state.twoFactorChallenge.takeUnless { completedChatSignIn },
+                            chatVerificationPending = chatSignInRejection != null,
                             agentInstallAllowed = event.agentInstallAllowed,
                             serverName = state.serverName ?: event.name,
                             savedSignInWriteFailed = state.savedSignInWriteFailed || (saveFailed && state.requiresSignIn),
@@ -2853,7 +3068,9 @@ class MeshCentralClient(
                         amtAuthCookie = event.cookie
                         amtAccess?.let(::applyAmtAccess)
                     }
-                    chatCookieGeneration = sessionGeneration.get()
+                    if (openedOnNetworkRevision == chatNetworkRevision) {
+                        storeChatRelayCookie(event.cookie, isolated = false)
+                    }
                     relayCookie = event.relayCookie
                     relay.updateRelayCredentials(event.cookie, event.relayCookie)
                     relay.onControlAvailable()
@@ -2920,6 +3137,7 @@ class MeshCentralClient(
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             if (controlSocket !== webSocket) return
+            cancelControlHandoffCheck()
             eventRefresh.cancel()
             t.serverCertificateFailure()?.let { rejectCertificate(it); return }
             controlRequests.disconnected()
@@ -2959,13 +3177,14 @@ class MeshCentralClient(
                 endAmtAccess(AmtAccessLoss.SignInRefused)
             }
             reconnectControl(R.string.runtime_control_failure_reconnecting,
-                ConnectionRetryPolicy.isNetworkFailure(t, response?.code, opened, networkAvailable))
+                ConnectionRetryPolicy.isNetworkFailure(t, response?.code, opened, networkAvailable && !networkLossPending))
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             // MeshCentral's `ws.close()` has no status code (reported as 1005), and OkHttp throws
             // when a reserved code is echoed. Answer with a normal closure instead.
             if (controlSocket === webSocket) {
+                cancelControlHandoffCheck()
                 closing = true
                 amtControlDisconnected()
                 webSocket.close(1000, null)
@@ -2974,6 +3193,7 @@ class MeshCentralClient(
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             if (controlSocket !== webSocket) return
+            cancelControlHandoffCheck()
             eventRefresh.cancel()
             controlRequests.disconnected()
             taskToolsBroker.disconnected()
@@ -3010,7 +3230,8 @@ class MeshCentralClient(
             sessionToken = null
         }
         authRejected = failure != MeshAuthFailure.Unknown || event.cause.equals("noauth", ignoreCase = true)
-        val challenge = event.twoFactorChallenge
+        if (event.twoFactorChallenge != null && chatSignInRejection != null) chatSignInRejection = event
+        val challenge = event.twoFactorChallenge ?: chatSignInRejection?.twoFactorChallenge
         if (challenge != null) rememberCookieDays = challenge.twoFactorCookieDays
         val description = MeshAuthDiagnostics.describe(failure, challenge)
         if (authRejected) synchronized(phoneInfoLock) {
@@ -3071,6 +3292,11 @@ class MeshCentralClient(
         private const val TAG = "MeshCentralClient"
 
         private const val CLIPBOARD_TIMEOUT_MILLIS = 15_000L
+        private const val CONTROL_HANDOFF_TIMEOUT_MILLIS = 5_000L
+        private const val CHAT_COOKIE_REFRESH_TIMEOUT_MILLIS = 10_000L
+        // MeshCentral validates the relay's auth cookie with a 60-minute window.
+        private const val CHAT_COOKIE_MAX_AGE_MILLIS = 55 * 60_000L
+        internal const val CONTROL_HANDOFF_TAG_PREFIX = "android-handoff-"
         private const val AUTH_COOKIE_REFRESH_MILLIS = 25 * 60 * 1000L
     }
 }

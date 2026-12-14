@@ -6,6 +6,8 @@
     <string name="chat_connected">ผู้ใช้อยู่ในแชท</string>
     <string name="chat_peer_left">ผู้ใช้ออกจากแชทหรือการเชื่อมต่อสิ้นสุดลง</string>
     <string name="chat_failed">การเชื่อมต่อแชทหลุด ขอหน้าต่างอีกครั้งเพื่อเชื่อมต่อใหม่</string>
+    <string name="chat_sign_in_required">หากต้องการกู้คืนแชท ให้ลงชื่อเข้าใช้อีกครั้งด้วยรหัสยืนยัน การดำเนินการนี้จะปิดแชทปัจจุบันและตัดการเชื่อมต่อที่ใช้งานอยู่</string>
+    <string name="chat_sign_in">ไปที่หน้าลงชื่อเข้าใช้</string>
     <string name="chat_closed">แชทถูกปิดแล้ว เปิดอีกครั้งจากเมนูอุปกรณ์</string>
     <string name="chat_request">ขอหน้าต่างแชทอีกครั้ง</string>
     <string name="chat_close">ปิดแชท</string>

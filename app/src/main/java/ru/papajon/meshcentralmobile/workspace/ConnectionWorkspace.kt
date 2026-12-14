@@ -3,7 +3,6 @@ package ru.papajon.meshcentralmobile.workspace
 import android.app.Application
 import android.content.Intent
 import android.net.ConnectivityManager
-import android.net.Network
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -236,8 +235,15 @@ class ConnectionWorkspace private constructor(private val application: Applicati
     }
     var profileId by mutableStateOf(SettingsRepository(application).activeProfile.id)
         private set
-    private var networkAvailable = application.getSystemService(ConnectivityManager::class.java).activeNetwork != null
-    private var currentNetwork = application.getSystemService(ConnectivityManager::class.java).activeNetwork
+    private val connectivity = application.getSystemService(ConnectivityManager::class.java)
+    private val defaultNetwork = DefaultNetworkChanges(
+        connectivity.activeNetwork,
+        scope,
+        onLossPending = { client.onDefaultNetworkLossPending() },
+        onOnline = { client.onNetworkAvailable() },
+        onOffline = { client.onNetworkLost() },
+        onHandoff = { client.onDefaultNetworkChanged() },
+    )
     var credentialVault = SecureVault(application, profileId)
         private set
     private val sessionSettings = SettingsRepository(application)
@@ -302,7 +308,8 @@ class ConnectionWorkspace private constructor(private val application: Applicati
             requestUserConsent = sessionSettings::currentRequestUserConsent)
         profileLifetime = CredentialOperation()
         updateAppVisibility(force = true)
-        if (!networkAvailable) client.onNetworkLost()
+        if (!defaultNetwork.isOnline) client.onNetworkLost()
+        else if (defaultNetwork.isLossPending) client.onDefaultNetworkLossPending()
     }
 
     internal fun credentialOperation(owner: MeshCentralClient, settings: SettingsRepository,
@@ -662,24 +669,8 @@ class ConnectionWorkspace private constructor(private val application: Applicati
     }
 
     init {
-        if (!networkAvailable) client.onNetworkLost()
-        application.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
-            object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) { scope.launch {
-                    if (currentNetwork == network && networkAvailable) return@launch
-                    currentNetwork = network
-                    networkAvailable = true
-                    client.onNetworkAvailable()
-                } }
-                override fun onLost(network: Network) { scope.launch {
-                    // A late loss callback for the old default must not tear down its replacement.
-                    if (currentNetwork != network) return@launch
-                    currentNetwork = null
-                    networkAvailable = false
-                    client.onNetworkLost()
-                } }
-            },
-        )
+        if (!defaultNetwork.isOnline) client.onNetworkLost()
+        connectivity.registerDefaultNetworkCallback(defaultNetwork)
     }
 
     companion object {

@@ -1582,12 +1582,33 @@ message: this bounds additional parsing/history memory, not the transport's fram
 
 Agent connectivity is required only to send an invitation. The browser relay remains usable
 when the agent goes offline. A temporary control disconnect or network change preserves the
-conversation, draft and unread count. A replacement relay waits for a fresh authcookie from
-the restored control connection. The default-network tracker ignores a late onLost for the
-previous network; a network handoff refreshes control authentication and its IP-bound cookie
-only while a chat is active. Passive chat history does not tear down other tools. Every network
-handoff marks the chat cookie stale, including late cookie replies on the old control connection;
-the next explicit chat request refreshes control before a new relay can use the replacement cookie.
+conversation, draft and unread count. For an established control connection, a handoff checks
+one tagged `meshes` read without applying its result to device groups. MeshCentral echoes the
+tag on this read. A `pong` carries no tag and can arrive unsolicited.
+
+An existing chat relay can continue across a handoff. If it needs a replacement while the main
+control socket is still healthy, a short-lived sign-in on the new network verifies the same
+account and requests a fresh IP-bound `authcookie`. It closes after that exchange and leaves
+the main control connection and other tools in place. If the main control socket itself is
+replaced, its fresh cookie is used. Replies on the former network cannot overwrite the new
+authorization. A handoff alone does not open a new chat relay or send an invitation.
+
+MeshCentral's relay WebSocket authentication checks cookies within a 60-minute window.
+The app stops offering a cached chat cookie 55 minutes after receiving it. For a renewal it
+uses the control socket when that socket belongs to the current network, or the isolated
+sign-in otherwise. An authentication refusal permits one automatic renewal per recovery or
+explicit request. An immediate close before pairing can also trigger that single renewal for
+an isolated cookie, since MeshCentral can close without sending a refusal frame. A second early
+close also discards that cookie and stops automatic recovery. The chat keeps its draft while
+the user can request fresh authorization. A rejected value stays unusable for the current
+control session and network. Recovery does not resend messages.
+An isolated sign-in that receives `tokenrequired` stops password-only attempts and leaves the
+healthy control socket in place. The user can explicitly re-enter the regular sign-in flow and
+submit a verification code. Starting that sign-in ends the old chat and interrupts its profile's
+existing connections. Closing the chat preserves a healthy control connection. If control is
+lost, the device list and unavailable tools offer the same sign-in even without the old chat.
+Leaving the code form keeps the challenge available for an explicit retry. Sign-out or a profile
+change discards it.
 Fresh snapshots recheck grants/deletion, even when the agent is offline. Logout, identity/
 server/key changes, rejected authentication, revoked rights or explicit closure still close
 the relay and erase the conversation. Back only navigates; closing with history/draft requires

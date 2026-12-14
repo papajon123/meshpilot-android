@@ -6,6 +6,8 @@
     <string name="chat_connected">کاربر در گفتگو است</string>
     <string name="chat_peer_left">کاربر گفتگو را ترک کرد یا اتصال قطع شد</string>
     <string name="chat_failed">اتصال گفتگو قطع شد. برای اتصال دوباره، پنجره را دوباره درخواست کنید.</string>
+    <string name="chat_sign_in_required">برای بازیابی گفتگو، با کد تأیید دوباره وارد شوید. با این کار گفتگوی فعلی بسته و اتصال‌های فعال قطع می‌شوند.</string>
+    <string name="chat_sign_in">رفتن به صفحهٔ ورود</string>
     <string name="chat_closed">گفتگو بسته شد. آن را از منوی دستگاه دوباره باز کنید.</string>
     <string name="chat_request">درخواست مجدد پنجره گفتگو</string>
     <string name="chat_close">بستن گفتگو</string>

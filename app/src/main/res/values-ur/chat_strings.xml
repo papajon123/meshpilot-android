@@ -6,6 +6,8 @@
     <string name="chat_connected">صارف چیٹ میں ہے</string>
     <string name="chat_peer_left">صارف نے چیٹ چھوڑ دی یا رابطہ منقطع ہو گیا</string>
     <string name="chat_failed">چیٹ کا رابطہ منقطع ہو گیا۔ دوبارہ منسلک ہونے کے لیے ونڈو کی دوبارہ درخواست کریں۔</string>
+    <string name="chat_sign_in_required">چیٹ بحال کرنے کے لیے تصدیقی کوڈ سے دوبارہ سائن ان کریں۔ اس سے موجودہ چیٹ بند ہو جائے گی اور فعال کنکشن منقطع ہو جائیں گے۔</string>
+    <string name="chat_sign_in">سائن ان پر جائیں</string>
     <string name="chat_closed">چیٹ بند ہو گئی۔ ڈیوائس کے مینو سے اسے دوبارہ کھولیں۔</string>
     <string name="chat_request">چیٹ ونڈو کی دوبارہ درخواست کریں</string>
     <string name="chat_close">چیٹ بند کریں</string>

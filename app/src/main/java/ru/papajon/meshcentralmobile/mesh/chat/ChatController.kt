@@ -29,6 +29,8 @@ class ChatController(
     private val recoveryBudgetMillis: Long = RETAINED_RECOVERY_MILLIS,
     private val elapsedMillis: () -> Long = { System.nanoTime() / 1_000_000 },
     private val refreshAuthorization: () -> Boolean = { false },
+    private val onAuthorizationRejected: (Request, Boolean) -> Boolean = { _, _ -> false },
+    private val signInRequired: () -> Boolean = { false },
 ) : AutoCloseable {
     companion object { const val RETAINED_RECOVERY_MILLIS = 20 * 60_000L }
     private val lock = Any()
@@ -45,6 +47,7 @@ class ChatController(
     private var immediateInvitation = false
     private var recoveryAttempts = 0
     private var consecutiveFailures = 0
+    private var authorizationRetried = false
     private var socketOpenedAt: Long? = null
     private var recoveryStartedAt: Long? = null
     private var serverRetained = false
@@ -79,13 +82,15 @@ class ChatController(
 
     /** User action only. Reuse a waiting socket and give an existing browser a chance to re-pair. */
     fun requestWindow() = synchronized(lock) {
-        if (ended || !state.value.canRequest || state.value.phase in setOf(ChatPhase.Connected, ChatPhase.Verifying, ChatPhase.ServerRetained)) return@synchronized
+        if (ended || !state.value.canRequest || state.value.phase in
+            setOf(ChatPhase.Connected, ChatPhase.Verifying, ChatPhase.ServerRetained, ChatPhase.SignInRequired)) return@synchronized
         if (!validSession()) { close(); return@synchronized }
         started = true
         pendingInvitation = true
         immediateInvitation = false
         recoveryAttempts = 0
         consecutiveFailures = 0
+        authorizationRetried = false
         recoveryBudget?.cancel(); recoveryBudget = null
         recoveryStartedAt = null
         serverRetained = false
@@ -125,12 +130,13 @@ class ChatController(
                 val ready = synchronized(lock) {
                     if (ended || generation != attempt) return@launch
                     if (!validSession()) { close(); return@launch }
+                    if (signInRequired()) { fail(ChatPhase.SignInRequired); return@launch }
                     try { request() } catch (_: IllegalArgumentException) { fail(); return@launch }
                 }
                 if (ready != null) {
                     synchronized(lock) {
                         if (!ended && generation == attempt && validSession()) {
-                            try { socket = socketFactory.newWebSocket(ready, listener(generation, inviteAfterProbe, initial)) }
+                            try { socket = socketFactory.newWebSocket(ready, listener(ready, generation, inviteAfterProbe, initial)) }
                             catch (_: IllegalArgumentException) { fail() }
                         }
                     }
@@ -171,9 +177,32 @@ class ChatController(
         true
     }
 
-    private fun listener(generation: Long, inviteAfterProbe: Boolean, initial: Boolean) = object : WebSocketListener() {
+    private fun listener(request: Request, generation: Long, inviteAfterProbe: Boolean, initial: Boolean) = object : WebSocketListener() {
         private var openedAt: Long? = null
         private var receivedReady = false
+
+        private fun retryAuthorization(earlyClose: Boolean): Boolean {
+            if (earlyClose && !pairedBefore) return false
+            if (!onAuthorizationRejected(request, earlyClose)) return false
+            // Discard the second value too. Opening it again would keep a retained chat
+            // waiting on the same refusal and prevent the user from requesting fresh authorization.
+            if (authorizationRetried) fail()
+            else {
+                authorizationRetried = true
+                recover()
+            }
+            return true
+        }
+
+        private fun closeRelay() {
+            // MeshCentral can close without a reason. An immediate pre-pair close after
+            // reconnecting is ambiguous, so try an isolated cookie renewal at most once.
+            val opened = openedAt
+            if (!receivedReady && opened != null && elapsedMillis() - opened < peerProofMillis &&
+                retryAuthorization(earlyClose = true)) return
+            disconnected(openedAt, receivedReady)
+        }
+
         private fun dispatch(block: () -> Unit) {
             scope.launch {
                 synchronized(lock) {
@@ -237,19 +266,22 @@ class ChatController(
                 }
                 ChatFrame.PeerProof -> confirmPeer()
                 ChatFrame.Ping -> webSocket.send(ChatProtocol.pong())
+                ChatFrame.AuthorizationRejected -> if (receivedReady || !retryAuthorization(earlyClose = false)) fail()
                 ChatFrame.Refused -> fail()
                 ChatFrame.Ignore -> Unit
             } }
         }
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             webSocket.close(1000, null)
-            dispatch { disconnected(openedAt, receivedReady) }
+            dispatch { closeRelay() }
         }
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dispatch { disconnected(openedAt, receivedReady) }
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dispatch { closeRelay() }
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = dispatch {
             onFailure(t) // Classifier only; exception text and authenticated URL must never be shown.
             if (!ended) {
-                if (response?.code == 401 || response?.code == 403 || ++consecutiveFailures >= 5) fail() else recover()
+                if (response?.code == 401 || response?.code == 403) {
+                    if (!retryAuthorization(earlyClose = false)) fail()
+                } else if (++consecutiveFailures >= 5) fail() else recover()
             }
         }
     }
@@ -271,6 +303,7 @@ class ChatController(
         serverRetained = false
         recoveryAttempts = 0
         consecutiveFailures = 0
+        authorizationRetried = false
         mutableState.value = state.value.copy(phase = ChatPhase.Connected, invitationUnavailable = false)
     }
 
@@ -324,12 +357,12 @@ class ChatController(
         socket?.cancel(); socket = null
         socketOpenedAt = null
     }
-    private fun fail() {
+    private fun fail(phase: ChatPhase = ChatPhase.Failed) {
         invalidateSocket()
         opening?.cancel()
         recoveryBudget?.cancel(); recoveryBudget = null
         recoveryStartedAt = null
-        mutableState.value = state.value.copy(phase = ChatPhase.Failed)
+        mutableState.value = state.value.copy(phase = phase)
     }
 
     override fun close() = synchronized(lock) {

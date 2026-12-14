@@ -58,7 +58,7 @@ object ChatProtocol {
      * OkHttp has already buffered the whole relay message as [text]; this decoder bounds only the
      * extra copies it creates. It never rejects a frame for size alone and never builds a
      * [JSONObject], so a huge foreign field cannot become an unbounded decoded copy: only
-     * `action`, `msg`, `id`, `random`, `ctrlChannel` and `type` are decoded, while every other value is
+     * `action`, `cause`, `msg`, `id`, `random`, `ctrlChannel` and `type` are decoded, while every other value is
      * validated and skipped with a nesting limit. A chat message is cut to [MAX_TEXT] UTF-16
      * units without splitting a surrogate pair; [ChatFrame.Text.truncated] records that cut.
      */
@@ -73,6 +73,7 @@ object ChatProtocol {
     private class Scanner(private val text: String) {
         private var index = 0
         private var action: String? = null
+        private var cause: String? = null
         private var message: String? = null
         private var messageTruncated = false
         private var id: Double? = null
@@ -98,6 +99,7 @@ object ChatProtocol {
                 whitespace()
                 when (key) {
                     "action" -> if (peek() == '"') action = string(MAX_ACTION) else skipValue()
+                    "cause" -> if (peek() == '"') cause = string(MAX_META) else skipValue()
                     "msg" -> if (peek() == '"') readMessage() else skipValue()
                     "ctrlChannel" -> if (peek() == '"') ctrlChannel = string(MAX_META) else skipValue()
                     "type" -> if (peek() == '"') type = string(MAX_META) else skipValue()
@@ -134,7 +136,7 @@ object ChatProtocol {
                 "random" -> if (random?.let { it >= 0.0 && it < 1.0 } == true) ChatFrame.PeerProof else ChatFrame.Ignore
                 "chat" -> message?.takeIf { it.isNotEmpty() }?.let { ChatFrame.Text(it, messageTruncated) }
                     ?: ChatFrame.Ignore
-                "close" -> ChatFrame.Refused
+                "close" -> if (cause == "noauth") ChatFrame.AuthorizationRejected else ChatFrame.Refused
                 "file", "fileUploadStart" -> id?.takeIf { it >= 0.0 && it < 1.0 }
                     ?.let(ChatFrame::FileOffer) ?: ChatFrame.Ignore
                 else -> ChatFrame.Ignore
@@ -321,11 +323,12 @@ sealed interface ChatFrame {
     data class FileOffer(val id: Double) : ChatFrame
     data object Ping : ChatFrame
     data object PeerProof : ChatFrame
+    data object AuthorizationRejected : ChatFrame
     data object Refused : ChatFrame
     data object Ignore : ChatFrame
 }
 
-enum class ChatPhase { Idle, Connecting, Reconnecting, Waiting, Verifying, ServerRetained, Connected, NotOpened, PeerLeft, Failed, Closed }
+enum class ChatPhase { Idle, Connecting, Reconnecting, Waiting, Verifying, ServerRetained, Connected, NotOpened, PeerLeft, Failed, SignInRequired, Closed }
 data class ChatMessage(val id: Long, val text: String, val outgoing: Boolean, val timeMillis: Long, val truncated: Boolean = false)
 data class ChatState(
     val phase: ChatPhase = ChatPhase.Idle,

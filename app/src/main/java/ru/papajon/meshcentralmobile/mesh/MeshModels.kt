@@ -271,6 +271,7 @@ data class MeshClientState(
     val deviceBrowserFilter: DeviceBrowserFilter = DeviceBrowserFilter.All,
     val userId: String? = null,
     val twoFactorChallenge: TwoFactorChallenge? = null,
+    val chatVerificationPending: Boolean = false,
     val rememberedDeviceExpiresAt: Long? = null,
     val certificateFailure: ru.papajon.meshcentralmobile.mesh.tls.ServerCertificateFailure? = null,
     val socketConnected: Boolean = false,
@@ -290,6 +291,9 @@ data class MeshClientState(
 
     val awaitingTwoFactor: Boolean
         get() = twoFactorChallenge != null
+
+    val controlVerificationRequired: Boolean
+        get() = chatVerificationPending && !socketConnected
 }
 
 data class DisplayInfo(

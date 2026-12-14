@@ -6,6 +6,8 @@
     <string name="chat_connected">Kullanıcı sohbette</string>
     <string name="chat_peer_left">Kullanıcı sohbetten ayrıldı veya bağlantı kesildi</string>
     <string name="chat_failed">Sohbet bağlantısı kesildi. Yeniden bağlanmak için pencereyi tekrar isteyin.</string>
+    <string name="chat_sign_in_required">Sohbeti geri yüklemek için doğrulama koduyla yeniden oturum açın. Mevcut sohbet kapanır ve etkin bağlantılar kesilir.</string>
+    <string name="chat_sign_in">Oturum açmaya git</string>
     <string name="chat_closed">Sohbet kapatıldı. Cihaz menüsünden yeniden açın.</string>
     <string name="chat_request">Sohbet penceresini tekrar iste</string>
     <string name="chat_close">Sohbeti kapat</string>

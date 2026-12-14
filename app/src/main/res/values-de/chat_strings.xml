@@ -6,6 +6,8 @@
     <string name="chat_connected">Der Benutzer ist im Chat</string>
     <string name="chat_peer_left">Der Benutzer hat den Chat verlassen oder die Verbindung wurde getrennt</string>
     <string name="chat_failed">Die Chat-Verbindung wurde getrennt. Fordern Sie das Fenster erneut an, um die Verbindung wiederherzustellen.</string>
+    <string name="chat_sign_in_required">Um den Chat wiederherzustellen, melden Sie sich erneut mit einem Bestätigungscode an. Dadurch wird der aktuelle Chat geschlossen und aktive Verbindungen werden unterbrochen.</string>
+    <string name="chat_sign_in">Zur Anmeldung</string>
     <string name="chat_closed">Der Chat wurde geschlossen. Öffnen Sie ihn erneut über das Menü des Geräts.</string>
     <string name="chat_request">Chatfenster erneut anfordern</string>
     <string name="chat_close">Chat schließen</string>

@@ -6,6 +6,8 @@
     <string name="chat_connected">ユーザーがチャットに参加しています</string>
     <string name="chat_peer_left">ユーザーがチャットから退出したか、接続が切れました</string>
     <string name="chat_failed">チャットの接続が切れました。再接続するにはウィンドウを再度リクエストしてください。</string>
+    <string name="chat_sign_in_required">チャットを再開するには、確認コードを使って再度ログインしてください。現在のチャットは閉じられ、使用中の接続は切断されます。</string>
+    <string name="chat_sign_in">ログイン画面へ</string>
     <string name="chat_closed">チャットが閉じられました。デバイスメニューから再度開いてください。</string>
     <string name="chat_request">チャットウィンドウを再度リクエスト</string>
     <string name="chat_close">チャットを閉じる</string>

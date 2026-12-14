@@ -193,6 +193,7 @@ internal fun DevicesContent(
     LaunchedEffect(query) { onBrowserSearchChange(query) }
 
     val signedIn = clientState.socketConnected
+    val needsSignIn = clientState.requiresSignIn || clientState.controlVerificationRequired
     val current = signedIn && clientState.devicesCurrent
     val effectiveFilter = if (!serverSearch && !current && filter == DeviceFilter.Online) DeviceFilter.All else filter
     val onlineCount = remember(pageDevices) { pageDevices.count { it.online } }
@@ -282,19 +283,20 @@ internal fun DevicesContent(
             subtitle = subtitle,
             signedIn = signedIn,
             current = current,
-            refreshEnabled = !clientState.requiresSignIn,
+            refreshEnabled = !needsSignIn,
             onRefresh = onRefresh,
             // Exports exactly the computers shown now: search, chips and filters apply.
             onExport = if (exportable.isEmpty() || exportList == null) null else { { exportList(exportable) } },
         )
 
-        if (pageDevices.isEmpty() || !signedIn && clientState.requiresSignIn) updateBanner?.invoke()
+        if (pageDevices.isEmpty() || !signedIn && needsSignIn) updateBanner?.invoke()
 
         when {
-            !signedIn && clientState.requiresSignIn -> EmptyState(
+            !signedIn && needsSignIn -> EmptyState(
                 icon = Icons.Outlined.CloudOff,
                 title = stringResource(R.string.devices_sign_in_title),
-                description = stringResource(R.string.devices_sign_in_description),
+                description = stringResource(if (clientState.controlVerificationRequired)
+                    R.string.runtime_auth_two_factor_required else R.string.devices_sign_in_description),
                 actionLabel = stringResource(R.string.devices_sign_in_action),
                 onAction = onSignIn,
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),

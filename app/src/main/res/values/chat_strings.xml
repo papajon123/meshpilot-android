@@ -6,6 +6,8 @@
     <string name="chat_connected">User is in the chat</string>
     <string name="chat_peer_left">The user left the chat or the connection ended</string>
     <string name="chat_failed">Chat disconnected. Request the window again to reconnect.</string>
+    <string name="chat_sign_in_required">To restore chat, sign in again with a verification code. This will close the current chat and interrupt active connections.</string>
+    <string name="chat_sign_in">Go to sign-in</string>
     <string name="chat_closed">Chat closed. Reopen it from the device menu.</string>
     <string name="chat_request">Request chat window again</string>
     <string name="chat_close">Close chat</string>
