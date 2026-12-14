@@ -6,6 +6,8 @@
     <string name="chat_connected">O usuário está no chat</string>
     <string name="chat_peer_left">O usuário saiu do chat ou a conexão foi interrompida</string>
     <string name="chat_failed">A conexão com o chat foi interrompida. Solicite a janela novamente para reconectar.</string>
+    <string name="chat_sign_in_required">Para restaurar a conversa, entre novamente com um código de verificação. Isso fechará a conversa atual e interromperá as conexões ativas.</string>
+    <string name="chat_sign_in">Ir para o login</string>
     <string name="chat_closed">O chat foi fechado. Abra-o novamente pelo menu do dispositivo.</string>
     <string name="chat_request">Solicitar novamente a janela de chat</string>
     <string name="chat_close">Fechar chat</string>

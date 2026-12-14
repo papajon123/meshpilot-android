@@ -30,6 +30,7 @@ class ChatController(
     private val elapsedMillis: () -> Long = { System.nanoTime() / 1_000_000 },
     private val refreshAuthorization: () -> Boolean = { false },
     private val onAuthorizationRejected: (Request, Boolean) -> Boolean = { _, _ -> false },
+    private val signInRequired: () -> Boolean = { false },
 ) : AutoCloseable {
     companion object { const val RETAINED_RECOVERY_MILLIS = 20 * 60_000L }
     private val lock = Any()
@@ -81,7 +82,8 @@ class ChatController(
 
     /** User action only. Reuse a waiting socket and give an existing browser a chance to re-pair. */
     fun requestWindow() = synchronized(lock) {
-        if (ended || !state.value.canRequest || state.value.phase in setOf(ChatPhase.Connected, ChatPhase.Verifying, ChatPhase.ServerRetained)) return@synchronized
+        if (ended || !state.value.canRequest || state.value.phase in
+            setOf(ChatPhase.Connected, ChatPhase.Verifying, ChatPhase.ServerRetained, ChatPhase.SignInRequired)) return@synchronized
         if (!validSession()) { close(); return@synchronized }
         started = true
         pendingInvitation = true
@@ -128,6 +130,7 @@ class ChatController(
                 val ready = synchronized(lock) {
                     if (ended || generation != attempt) return@launch
                     if (!validSession()) { close(); return@launch }
+                    if (signInRequired()) { fail(ChatPhase.SignInRequired); return@launch }
                     try { request() } catch (_: IllegalArgumentException) { fail(); return@launch }
                 }
                 if (ready != null) {
@@ -179,12 +182,15 @@ class ChatController(
         private var receivedReady = false
 
         private fun retryAuthorization(earlyClose: Boolean): Boolean {
-            if (earlyClose && (authorizationRetried || !pairedBefore)) return false
-            // Discard definitively rejected credentials even when this conversation has
-            // already used its automatic renewal. A later manual retry can then refresh.
-            if (!onAuthorizationRejected(request, earlyClose) || authorizationRetried) return false
-            authorizationRetried = true
-            recover()
+            if (earlyClose && !pairedBefore) return false
+            if (!onAuthorizationRejected(request, earlyClose)) return false
+            // Discard the second value too. Opening it again would keep a retained chat
+            // waiting on the same refusal and prevent the user from requesting fresh authorization.
+            if (authorizationRetried) fail()
+            else {
+                authorizationRetried = true
+                recover()
+            }
             return true
         }
 
@@ -351,12 +357,12 @@ class ChatController(
         socket?.cancel(); socket = null
         socketOpenedAt = null
     }
-    private fun fail() {
+    private fun fail(phase: ChatPhase = ChatPhase.Failed) {
         invalidateSocket()
         opening?.cancel()
         recoveryBudget?.cancel(); recoveryBudget = null
         recoveryStartedAt = null
-        mutableState.value = state.value.copy(phase = ChatPhase.Failed)
+        mutableState.value = state.value.copy(phase = phase)
     }
 
     override fun close() = synchronized(lock) {

@@ -6,6 +6,8 @@
     <string name="chat_connected">Người dùng đang ở trong cuộc trò chuyện</string>
     <string name="chat_peer_left">Người dùng đã rời cuộc trò chuyện hoặc kết nối bị ngắt</string>
     <string name="chat_failed">Đã mất kết nối với cuộc trò chuyện. Hãy yêu cầu lại cửa sổ để kết nối lại.</string>
+    <string name="chat_sign_in_required">Để khôi phục cuộc trò chuyện, hãy đăng nhập lại bằng mã xác minh. Thao tác này sẽ đóng cuộc trò chuyện hiện tại và ngắt các kết nối đang hoạt động.</string>
+    <string name="chat_sign_in">Chuyển đến đăng nhập</string>
     <string name="chat_closed">Cuộc trò chuyện đã đóng. Hãy mở lại từ menu thiết bị.</string>
     <string name="chat_request">Yêu cầu lại cửa sổ trò chuyện</string>
     <string name="chat_close">Đóng cuộc trò chuyện</string>

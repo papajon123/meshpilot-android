@@ -70,6 +70,7 @@ class ChatRelayFixture(
     val browserRequests = CopyOnWriteArrayList<RecordedRequest>()
     val chatFrames = CopyOnWriteArrayList<String>()
     val browserFrames = CopyOnWriteArrayList<String>()
+    val controlRequests = CopyOnWriteArrayList<RecordedRequest>()
     val controls = CopyOnWriteArrayList<WebSocket>()
     val liveControls = ConcurrentHashMap.newKeySet<WebSocket>()
     val controlChecks = AtomicInteger()
@@ -87,6 +88,7 @@ class ChatRelayFixture(
     @Volatile var issuedAdminCookie = ADMIN_COOKIE
     @Volatile var cookieRejection = CookieRejection.Http
     @Volatile var holdAuthCookies = false
+    @Volatile var requiredControlCode: String? = null
     @Volatile private var nodeConn = 1
     @Volatile private var admin: WebSocket? = null
     @Volatile private var browser: WebSocket? = null
@@ -115,6 +117,19 @@ class ChatRelayFixture(
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val target = request.requestUrl ?: return MockResponse().setResponseCode(400)
                 if (target.encodedPath.endsWith("/control.ashx")) {
+                    controlRequests += request
+                    val code = requiredControlCode
+                    val token = request.getHeader(MeshCentralClient.HEADER_MESH_AUTH)?.split(',')?.getOrNull(2)
+                    if (code != null && token != MeshAuth.base64(code)) {
+                        return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: Response) {
+                                webSocket.send(JSONObject().put("action", "close").put("cause", "noauth")
+                                    .put("msg", "tokenrequired").put("email2fa", true)
+                                    .put("email2fasent", token == MeshAuth.base64(MeshAuth.REQUEST_EMAIL_TOKEN)).toString())
+                                webSocket.close(1000, null)
+                            }
+                        })
+                    }
                     return MockResponse().withWebSocketUpgrade(controlListener())
                 }
                 if (!target.encodedPath.endsWith("/meshrelay.ashx")) {

@@ -6,6 +6,8 @@
     <string name="chat_connected">用户已在聊天中</string>
     <string name="chat_peer_left">用户已离开聊天，或连接已中断</string>
     <string name="chat_failed">聊天已断开。请再次请求聊天窗口以重新连接。</string>
+    <string name="chat_sign_in_required">要恢复聊天，请使用验证码重新登录。这将关闭当前聊天并中断活动连接。</string>
+    <string name="chat_sign_in">前往登录</string>
     <string name="chat_closed">聊天已关闭。请从设备菜单中重新打开。</string>
     <string name="chat_request">再次请求聊天窗口</string>
     <string name="chat_close">关闭聊天</string>

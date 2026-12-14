@@ -916,6 +916,12 @@ fun MeshCentralApp(
                                             deviceName = session.deviceName,
                                             onBack = sessionViewModel::showOverview,
                                             onKeepAlive = workspace::ensureChatService,
+                                            onSignIn = {
+                                                if (profileIsCurrent() &&
+                                                    windowOperation?.whileCurrent { meshClient.beginChatSignIn(controller) } == true) {
+                                                    loginDismissed = false
+                                                }
+                                            },
                                             screenVisible = !managingSessions && !managingProfiles && !managingNotifications && !managingTransfers && !editingServer,
                                             onClose = { sessionViewModel.closeSession(session.id) },
                                             onRead = { ru.papajon.meshcentralmobile.mesh.chat.ChatNotifier.cancel(context, activeProfileId, session.id) })

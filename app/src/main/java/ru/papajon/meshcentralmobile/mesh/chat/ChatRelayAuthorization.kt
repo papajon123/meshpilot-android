@@ -10,9 +10,16 @@ import ru.papajon.meshcentralmobile.mesh.MeshControlMessages
 import ru.papajon.meshcentralmobile.mesh.MeshControlParser
 import ru.papajon.meshcentralmobile.mesh.control.ControlFrameDecoder
 
+internal sealed interface ChatRelayAuthorization {
+    data class Cookie(val value: String) : ChatRelayAuthorization
+    data class SignInRequired(val rejection: MeshControlEvent.Close) : ChatRelayAuthorization
+}
+
 /** Issue the IP-bound relay cookie on a fresh socket without replacing the main control channel. */
-internal suspend fun readChatRelayCookie(factory: WebSocket.Factory, request: Request, owner: String): String? {
-    val result = CompletableDeferred<String?>()
+internal suspend fun readChatRelayAuthorization(
+    factory: WebSocket.Factory, request: Request, owner: String,
+): ChatRelayAuthorization? {
+    val result = CompletableDeferred<ChatRelayAuthorization?>()
     val socket = factory.newWebSocket(request, object : WebSocketListener() {
         private var requested = false
 
@@ -29,9 +36,14 @@ internal suspend fun readChatRelayCookie(factory: WebSocket.Factory, request: Re
                 }
                 "authcookie" -> if (requested) {
                     val reply = MeshControlParser.parse(frame) as? MeshControlEvent.AuthCookie
-                    result.complete(reply?.cookie?.takeIf(String::isNotBlank))
+                    result.complete(reply?.cookie?.takeIf(String::isNotBlank)?.let { ChatRelayAuthorization.Cookie(it) })
                 }
-                "close", "stopped" -> result.complete(null)
+                "close" -> {
+                    val rejection = MeshControlParser.parse(frame) as? MeshControlEvent.Close
+                    result.complete(rejection?.takeIf { it.twoFactorChallenge != null }
+                        ?.let { ChatRelayAuthorization.SignInRequired(it) })
+                }
+                "stopped" -> result.complete(null)
             }
         }
 

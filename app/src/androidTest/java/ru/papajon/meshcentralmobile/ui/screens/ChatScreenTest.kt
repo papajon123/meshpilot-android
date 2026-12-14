@@ -205,6 +205,26 @@ class ChatScreenTest {
         assertEquals(3, requests)
         snapshot("pinned-long-transcript")
     }
+
+    @Test fun signInRequiredShowsOnlyExplicitSignInAction() {
+        var signIns = 0
+        var retries = 0
+        compose.setContent {
+            MeshCentralMobileTheme {
+                ChatContent(ChatState(phase = ChatPhase.SignInRequired, draft = "Unsent draft"), {}, {},
+                    { retries++ }, {}, onSignIn = { signIns++ })
+            }
+        }
+        compose.onNodeWithTag("chat-status").assertIsDisplayed()
+        compose.onNodeWithTag("chat-input").assertTextContains("Unsent draft")
+        compose.onNodeWithTag("chat-request").assertDoesNotExist()
+        compose.onNodeWithTag("chat-sign-in").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(1, signIns)
+            assertEquals(0, retries)
+        }
+    }
+
     @Test fun retainedPairControlsRemainVisibleWithLandscapeKeyboard() {
         org.junit.Assume.assumeTrue("Landscape keyboard layout needs Android 11+ and a 360dp phone", landscapeKeyboardLayoutCheckable())
         val chat = start(); connected(chat)

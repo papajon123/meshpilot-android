@@ -1598,9 +1598,14 @@ The app stops offering a cached chat cookie 55 minutes after receiving it. For a
 uses the control socket when that socket belongs to the current network, or the isolated
 sign-in otherwise. An authentication refusal permits one automatic renewal per recovery or
 explicit request. An immediate close before pairing can also trigger that single renewal for
-an isolated cookie, since MeshCentral can close without sending a refusal frame. A rejected
-value stays unusable for the current control session and network. Recovery does not resend
-messages.
+an isolated cookie, since MeshCentral can close without sending a refusal frame. A second early
+close also discards that cookie and stops automatic recovery. The chat keeps its draft while
+the user can request fresh authorization. A rejected value stays unusable for the current
+control session and network. Recovery does not resend messages.
+An isolated sign-in that receives `tokenrequired` stops password-only attempts and leaves the
+healthy control socket in place. The user can explicitly re-enter the regular sign-in flow and
+submit a verification code. Starting that sign-in ends the old chat and interrupts its profile's
+existing connections.
 Fresh snapshots recheck grants/deletion, even when the agent is offline. Logout, identity/
 server/key changes, rejected authentication, revoked rights or explicit closure still close
 the relay and erase the conversation. Back only navigates; closing with history/draft requires

@@ -6,6 +6,8 @@
     <string name="chat_connected">उपयोगकर्ता चैट में है</string>
     <string name="chat_peer_left">उपयोगकर्ता ने चैट छोड़ दी या कनेक्शन टूट गया</string>
     <string name="chat_failed">चैट डिस्कनेक्ट हो गई। फिर से कनेक्ट करने के लिए विंडो का दोबारा अनुरोध करें।</string>
+    <string name="chat_sign_in_required">चैट फिर से शुरू करने के लिए सत्यापन कोड से दोबारा साइन इन करें। इससे मौजूदा चैट बंद हो जाएगी और सक्रिय कनेक्शन टूट जाएँगे।</string>
+    <string name="chat_sign_in">साइन इन पर जाएँ</string>
     <string name="chat_closed">चैट बंद हो गई। डिवाइस मेनू से इसे फिर से खोलें।</string>
     <string name="chat_request">चैट विंडो का फिर से अनुरोध करें</string>
     <string name="chat_close">चैट बंद करें</string>

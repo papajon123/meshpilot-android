@@ -6,6 +6,8 @@
     <string name="chat_connected">المستخدم في المحادثة</string>
     <string name="chat_peer_left">غادر المستخدم المحادثة أو انقطع الاتصال</string>
     <string name="chat_failed">انقطع الاتصال بالمحادثة. اطلب النافذة مرة أخرى لإعادة الاتصال.</string>
+    <string name="chat_sign_in_required">لاستعادة المحادثة، سجّل الدخول مجددًا باستخدام رمز تحقق. سيؤدي ذلك إلى إغلاق المحادثة الحالية وقطع الاتصالات النشطة.</string>
+    <string name="chat_sign_in">الانتقال إلى تسجيل الدخول</string>
     <string name="chat_closed">أُغلقت المحادثة. أعد فتحها من قائمة الجهاز.</string>
     <string name="chat_request">اطلب نافذة المحادثة مرة أخرى</string>
     <string name="chat_close">إغلاق المحادثة</string>

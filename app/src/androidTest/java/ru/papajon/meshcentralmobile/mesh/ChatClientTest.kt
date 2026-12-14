@@ -265,6 +265,94 @@ class ChatClientTest {
 
     @Test fun anEarlyCloseAlsoRenewsTheRouteCookieOnce() = checkCookieRenewal(ChatRelayFixture.CookieRejection.Close)
 
+    @Test fun twoEarlyClosuresStopUntilUserRequestsFreshAuthorization() = fixture { f ->
+        val chat = openChatOnReplacementRoute(f)
+        val primary = f.controls.first()
+        f.onMain { chat.setDraft("Unsent draft") }
+        f.cookieRejection = ChatRelayFixture.CookieRejection.Close
+        f.issuedAdminCookie = "synthetic-second-rejected-cookie"
+        f.requiredAdminCookie = "synthetic-manual-renewal"
+        f.dropRelays()
+
+        f.await { chat.state.value.phase == ChatPhase.Failed && chat.state.value.canRequest }
+        val rejected = listOf("synthetic-route-cookie", "synthetic-second-rejected-cookie")
+        Thread.sleep(5_500) // Longer than a retained-pair retry.
+        assertEquals(rejected, f.rejectedAdminCookies.toList())
+        assertEquals(3, f.controlRequests.size)
+        assertEquals(setOf(primary), f.liveControls)
+
+        f.issuedAdminCookie = f.requiredAdminCookie
+        f.onMain { chat.requestWindow() }
+        f.await { chat.state.value.phase == ChatPhase.Connected && f.liveControls == setOf(primary) }
+        assertEquals(4, f.controlRequests.size)
+        assertEquals(rejected, f.rejectedAdminCookies.toList())
+        assertEquals(f.requiredAdminCookie, f.adminRequests.last().requestUrl!!.queryParameter("auth"))
+        assertEquals("Unsent draft", chat.state.value.draft)
+        assertEquals(1, f.chatFrames.count { JSONObject(it).optString("msg") == "Sent only once" })
+        assertEquals(1, f.invites.get())
+    }
+
+    @Test fun helperChallengeStopsRecoveryAndUsesExplicitTwoFactorSignIn() = fixture { f ->
+        val chat = openChatOnReplacementRoute(f)
+        val primary = f.controls.first()
+        val code = "412376"
+        val auth = MeshAuth.headerValue("fixture-admin", "synthetic-password")
+        f.requiredControlCode = code
+        f.onMain { f.client.onDefaultNetworkChanged() }
+        f.dropRelays()
+
+        f.await(5_000) { chat.state.value.phase == ChatPhase.SignInRequired }
+        f.await { chat.state.value.canRequest }
+        f.onMain {
+            chat.requestWindow()
+            f.client.onDefaultNetworkChanged()
+            f.client.retryConnection()
+        }
+        f.await { f.controlChecks.get() == 3 }
+        assertEquals(listOf(auth, auth, auth), f.controlRequests.map { it.getHeader(MeshCentralClient.HEADER_MESH_AUTH) })
+        assertEquals(setOf(primary), f.liveControls)
+        assertTrue(f.client.clientState.value.devicesCurrent)
+        assertNull(f.client.clientState.value.twoFactorChallenge)
+        assertEquals(2, f.adminRequests.size)
+
+        f.onMain { assertTrue(f.client.beginChatSignIn(chat)) }
+        f.await { f.client.clientState.value.requiresSignIn && f.client.clientState.value.twoFactorChallenge?.email == true }
+        assertEquals(3, f.controlRequests.size)
+        f.onMain { f.client.requestTwoFactorCode(TwoFactorChannel.Email) }
+        f.await { f.client.clientState.value.twoFactorChallenge?.emailSent == true }
+        f.onMain { f.client.submitTwoFactorCode(code, rememberDevice = false) }
+        f.await { f.client.clientState.value.devicesCurrent && !f.client.clientState.value.requiresSignIn }
+        assertEquals(listOf(auth, auth, auth, "$auth,${MeshAuth.base64(MeshAuth.REQUEST_EMAIL_TOKEN)}",
+            "$auth,${MeshAuth.base64(code)}"), f.controlRequests.map { it.getHeader(MeshCentralClient.HEADER_MESH_AUTH) })
+        assertEquals(ChatPhase.Closed, chat.state.value.phase)
+        val reopened = f.chat()
+        f.await { reopened.state.value.phase == ChatPhase.Connected }
+        assertEquals(1, f.chatFrames.count { JSONObject(it).optString("msg") == "Sent only once" })
+    }
+
+    @Test fun chatSignInChallengeDoesNotSurviveSignOut() = fixture { f ->
+        val oldChat = openChatOnReplacementRoute(f)
+        f.requiredControlCode = "412376"
+        f.onMain { f.client.onDefaultNetworkChanged() }
+        f.dropRelays()
+        f.await(5_000) { oldChat.state.value.phase == ChatPhase.SignInRequired }
+
+        f.onMain { f.client.onNetworkLost(); f.client.onNetworkAvailable() }
+        f.await { f.liveControls.isEmpty() }
+        assertFalse(f.client.clientState.value.devicesCurrent)
+        assertEquals(3, f.controlRequests.size)
+        f.onMain { f.client.logout(clearStoredCredentials = false) }
+        f.await { oldChat.state.value.phase == ChatPhase.Closed && f.liveControls.isEmpty() }
+        f.requiredControlCode = null
+        f.login()
+        val fresh = f.chat()
+        f.onMain { assertFalse(f.client.beginChatSignIn(oldChat)) }
+        f.await { fresh.state.value.phase == ChatPhase.Connected }
+        assertFalse(f.client.clientState.value.requiresSignIn)
+        assertNull(f.client.clientState.value.twoFactorChallenge)
+        assertTrue(fresh.state.value.messages.isEmpty())
+    }
+
     @Test fun unchangedRouteCanRenewARejectedCookieOnThePrimarySocket() = fixture { f ->
         f.login()
         val primary = f.controls.single()

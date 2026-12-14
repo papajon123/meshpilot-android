@@ -6,6 +6,8 @@
     <string name="chat_connected">वापरकर्ता चॅटमध्ये आहे</string>
     <string name="chat_peer_left">वापरकर्त्याने चॅट सोडली किंवा कनेक्शन तुटले</string>
     <string name="chat_failed">चॅटचे कनेक्शन तुटले. पुन्हा कनेक्ट होण्यासाठी विंडोची पुन्हा विनंती करा.</string>
+    <string name="chat_sign_in_required">चॅट पुन्हा सुरू करण्यासाठी पडताळणी कोड वापरून पुन्हा साइन इन करा. यामुळे सध्याची चॅट बंद होईल आणि सक्रिय कनेक्शन तुटतील.</string>
+    <string name="chat_sign_in">साइन इनवर जा</string>
     <string name="chat_closed">चॅट बंद झाली. डिव्हाइस मेनूमधून ती पुन्हा उघडा.</string>
     <string name="chat_request">चॅट विंडोची पुन्हा विनंती करा</string>
     <string name="chat_close">चॅट बंद करा</string>

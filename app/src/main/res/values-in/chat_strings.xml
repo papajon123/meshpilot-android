@@ -6,6 +6,8 @@
     <string name="chat_connected">Pengguna sudah ada di obrolan</string>
     <string name="chat_peer_left">Pengguna keluar dari obrolan atau koneksi terputus</string>
     <string name="chat_failed">Obrolan terputus. Minta jendela lagi untuk menyambung ulang.</string>
+    <string name="chat_sign_in_required">Untuk memulihkan obrolan, masuk lagi dengan kode verifikasi. Obrolan saat ini akan ditutup dan koneksi aktif akan terputus.</string>
+    <string name="chat_sign_in">Buka halaman masuk</string>
     <string name="chat_closed">Obrolan ditutup. Buka lagi dari menu perangkat.</string>
     <string name="chat_request">Minta jendela obrolan lagi</string>
     <string name="chat_close">Tutup obrolan</string>

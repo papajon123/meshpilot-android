@@ -6,6 +6,8 @@
     <string name="chat_connected">ব্যবহারকারী চ্যাটে আছেন</string>
     <string name="chat_peer_left">ব্যবহারকারী চ্যাট ছেড়ে গেছেন বা সংযোগ বিচ্ছিন্ন হয়েছে</string>
     <string name="chat_failed">চ্যাটের সংযোগ বিচ্ছিন্ন হয়েছে। পুনরায় সংযোগ করতে উইন্ডোটি আবার অনুরোধ করুন।</string>
+    <string name="chat_sign_in_required">চ্যাট পুনরুদ্ধার করতে যাচাইকরণ কোড দিয়ে আবার সাইন ইন করুন। এতে বর্তমান চ্যাট বন্ধ হবে এবং সক্রিয় সংযোগগুলো বিচ্ছিন্ন হবে।</string>
+    <string name="chat_sign_in">সাইন ইনে যান</string>
     <string name="chat_closed">চ্যাট বন্ধ হয়েছে। ডিভাইস মেনু থেকে এটি আবার খুলুন।</string>
     <string name="chat_request">চ্যাট উইন্ডো আবার অনুরোধ করুন</string>
     <string name="chat_close">চ্যাট বন্ধ করুন</string>

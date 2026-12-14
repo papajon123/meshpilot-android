@@ -328,7 +328,7 @@ sealed interface ChatFrame {
     data object Ignore : ChatFrame
 }
 
-enum class ChatPhase { Idle, Connecting, Reconnecting, Waiting, Verifying, ServerRetained, Connected, NotOpened, PeerLeft, Failed, Closed }
+enum class ChatPhase { Idle, Connecting, Reconnecting, Waiting, Verifying, ServerRetained, Connected, NotOpened, PeerLeft, Failed, SignInRequired, Closed }
 data class ChatMessage(val id: Long, val text: String, val outgoing: Boolean, val timeMillis: Long, val truncated: Boolean = false)
 data class ChatState(
     val phase: ChatPhase = ChatPhase.Idle,
