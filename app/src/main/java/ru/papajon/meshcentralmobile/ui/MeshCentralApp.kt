@@ -843,11 +843,11 @@ fun MeshCentralApp(
                         val toolSessionBlock = sessionViewModel.deviceTab.protocol?.let {
                             workspace.toolSessionBlock(clientState, currentDevice, it)
                         }
-                        var androidTasks by remember(meshClient, device?.nodeId) { mutableStateOf(false) }
-                        LaunchedEffect(meshClient, device?.nodeId, device?.conn, device?.rights, clientState.devicesCurrent, clientState.socketConnected) {
-                            if (device?.isAndroidAgent == true && ru.papajon.meshcentralmobile.management.tasks.TaskToolsProtocol.canRead(device, clientState.devicesCurrent && clientState.socketConnected)) {
+                        var androidTasks by remember(meshClient, currentDevice?.nodeId) { mutableStateOf(false) }
+                        LaunchedEffect(meshClient, currentDevice?.nodeId, currentDevice?.conn, currentDevice?.rights, clientState.devicesCurrent, clientState.socketConnected) {
+                            if (currentDevice?.isAndroidAgent == true && ru.papajon.meshcentralmobile.management.tasks.TaskToolsProtocol.canRead(currentDevice, clientState.devicesCurrent && clientState.socketConnected)) {
                                 androidTasks = try {
-                                    ru.papajon.meshcentralmobile.management.tasks.TaskToolsProtocol.processes(meshClient.taskTools(device.nodeId).read("ps"))
+                                    ru.papajon.meshcentralmobile.management.tasks.TaskToolsProtocol.processes(meshClient.taskTools(currentDevice.nodeId).read("ps"))
                                     true
                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                     if (cancelled !is kotlinx.coroutines.TimeoutCancellationException) throw cancelled
@@ -881,7 +881,8 @@ fun MeshCentralApp(
                             server = clientState.serverCapabilities,
                             current = currentDevice != null && clientState.socketConnected && clientState.devicesCurrent,
                             selected = sessionViewModel.deviceTab,
-                            taskToolsSupported = androidTasks || ru.papajon.meshcentralmobile.management.tasks.TaskToolsProtocol.visible(device),
+                            taskToolsSupported = currentDevice != null &&
+                                (androidTasks || ru.papajon.meshcentralmobile.management.tasks.TaskToolsProtocol.visible(currentDevice)),
                             hasChat = workspace.sessions.any { it.nodeId == device.nodeId && it.chat != null },
                             onSelect = { tab ->
                                 if (tab == DeviceTab.Desktop) {
@@ -958,7 +959,9 @@ fun MeshCentralApp(
                                 } ?: EndedSession(toolSessionBlock) { sessionViewModel.selectDeviceTab(sessionViewModel.deviceTab) }
                                 DeviceTab.Files, DeviceTab.Sftp -> toolSession?.files?.let { controller ->
                                     Column(Modifier.fillMaxSize()) {
-                                        ShareDestinationPanel(workspace, settingsRepository.activeProfile.name, device, controller) { managingTransfers = true }
+                                        currentDevice?.let {
+                                            ShareDestinationPanel(workspace, settingsRepository.activeProfile.name, it, controller) { managingTransfers = true }
+                                        }
                                         val reopenBlocked = toolSessionBlock ?: if (
                                             workspace.transfers.target?.controller === controller && workspace.transfers.hasPending
                                         ) UiText.resource(R.string.workspace_transfers_active) else null
