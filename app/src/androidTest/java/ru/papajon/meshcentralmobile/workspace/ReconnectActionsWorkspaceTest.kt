@@ -3,9 +3,17 @@ package ru.papajon.meshcentralmobile.workspace
 import android.app.Application
 import android.app.Activity
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
+import android.os.Parcel
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.util.Log
 import android.webkit.WebView
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -42,6 +50,7 @@ import org.json.JSONTokener
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -138,7 +147,7 @@ class ReconnectActionsWorkspaceTest {
         val before = viewport(renderer)
         assertTrue(before.getInt("y") < before.getInt("base"))
 
-        interruptAndAwaitStaleList()
+        handoffAndAwaitStaleList(newNetworkFirst = true)
         compose.waitUntil(10_000) { terminal.state.value.canReconnect }
         val reconnect = button(R.string.terminal_reconnect)
         // Reproduces the original silent action if the screen still offers an enabled button.
@@ -161,6 +170,7 @@ class ReconnectActionsWorkspaceTest {
             assertSame(renderer, terminal.renderer(compose.activity))
         }
         assertEquals(2, fixture.terminalRelays.get())
+        assertEquals(2, fixture.controlConnections.get())
         assertEquals(listOf(COMMAND), fixture.terminalInput)
 
         // Ordinary manual reconnect also works with a current list and only the tool relay lost.
@@ -170,6 +180,187 @@ class ReconnectActionsWorkspaceTest {
         reconnect.assertIsEnabled().performClick()
         compose.waitUntil(10_000) { terminal.state.value.ready && fixture.terminalRelays.get() == 3 }
         assertEquals(listOf(COMMAND), fixture.terminalInput)
+    }
+
+    @Test fun mobileToWifiRecoversSilentControlWhileKeepingTheTerminalWindow() = androidHandoff(toWifi = true)
+
+    @Test fun wifiToMobileRecoversSilentControlWhileKeepingTheTerminalWindow() = androidHandoff(toWifi = false)
+
+    private fun androidHandoff(toWifi: Boolean) {
+        // Run on a dedicated emulator with both transports available and the source transport active.
+        assumeTrue(InstrumentationRegistry.getArguments().getString("networkHandoff") == "true")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val connectivity = compose.activity.getSystemService(ConnectivityManager::class.java)
+        val defaultNetworks = CopyOnWriteArrayList<String>()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { defaultNetworks += "available:$network" }
+            override fun onLost(network: Network) { defaultNetworks += "lost:$network" }
+        }
+        fun wifi(enabled: Boolean) {
+            instrumentation.uiAutomation.executeShellCommand("svc wifi " + if (enabled) "enable" else "disable")
+                .let { ParcelFileDescriptor.AutoCloseInputStream(it).use { stream -> stream.readBytes() } }
+        }
+        fun defaultUses(transport: Int) = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            ?.hasTransport(transport) == true
+        val source = if (toWifi) NetworkCapabilities.TRANSPORT_CELLULAR else NetworkCapabilities.TRANSPORT_WIFI
+        val destination = if (toWifi) NetworkCapabilities.TRANSPORT_WIFI else NetworkCapabilities.TRANSPORT_CELLULAR
+        connectivity.registerDefaultNetworkCallback(callback)
+        try {
+            compose.waitUntil(20_000) { defaultUses(source) }
+            val old = requireNotNull(connectivity.activeNetwork)
+            compose.waitUntil(5_000) { "available:$old" in defaultNetworks }
+            val session = open(DeviceTab.Terminal)
+            val terminal = requireNotNull(session.terminal)
+            compose.waitUntil(10_000) { terminal.state.value.ready }
+            compose.runOnIdle { assertTrue(terminal.sendInput(COMMAND)) }
+            compose.waitUntil(5_000) { fixture.terminalInput == listOf(COMMAND) }
+            fixture.silenceControl()
+
+            wifi(toWifi)
+            compose.waitUntil(20_000) { defaultUses(destination) }
+            val replacement = requireNotNull(connectivity.activeNetwork)
+            compose.waitUntil(5_000) { "available:$replacement" in defaultNetworks }
+            Log.i("MeshPilotHandoffTest", "Android default-network callbacks: $defaultNetworks")
+            if (toWifi) {
+                assertTrue("Expected a direct default handoff, saw $defaultNetworks",
+                    "lost:$old" !in defaultNetworks ||
+                        defaultNetworks.indexOf("available:$replacement") < defaultNetworks.indexOf("lost:$old"))
+            }
+            compose.waitUntil("previous channel receives a health check", 4_000) { fixture.controlPings.get() == 1 }
+            assertEquals(1, fixture.controlConnections.get())
+            assertTrue(workspace.client.clientState.value.devicesCurrent)
+            compose.waitUntil("device list becomes stale and recovery requests a fresh snapshot", 12_000) {
+                fixture.nodesWithheld && !workspace.client.clientState.value.devicesCurrent
+            }
+            compose.waitUntil(5_000) { terminal.state.value.canReconnect }
+            assertSame(session, compose.runOnIdle { workspace.selectedSession })
+            assertEquals(1, fixture.terminalRelays.get())
+            fixture.releaseNodes()
+            awaitCurrentList()
+            button(R.string.terminal_reconnect).assertIsEnabled().performClick()
+            compose.waitUntil(10_000) { terminal.state.value.ready && fixture.terminalRelays.get() == 2 }
+            assertEquals(2, fixture.controlConnections.get())
+            assertEquals(listOf(COMMAND), fixture.terminalInput)
+        } finally {
+            connectivity.unregisterNetworkCallback(callback)
+            wifi(!toWifi)
+        }
+    }
+
+    @Test fun eitherCallbackOrderKeepsHealthyTerminalAndFilesRelays() {
+        val terminalSession = open(DeviceTab.Terminal)
+        val terminal = requireNotNull(terminalSession.terminal)
+        compose.waitUntil(10_000) { terminal.state.value.ready }
+        compose.runOnIdle { assertTrue(terminal.sendInput(COMMAND)) }
+        val filesSession = openFilesInFolder()
+        val files = requireNotNull(filesSession.files)
+        files.propose(FileChange.CreateDirectory)
+        compose.waitUntil(5_000) { files.state.value.confirmation != null }
+        files.confirm(NEW_FOLDER)
+        compose.waitUntil(5_000) { files.state.value.entries.any { it.name == NEW_FOLDER } }
+
+        val old = syntheticNetwork(201)
+        val replacement = syntheticNetwork(202)
+        val changes = networkChanges(old)
+        compose.runOnIdle {
+            changes.onAvailable(replacement)
+            changes.onLost(old)
+            changes.onAvailable(replacement)
+        }
+        compose.waitUntil(5_000) { fixture.controlPings.get() == 1 }
+        compose.runOnIdle {
+            changes.onLost(replacement)
+            changes.onAvailable(old)
+        }
+        compose.waitUntil(5_000) { fixture.controlPings.get() == 2 }
+        // A false timeout must be observable even after the second probe's deadline.
+        SystemClock.sleep(5_500)
+
+        compose.runOnIdle {
+            assertTrue(workspace.client.clientState.value.devicesCurrent)
+            assertEquals(setOf(terminalSession, filesSession), workspace.sessions.toSet())
+            assertSame(filesSession, workspace.selectedSession)
+        }
+        assertTrue(terminal.state.value.ready)
+        assertTrue(files.state.value.connected)
+        assertEquals(FOLDER, files.state.value.path)
+        assertEquals(1, fixture.controlConnections.get())
+        assertEquals(1, fixture.terminalRelays.get())
+        assertEquals(1, fixture.filesRelays.get())
+        assertEquals(listOf(COMMAND), fixture.terminalInput)
+        assertEquals(listOf("$FOLDER/$NEW_FOLDER"), fixture.createdPaths)
+    }
+
+    @Test fun offlineWaitsAndReturnsThroughTheUsualRecoveryPath() {
+        val old = syntheticNetwork(201)
+        val changes = networkChanges(old)
+        compose.runOnIdle { changes.onLost(old) }
+        compose.waitUntil(5_000) {
+            workspace.client.clientState.value.let { !it.socketConnected && !it.devicesCurrent }
+        }
+        SystemClock.sleep(1_200)
+        assertEquals(1, fixture.controlConnections.get())
+
+        compose.runOnIdle { changes.onAvailable(syntheticNetwork(202)) }
+        awaitCurrentList()
+        assertEquals(2, fixture.controlConnections.get())
+        assertEquals(0, fixture.controlPings.get())
+    }
+
+    @Test fun desktopRecoveryStillWaitsForAgentApproval() {
+        val originalConsent = settings.currentRequestUserConsent()
+        try {
+            compose.runOnIdle { settings.updateRequestUserConsent(true) }
+            val session = open(DeviceTab.Desktop)
+            val desktop = workspace.client.desktopState
+            compose.waitUntil(10_000) { desktop.value.handshakeComplete }
+            fixture.holdDesktopApproval = true
+            handoffAndAwaitStaleList(newNetworkFirst = true)
+            compose.waitUntil(10_000) {
+                fixture.desktopRelays.get() == 2 && desktop.value.message == UiText.Resource(R.string.consent_waiting)
+            }
+            assertFalse(desktop.value.handshakeComplete)
+            assertFalse(desktop.value.inputEnabled)
+            assertSame(session, compose.runOnIdle { workspace.selectedSession })
+            fixture.releaseNodes()
+            awaitCurrentList()
+            fixture.approveDesktop()
+            compose.waitUntil(10_000) { desktop.value.handshakeComplete }
+            assertEquals(2, fixture.controlConnections.get())
+            assertEquals(2, fixture.desktopRelays.get())
+            assertEquals(listOf(0x08, 0x08), fixture.desktopConsentFlags)
+        } finally {
+            compose.runOnIdle { settings.updateRequestUserConsent(originalConsent) }
+        }
+    }
+
+    @Test fun aPendingHandoffCannotReconnectAnOldProfileOrAffectItsReplacement() {
+        Fixture().use { replacement ->
+            val newProfile = settings.createProfile("Replacement fixture", replacement.url, onboardingCompleted = true).id
+            try {
+                val old = syntheticNetwork(201)
+                val changes = networkChanges(old)
+                fixture.silenceControl()
+                compose.runOnIdle { changes.onAvailable(syntheticNetwork(202)) }
+                compose.waitUntil(5_000) { fixture.controlPings.get() == 1 }
+                assertTrue(settings.activateProfile(newProfile))
+                compose.runOnIdle {
+                    workspace.switchProfile(newProfile)
+                    workspace.client.login(replacement.url, "replacement", "synthetic-password", rememberDevice = false)
+                }
+                awaitCurrentList()
+                SystemClock.sleep(5_500)
+                assertEquals(1, fixture.controlConnections.get())
+                assertEquals(1, replacement.controlConnections.get())
+                assertEquals(0, replacement.controlPings.get())
+                assertEquals(newProfile, compose.runOnIdle { workspace.profileId })
+                assertTrue(workspace.client.clientState.value.devicesCurrent)
+            } finally {
+                assertTrue(settings.activateProfile(profile))
+                compose.runOnIdle { workspace.switchProfile(profile) }
+                settings.removeProfile(newProfile)
+            }
+        }
     }
 
     @Test fun filesKeepTheirWindowAndFolderUntilTheListPermitsANewSession() {
@@ -189,7 +380,7 @@ class ReconnectActionsWorkspaceTest {
         compose.waitUntil(10_000) { files.state.value.entries.any { it.name == NEW_FOLDER } }
         val oldEntries = files.state.value.entries
 
-        interruptAndAwaitStaleList()
+        handoffAndAwaitStaleList(newNetworkFirst = false)
         compose.waitUntil(10_000) { files.state.value.let { !it.connected && !it.busy } }
         val reopen = button(R.string.workspace_reopen)
         // The original handler closed the files window and selected Overview at this point.
@@ -249,6 +440,7 @@ class ReconnectActionsWorkspaceTest {
         }
         assertEquals(listOf("$FOLDER/$NEW_FOLDER"), fixture.createdPaths)
         assertEquals(listOf("ls"), fixture.successfulReplacementFileActions)
+        assertEquals(4, fixture.controlConnections.get())
     }
 
     @Test fun failedReplacementListingsKeepTheOldFolderReadOnly() {
@@ -493,6 +685,42 @@ class ReconnectActionsWorkspaceTest {
         }
     }
 
+    private fun handoffAndAwaitStaleList(newNetworkFirst: Boolean) {
+        val old = syntheticNetwork(201)
+        val replacement = syntheticNetwork(202)
+        val changes = networkChanges(old)
+        fixture.silenceControl()
+        compose.runOnIdle {
+            if (newNetworkFirst) changes.onAvailable(replacement)
+            changes.onLost(old)
+            if (!newNetworkFirst) changes.onAvailable(replacement)
+        }
+        compose.waitUntil(5_000) { fixture.controlPings.get() == 1 }
+        assertEquals(1, fixture.controlConnections.get())
+        assertTrue(workspace.client.clientState.value.devicesCurrent)
+        compose.waitUntil(12_000) {
+            fixture.nodesWithheld && workspace.client.clientState.value.let { it.socketConnected && !it.devicesCurrent }
+        }
+    }
+
+    private fun networkChanges(initial: Network) = DefaultNetworkChanges(
+        initial, workspace.scope,
+        onOnline = { workspace.client.onNetworkAvailable() },
+        onOffline = { workspace.client.onNetworkLost() },
+        onHandoff = { workspace.client.onDefaultNetworkChanged() },
+    )
+
+    private fun syntheticNetwork(id: Int): Network {
+        val parcel = Parcel.obtain()
+        return try {
+            parcel.writeInt(id)
+            parcel.setDataPosition(0)
+            Network.CREATOR.createFromParcel(parcel)
+        } finally {
+            parcel.recycle()
+        }
+    }
+
     private fun awaitCurrentList() = compose.waitUntil(10_000) { workspace.client.clientState.value.devicesCurrent }
     private fun button(resource: Int) = buttonText(compose.activity.getString(resource))
     private fun buttonText(text: String) = compose.onNodeWithText(text)
@@ -544,13 +772,20 @@ class ReconnectActionsWorkspaceTest {
         private var hold = false
         private var pendingNodes: Pair<WebSocket, JSONObject>? = null
         @Volatile private var control: WebSocket? = null
+        @Volatile private var silentControl: WebSocket? = null
         @Volatile private var terminal: WebSocket? = null
+        @Volatile private var waitingDesktop: WebSocket? = null
+        @Volatile var holdDesktopApproval = false
         @Volatile var refuseNextFiles = false
         @Volatile var fileReply = FileReply.Normal
         @Volatile var heldList: Pair<WebSocket, JSONObject>? = null
         @Volatile var failRoute = false
         val nodesWithheld: Boolean get() = synchronized(this) { pendingNodes != null }
         val url: String get() = server.url("/").toString()
+        val controlConnections = AtomicInteger()
+        val controlPings = AtomicInteger()
+        val desktopRelays = AtomicInteger()
+        val desktopConsentFlags = CopyOnWriteArrayList<Int>()
         val terminalRelays = AtomicInteger()
         val filesRelays = AtomicInteger()
         val terminalInput = CopyOnWriteArrayList<String>()
@@ -562,9 +797,13 @@ class ReconnectActionsWorkspaceTest {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val url = requireNotNull(request.requestUrl)
                     val listener = when (url.encodedPath) {
-                        "/control.ashx" -> controlListener()
+                        "/control.ashx" -> {
+                            controlConnections.incrementAndGet()
+                            controlListener()
+                        }
                         "/meshrelay.ashx" -> when (url.queryParameter("p")) {
                             "1", "8" -> terminalListener()
+                            "2" -> desktopListener()
                             "5" -> filesListener()
                             else -> return MockResponse().setResponseCode(404)
                         }
@@ -581,7 +820,14 @@ class ReconnectActionsWorkspaceTest {
             check(requireNotNull(control).close(1000, null))
         }
 
+        @Synchronized fun silenceControl() {
+            hold = true
+            silentControl = checkNotNull(control)
+        }
+
         fun closeTerminal() { check(requireNotNull(terminal).close(1000, null)) }
+
+        fun approveDesktop() { check(requireNotNull(waitingDesktop).send(desktopSize())) }
 
         @Synchronized fun releaseNodes(rights: Int = MeshRights.REMOTE_CONTROL, present: Boolean = true) {
             this.rights = rights
@@ -611,7 +857,10 @@ class ReconnectActionsWorkspaceTest {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val request = JSONObject(text)
+                if (request.optString("action") == "ping") controlPings.incrementAndGet()
+                if (webSocket === silentControl) return
                 when (request.optString("action")) {
+                    "ping" -> webSocket.send("""{"action":"pong"}""")
                     "msg" -> if (failRoute && request.optString("type") == "tunnel") {
                         webSocket.send(JSONObject().put("action", "msg").put("responseid", request.getString("responseid"))
                             .put("result", "No route").toString())
@@ -644,6 +893,30 @@ class ReconnectActionsWorkspaceTest {
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) { terminalInput += bytes.utf8() }
         }
+
+        private fun desktopListener() = object : FixtureListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                super.onOpen(webSocket, response)
+                desktopRelays.incrementAndGet()
+                webSocket.send("c")
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (text.startsWith("{")) {
+                    val options = JSONObject(text)
+                    if (options.optString("type") == "options") desktopConsentFlags += options.optInt("consent")
+                }
+                if (text != "2") return
+                if (holdDesktopApproval) {
+                    waitingDesktop = webSocket
+                    webSocket.send("""{"ctrlChannel":"102938","type":"console","msgid":1}""")
+                } else {
+                    webSocket.send(desktopSize())
+                }
+            }
+        }
+
+        private fun desktopSize() = ByteString.of(0, 7, 0, 8, 0, 16, 0, 16)
 
         private fun filesListener() = object : FixtureListener() {
             private var number = 0

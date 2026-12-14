@@ -170,6 +170,7 @@ class MeshCentralClient(
     private var networkAvailable = true
     private var waitingForNetwork = false
     private var controlReconnectJob: Job? = null
+    private var controlHandoffCheck: Job? = null
     private var authCookieJob: Job? = null
     private var manualClose = false
     @Volatile private var authRejected = false
@@ -1284,6 +1285,36 @@ class MeshCentralClient(
         }
     }
 
+    internal fun onDefaultNetworkChanged() {
+        if (waitingForNetwork) {
+            onNetworkAvailable()
+            return
+        }
+        // A new chat relay may need an IP-bound cookie even when the existing sockets still work.
+        chatCookieGeneration = -1L
+        chatControlNeedsRefresh = true
+        val socket = controlSocket ?: return
+        val state = _clientState.value
+        if (singleAttempt || !controlConnected || !state.devicesCurrent || state.requiresSignIn ||
+            sessionToken != null || manualClose || authRejected || certificateRejected || controlRetry.exhausted) return
+
+        // A newly available Android network says nothing about the old WebSocket. A MeshCentral
+        // pong proves that the existing control channel still works without disturbing its relays.
+        cancelControlHandoffCheck()
+        controlHandoffCheck = scope.launch(start = CoroutineStart.LAZY) {
+            if (socket.send(MeshControlMessages.ping().toString())) delay(CONTROL_HANDOFF_TIMEOUT_MILLIS)
+            if (controlSocket === socket && controlConnected && !authRejected && !certificateRejected) {
+                openControlSocket(cancelPrevious = true)
+            }
+        }
+        controlHandoffCheck?.start()
+    }
+
+    private fun cancelControlHandoffCheck() {
+        controlHandoffCheck?.cancel()
+        controlHandoffCheck = null
+    }
+
     fun onNetworkLost() {
         networkAvailable = false
         concurrentSnapshot(chats).forEach { it.onNetworkLost() }
@@ -1292,9 +1323,7 @@ class MeshCentralClient(
         amtDesktop.onNetworkLost()
         if (signInPreparation != null || !canDispatchControlSignIn() || manualClose || authRejected || certificateRejected ||
             controlRetry.exhausted || sessionUsername == null) return
-        val previous = controlSocket
-        disconnectControl(manual = false)
-        previous?.cancel()
+        disconnectControl(manual = false, cancelSocket = true)
         waitForNetwork()
     }
 
@@ -2276,7 +2305,7 @@ class MeshCentralClient(
         return relay.sendMouseScroll(x, y, delta)
     }
 
-    private fun openControlSocket() {
+    private fun openControlSocket(cancelPrevious: Boolean = false) {
         signInPreparation?.let { pending ->
             val accessKey = pending.accessKey ?: return
             if (!networkAvailable) { waitForNetwork(); return }
@@ -2284,7 +2313,7 @@ class MeshCentralClient(
                 fun open(): Boolean {
                     if (!signInWasExplicit && !allowsAutomaticSignIn()) return false
                     signInPreparation = null
-                    openControlSocket()
+                    openControlSocket(cancelPrevious)
                     return true
                 }
                 secureVault.whileSignInRecordsCurrent(pending.saved, accessKey, ::open)
@@ -2293,14 +2322,14 @@ class MeshCentralClient(
             return
         }
         val profile = profileCredentialOperation
-        if (profile == null) openControlSocketForProfile()
-        else profile.whileCurrent { openControlSocketForProfile() }
+        if (profile == null) openControlSocketForProfile(cancelPrevious)
+        else profile.whileCurrent { openControlSocketForProfile(cancelPrevious) }
     }
 
-    private fun openControlSocketForProfile() {
+    private fun openControlSocketForProfile(cancelPrevious: Boolean) {
         if (!canDispatchControlSignIn()) return
         val request = controlRequest(sessionToken) ?: return
-        disconnectControl(manual = true)
+        disconnectControl(manual = true, cancelSocket = cancelPrevious)
         sessionCredentialOperation = CredentialOperation(profileCredentialOperation)
         manualClose = false
         if (!networkAvailable) { waitForNetwork(); return }
@@ -2352,7 +2381,8 @@ class MeshCentralClient(
         }
     }
 
-    private fun disconnectControl(manual: Boolean) {
+    private fun disconnectControl(manual: Boolean, cancelSocket: Boolean = false) {
+        cancelControlHandoffCheck()
         sessionCredentialOperation.cancel()
         signInPreparation?.operation?.cancel()
         signInPreparation?.job?.cancel()
@@ -2391,7 +2421,7 @@ class MeshCentralClient(
         authCookieJob = null
         val previous = controlSocket
         controlSocket = null
-        previous?.close(1000, "control closed")
+        if (cancelSocket) previous?.cancel() else previous?.close(1000, "control closed")
     }
 
     private fun requestControlSnapshot() {
@@ -2670,6 +2700,10 @@ class MeshCentralClient(
         suspend fun onFrame(webSocket: WebSocket, text: String) {
             if (controlSocket !== webSocket || closing) return
             val frame = ru.papajon.meshcentralmobile.mesh.control.ControlFrameDecoder.decode(text) ?: return
+            if (frame.optText("action") == "pong") {
+                cancelControlHandoffCheck()
+                return
+            }
             if (acceptNodesControl(frame)) return
             val change = frame.takeIf { it.optText("action") == "event" }?.optJSONObject("event")
             if (change?.optText("action") == "sysinfohash") refreshPhoneInput(change.optText("nodeid"))
@@ -2920,6 +2954,7 @@ class MeshCentralClient(
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             if (controlSocket !== webSocket) return
+            cancelControlHandoffCheck()
             eventRefresh.cancel()
             t.serverCertificateFailure()?.let { rejectCertificate(it); return }
             controlRequests.disconnected()
@@ -2966,6 +3001,7 @@ class MeshCentralClient(
             // MeshCentral's `ws.close()` has no status code (reported as 1005), and OkHttp throws
             // when a reserved code is echoed. Answer with a normal closure instead.
             if (controlSocket === webSocket) {
+                cancelControlHandoffCheck()
                 closing = true
                 amtControlDisconnected()
                 webSocket.close(1000, null)
@@ -2974,6 +3010,7 @@ class MeshCentralClient(
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             if (controlSocket !== webSocket) return
+            cancelControlHandoffCheck()
             eventRefresh.cancel()
             controlRequests.disconnected()
             taskToolsBroker.disconnected()
@@ -3071,6 +3108,7 @@ class MeshCentralClient(
         private const val TAG = "MeshCentralClient"
 
         private const val CLIPBOARD_TIMEOUT_MILLIS = 15_000L
+        private const val CONTROL_HANDOFF_TIMEOUT_MILLIS = 5_000L
         private const val AUTH_COOKIE_REFRESH_MILLIS = 25 * 60 * 1000L
     }
 }
