@@ -29,6 +29,7 @@ class ChatController(
     private val recoveryBudgetMillis: Long = RETAINED_RECOVERY_MILLIS,
     private val elapsedMillis: () -> Long = { System.nanoTime() / 1_000_000 },
     private val refreshAuthorization: () -> Boolean = { false },
+    private val onAuthorizationRejected: (Request, Boolean) -> Boolean = { _, _ -> false },
 ) : AutoCloseable {
     companion object { const val RETAINED_RECOVERY_MILLIS = 20 * 60_000L }
     private val lock = Any()
@@ -45,6 +46,7 @@ class ChatController(
     private var immediateInvitation = false
     private var recoveryAttempts = 0
     private var consecutiveFailures = 0
+    private var authorizationRetried = false
     private var socketOpenedAt: Long? = null
     private var recoveryStartedAt: Long? = null
     private var serverRetained = false
@@ -86,6 +88,7 @@ class ChatController(
         immediateInvitation = false
         recoveryAttempts = 0
         consecutiveFailures = 0
+        authorizationRetried = false
         recoveryBudget?.cancel(); recoveryBudget = null
         recoveryStartedAt = null
         serverRetained = false
@@ -130,7 +133,7 @@ class ChatController(
                 if (ready != null) {
                     synchronized(lock) {
                         if (!ended && generation == attempt && validSession()) {
-                            try { socket = socketFactory.newWebSocket(ready, listener(generation, inviteAfterProbe, initial)) }
+                            try { socket = socketFactory.newWebSocket(ready, listener(ready, generation, inviteAfterProbe, initial)) }
                             catch (_: IllegalArgumentException) { fail() }
                         }
                     }
@@ -171,9 +174,29 @@ class ChatController(
         true
     }
 
-    private fun listener(generation: Long, inviteAfterProbe: Boolean, initial: Boolean) = object : WebSocketListener() {
+    private fun listener(request: Request, generation: Long, inviteAfterProbe: Boolean, initial: Boolean) = object : WebSocketListener() {
         private var openedAt: Long? = null
         private var receivedReady = false
+
+        private fun retryAuthorization(earlyClose: Boolean): Boolean {
+            if (earlyClose && (authorizationRetried || !pairedBefore)) return false
+            // Discard definitively rejected credentials even when this conversation has
+            // already used its automatic renewal. A later manual retry can then refresh.
+            if (!onAuthorizationRejected(request, earlyClose) || authorizationRetried) return false
+            authorizationRetried = true
+            recover()
+            return true
+        }
+
+        private fun closeRelay() {
+            // MeshCentral can close without a reason. An immediate pre-pair close after
+            // reconnecting is ambiguous, so try an isolated cookie renewal at most once.
+            val opened = openedAt
+            if (!receivedReady && opened != null && elapsedMillis() - opened < peerProofMillis &&
+                retryAuthorization(earlyClose = true)) return
+            disconnected(openedAt, receivedReady)
+        }
+
         private fun dispatch(block: () -> Unit) {
             scope.launch {
                 synchronized(lock) {
@@ -237,19 +260,22 @@ class ChatController(
                 }
                 ChatFrame.PeerProof -> confirmPeer()
                 ChatFrame.Ping -> webSocket.send(ChatProtocol.pong())
+                ChatFrame.AuthorizationRejected -> if (receivedReady || !retryAuthorization(earlyClose = false)) fail()
                 ChatFrame.Refused -> fail()
                 ChatFrame.Ignore -> Unit
             } }
         }
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             webSocket.close(1000, null)
-            dispatch { disconnected(openedAt, receivedReady) }
+            dispatch { closeRelay() }
         }
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dispatch { disconnected(openedAt, receivedReady) }
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dispatch { closeRelay() }
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = dispatch {
             onFailure(t) // Classifier only; exception text and authenticated URL must never be shown.
             if (!ended) {
-                if (response?.code == 401 || response?.code == 403 || ++consecutiveFailures >= 5) fail() else recover()
+                if (response?.code == 401 || response?.code == 403) {
+                    if (!retryAuthorization(earlyClose = false)) fail()
+                } else if (++consecutiveFailures >= 5) fail() else recover()
             }
         }
     }
@@ -271,6 +297,7 @@ class ChatController(
         serverRetained = false
         recoveryAttempts = 0
         consecutiveFailures = 0
+        authorizationRetried = false
         mutableState.value = state.value.copy(phase = ChatPhase.Connected, invitationUnavailable = false)
     }
 

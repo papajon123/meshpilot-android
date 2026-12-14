@@ -4,6 +4,7 @@ import ru.papajon.meshcentralmobile.json.optText
 import ru.papajon.meshcentralmobile.forward.canForwardPorts
 
 import android.util.Log
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import java.io.Closeable
 import java.util.Locale
@@ -91,6 +92,7 @@ class MeshCentralClient(
     private val secureVault: SecureVault,
     private val scope: CoroutineScope,
     private val singleAttempt: Boolean = false,
+    private val chatCookieElapsedMillis: () -> Long = SystemClock::elapsedRealtime,
     private val requestUserConsent: () -> Boolean = { false },
 ) : Closeable, NativeRemoteInputSink {
     private val cookieJar = MeshCookieJar()
@@ -208,10 +210,11 @@ class MeshCentralClient(
     private val sessionGeneration = AtomicLong()
     private val additionalRelays = ConcurrentHashMap.newKeySet<ManagedRelayConnection>()
     private val chatIdentityGeneration = AtomicLong()
-    @Volatile private var chatCookieGeneration = -1L
-    @Volatile private var chatCookieNeedsRefresh = false
+    private class ChatRelayCookie(val value: String, val receivedAt: Long, val isolated: Boolean)
     private var chatNetworkRevision = 0L
-    private var chatRelayCookie: String? = null
+    private var chatControlNetworkRevision = -1L
+    private var chatRelayCookie: ChatRelayCookie? = null
+    private val rejectedChatCookies = mutableSetOf<String>()
     private var chatCookieRefresh: Job? = null
     private val chats = ConcurrentHashMap.newKeySet<ru.papajon.meshcentralmobile.mesh.chat.ChatController>()
     private val chatDeviceIds = ConcurrentHashMap<ru.papajon.meshcentralmobile.mesh.chat.ChatController, String>()
@@ -1954,9 +1957,7 @@ class MeshCentralClient(
         amtControlDisconnected()
         portForwards.stopAll()
         concurrentSnapshot(additionalRelays).forEach { it.close() }
-        chatCookieGeneration = -1L
-        chatRelayCookie = null
-        cancelChatCookieRefresh()
+        clearChatNetworkCookie()
     }
 
     private fun closeChats() {
@@ -1966,9 +1967,12 @@ class MeshCentralClient(
 
     private fun invalidateChatNetworkBinding() {
         chatNetworkRevision++
-        chatCookieGeneration = -1L
-        chatCookieNeedsRefresh = true
+        clearChatNetworkCookie()
+    }
+
+    private fun clearChatNetworkCookie() {
         chatRelayCookie = null
+        rejectedChatCookies.clear()
         cancelChatCookieRefresh()
     }
 
@@ -1978,24 +1982,46 @@ class MeshCentralClient(
     }
 
     private fun refreshChatCookie(owner: String) {
-        // All recovering chats share one attempt per network. An explicit retry may start
-        // another after a refusal or timeout, without resubmitting a one-time code.
+        // All recovering chats share one request. A completed failure remains until an
+        // explicit retry or a route change, so the chat's wait loop cannot keep signing in.
         if (chatCookieRefresh != null || sessionToken != null) return
-        val request = controlRequest(token = null, isolated = true) ?: return
         val revision = chatNetworkRevision
         val generation = sessionGeneration.get()
+        val primaryOnRoute = chatControlNetworkRevision == revision
+        val request = if (primaryOnRoute) null else (controlRequest(token = null, isolated = true) ?: return)
         chatCookieRefresh = scope.launch(start = CoroutineStart.LAZY) {
+            if (request == null) {
+                if (sendControlJson(MeshControlMessages.authCookie())) delay(CHAT_COOKIE_REFRESH_TIMEOUT_MILLIS)
+                return@launch
+            }
             val cookie = withTimeoutOrNull(CHAT_COOKIE_REFRESH_TIMEOUT_MILLIS) {
                 ru.papajon.meshcentralmobile.mesh.chat.readChatRelayCookie(socketFactory, request, owner)
             } ?: return@launch
             if (revision == chatNetworkRevision && generation == sessionGeneration.get() &&
                 _clientState.value.userId == owner && !authRejected && !certificateRejected && !networkLossPending) {
-                chatRelayCookie = cookie
-                chatCookieGeneration = generation
-                chatCookieNeedsRefresh = false
+                storeChatRelayCookie(cookie, isolated = true)
             }
         }
         chatCookieRefresh?.start()
+    }
+
+    private fun storeChatRelayCookie(value: String?, isolated: Boolean) {
+        if (value.isNullOrBlank() || value in rejectedChatCookies || value == chatRelayCookie?.value) return
+        chatRelayCookie = ChatRelayCookie(value, chatCookieElapsedMillis(), isolated)
+        cancelChatCookieRefresh()
+    }
+
+    private fun rejectChatCookie(cookie: ChatRelayCookie) {
+        if (chatRelayCookie !== cookie) return
+        rejectedChatCookies.add(cookie.value)
+        chatRelayCookie = null
+    }
+
+    private fun currentChatCookie(): ChatRelayCookie? {
+        val cookie = chatRelayCookie ?: return null
+        if (chatCookieElapsedMillis() - cookie.receivedAt < CHAT_COOKIE_MAX_AGE_MILLIS) return cookie
+        rejectChatCookie(cookie)
+        return null
     }
 
     /** Messenger authenticates with authcookie.cookie (userid/domainid), not the agent rcookie. */
@@ -2018,16 +2044,27 @@ class MeshCentralClient(
                 if (!valid() || !networkAvailable || networkLossPending || !controlConnected ||
                     !_clientState.value.devicesCurrent || server == null || owner == null) null
                 else {
-                    if (chatCookieNeedsRefresh) refreshChatCookie(owner)
-                    chatRelayCookie?.takeIf {
-                        !chatCookieNeedsRefresh && chatCookieGeneration == sessionGeneration.get()
-                    }?.let { cookie -> ru.papajon.meshcentralmobile.mesh.chat.ChatProtocol.request(server, device.nodeId, owner, cookie) }
+                    currentChatCookie()?.let { cookie ->
+                        ru.papajon.meshcentralmobile.mesh.chat.ChatProtocol.request(server, device.nodeId, owner, cookie.value)
+                            .newBuilder().tag(ChatRelayCookie::class.java, cookie).build()
+                    } ?: run {
+                        refreshChatCookie(owner)
+                        null
+                    }
                 }
             },
             validSession = ::valid,
             refreshAuthorization = {
-                chatCookieNeedsRefresh.also { stale ->
+                (valid() && currentChatCookie() == null).also { stale ->
                     if (stale && chatCookieRefresh?.isCompleted == true) chatCookieRefresh = null
+                }
+            },
+            onAuthorizationRejected = { request, earlyClose ->
+                val cookie = request.tag(ChatRelayCookie::class.java)
+                if (!valid() || cookie == null || (earlyClose && !cookie.isolated)) false
+                else {
+                    rejectChatCookie(cookie)
+                    true
                 }
             },
             invite = {
@@ -2390,7 +2427,7 @@ class MeshCentralClient(
         manualClose = false
         if (!networkAvailable) { waitForNetwork(); return }
         explicitAttemptPending = false
-        chatCookieNeedsRefresh = false
+        chatControlNetworkRevision = chatNetworkRevision
         waitingForNetwork = false
         _clientState.update {
             it.copy(connectionState = ConnectionState.Connecting, message = UiText.Resource(R.string.runtime_opening_control_channel))
@@ -2951,8 +2988,7 @@ class MeshCentralClient(
                         amtAccess?.let(::applyAmtAccess)
                     }
                     if (openedOnNetworkRevision == chatNetworkRevision) {
-                        chatRelayCookie = event.cookie?.takeIf(String::isNotBlank)
-                        chatCookieGeneration = sessionGeneration.get()
+                        storeChatRelayCookie(event.cookie, isolated = false)
                     }
                     relayCookie = event.relayCookie
                     relay.updateRelayCredentials(event.cookie, event.relayCookie)
@@ -3176,6 +3212,8 @@ class MeshCentralClient(
         private const val CLIPBOARD_TIMEOUT_MILLIS = 15_000L
         private const val CONTROL_HANDOFF_TIMEOUT_MILLIS = 5_000L
         private const val CHAT_COOKIE_REFRESH_TIMEOUT_MILLIS = 10_000L
+        // MeshCentral validates the relay's auth cookie with a 60-minute window.
+        private const val CHAT_COOKIE_MAX_AGE_MILLIS = 55 * 60_000L
         internal const val CONTROL_HANDOFF_TAG_PREFIX = "android-handoff-"
         private const val AUTH_COOKIE_REFRESH_MILLIS = 25 * 60 * 1000L
     }

@@ -1,11 +1,13 @@
 package ru.papajon.meshcentralmobile.mesh
 
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import ru.papajon.meshcentralmobile.mesh.chat.ChatPhase
 import ru.papajon.meshcentralmobile.mesh.chat.ChatProtocol
+import ru.papajon.meshcentralmobile.mesh.chat.ChatController
 
 /**
  * Real HTTPS MockWebServer with a paired administrator relay and remote browser.
@@ -257,6 +259,128 @@ class ChatClientTest {
         assertEquals("Unsent draft", chat.state.value.draft)
         assertEquals(1, f.chatFrames.count { JSONObject(it).optString("msg") == "Sent before handoff" })
         assertEquals(1, f.invites.get())
+    }
+
+    @Test fun aSecondChatRecoveryReplacesItsRejectedRouteCookie() = checkCookieRenewal(ChatRelayFixture.CookieRejection.NoAuth)
+
+    @Test fun anEarlyCloseAlsoRenewsTheRouteCookieOnce() = checkCookieRenewal(ChatRelayFixture.CookieRejection.Close)
+
+    @Test fun unchangedRouteCanRenewARejectedCookieOnThePrimarySocket() = fixture { f ->
+        f.login()
+        val primary = f.controls.single()
+        val chat = f.chat()
+        f.await { chat.state.value.phase == ChatPhase.Connected }
+        f.reopenBrowserAfterLoss = true
+        f.issuedAdminCookie = "synthetic-renewal-on-primary"
+        f.requiredAdminCookie = f.issuedAdminCookie
+        f.dropRelays()
+
+        f.await { f.adminRequests.size == 2 && chat.state.value.phase == ChatPhase.Connected }
+        assertEquals(listOf(ChatRelayFixture.ADMIN_COOKIE), f.rejectedAdminCookies)
+        assertEquals(listOf(primary), f.controls)
+        assertEquals(f.requiredAdminCookie, f.adminRequests.last().requestUrl!!.queryParameter("auth"))
+        assertEquals(1, f.invites.get())
+    }
+
+    private fun openChatOnReplacementRoute(f: ChatRelayFixture): ChatController {
+        f.login()
+        val primary = f.controls.single()
+        val chat = f.chat()
+        f.await { chat.state.value.phase == ChatPhase.Connected }
+        f.onMain { chat.setDraft("Sent only once"); assertTrue(chat.send()) }
+        f.await { f.browserFrames.any { JSONObject(it).optString("msg") == "Sent only once" } }
+        f.reopenBrowserAfterLoss = true
+        f.onMain { f.client.onDefaultNetworkChanged() }
+        f.issuedAdminCookie = "synthetic-route-cookie"
+        f.requiredAdminCookie = f.issuedAdminCookie
+        f.dropRelays()
+        f.await { f.adminRequests.size == 2 && chat.state.value.phase == ChatPhase.Connected }
+        f.await { f.liveControls == setOf(primary) }
+        return chat
+    }
+
+    private fun checkCookieRenewal(rejection: ChatRelayFixture.CookieRejection) = fixture { f ->
+        val chat = openChatOnReplacementRoute(f)
+        val primary = f.controls.first()
+        f.cookieRejection = rejection
+        f.issuedAdminCookie = "synthetic-renewed-cookie"
+        f.requiredAdminCookie = f.issuedAdminCookie
+        assertTrue(primary.send("""{"action":"authcookie","cookie":"synthetic-old-route","rcookie":"synthetic-agent"}"""))
+        f.dropRelays()
+
+        f.await { f.adminRequests.size == 3 && chat.state.value.phase == ChatPhase.Connected }
+        f.await { f.liveControls == setOf(primary) }
+        assertEquals(3, f.controls.size)
+        assertEquals(listOf("synthetic-route-cookie"), f.rejectedAdminCookies)
+        assertEquals(f.requiredAdminCookie, f.adminRequests.last().requestUrl!!.queryParameter("auth"))
+        assertTrue(f.client.clientState.value.devicesCurrent)
+        assertEquals(1, f.chatFrames.count { JSONObject(it).optString("msg") == "Sent only once" })
+        assertEquals(1, f.invites.get())
+    }
+
+    @Test fun manualChatRetryRenewsAnAgedRouteCookieBeforeOpeningTheRelay() {
+        val elapsed = AtomicLong()
+        ChatRelayFixture(chatCookieElapsedMillis = elapsed::get).use { f ->
+            val chat = openChatOnReplacementRoute(f)
+            val primary = f.controls.first()
+            f.browserSend("""{"action":"close"}""")
+            f.await { chat.state.value.phase == ChatPhase.Failed && chat.state.value.canRequest }
+            elapsed.addAndGet(60 * 60_000L)
+            f.issuedAdminCookie = "synthetic-cookie-after-one-hour"
+            f.requiredAdminCookie = f.issuedAdminCookie
+            assertTrue(primary.send("""{"action":"authcookie","cookie":"synthetic-old-route","rcookie":"synthetic-agent"}"""))
+            f.onMain { chat.requestWindow() }
+
+            f.await { f.adminRequests.size == 3 && chat.state.value.phase == ChatPhase.Connected }
+            f.await { f.liveControls == setOf(primary) }
+            assertEquals(3, f.controls.size)
+            assertTrue(f.rejectedAdminCookies.isEmpty())
+            assertEquals(f.requiredAdminCookie, f.adminRequests.last().requestUrl!!.queryParameter("auth"))
+            assertTrue(f.client.clientState.value.devicesCurrent)
+            assertEquals(1, f.chatFrames.count { JSONObject(it).optString("msg") == "Sent only once" })
+        }
+    }
+
+    @Test fun recoveryDoesNotResendARejectedCookieEvenIfTheServerReturnsItAgain() = fixture { f ->
+        val chat = openChatOnReplacementRoute(f)
+        val primary = f.controls.first()
+        f.requiredAdminCookie = "synthetic-cookie-next"
+        f.dropRelays()
+        f.await { f.controls.size == 3 && f.liveControls == setOf(primary) }
+        f.await { chat.state.value.canRequest }
+        assertEquals(listOf("synthetic-route-cookie"), f.rejectedAdminCookies)
+        assertEquals(2, f.adminRequests.size)
+
+        f.issuedAdminCookie = f.requiredAdminCookie
+        f.onMain { chat.requestWindow() }
+        f.await { f.adminRequests.size == 3 && chat.state.value.phase == ChatPhase.Connected }
+        assertEquals(4, f.controls.size)
+        assertEquals(listOf("synthetic-route-cookie"), f.rejectedAdminCookies)
+        assertEquals(1, f.chatFrames.count { JSONObject(it).optString("msg") == "Sent only once" })
+    }
+
+    @Test fun signingOutDiscardsAnInFlightRouteCookieRefresh() = fixture { f ->
+        f.login()
+        val chat = f.chat()
+        f.await { chat.state.value.phase == ChatPhase.Connected }
+        f.holdAuthCookies = true
+        f.onMain { f.client.onDefaultNetworkChanged() }
+        f.dropRelays()
+        f.await { f.liveControls.size == 2 }
+        val oldHelper = f.controls.last()
+
+        f.onMain { f.client.logout(clearStoredCredentials = false) }
+        f.await { chat.state.value.phase == ChatPhase.Closed && f.liveControls.isEmpty() }
+        f.holdAuthCookies = false
+        f.issuedAdminCookie = "synthetic-cookie-new-session"
+        f.requiredAdminCookie = f.issuedAdminCookie
+        f.login()
+        val freshChat = f.chat()
+        assertFalse(oldHelper.send("""{"action":"authcookie","cookie":"synthetic-cookie-old-session"}"""))
+        f.await { freshChat.state.value.phase == ChatPhase.Connected }
+        assertEquals(listOf(ChatRelayFixture.ADMIN_COOKIE, f.requiredAdminCookie),
+            f.adminRequests.map { it.requestUrl!!.queryParameter("auth") })
+        assertTrue(freshChat.state.value.messages.isEmpty())
     }
 
     @Test fun returningBrowserRepairsBriefRelayLossWithoutInvite() = fixture { f ->

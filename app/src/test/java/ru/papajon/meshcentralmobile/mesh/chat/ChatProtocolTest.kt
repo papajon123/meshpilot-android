@@ -31,7 +31,7 @@ class ChatProtocolTest {
         assertEquals(ChatFrame.Ignore, ChatProtocol.parse("""{"action":"random","random":2}"""))
         assertEquals(ChatFrame.Ignore, ChatProtocol.parse("""{"action":"random","random":"0.5"}"""))
         assertEquals("102938", JSONObject(ChatProtocol.pong()).getString("ctrlChannel"))
-        assertEquals(ChatFrame.Refused, ChatProtocol.parse("""{"action":"close","cause":"noauth"}"""))
+        assertEquals(ChatFrame.AuthorizationRejected, ChatProtocol.parse("""{"action":"close","cause":"noauth"}"""))
     }
     @Test fun malformedUnknownAndNonTextMessagesAreIgnored() {
         listOf("{", "[]", "null", "", "[1]", """{"action":"chat","msg":1}""", """{"action":"chat","msg":null}""",

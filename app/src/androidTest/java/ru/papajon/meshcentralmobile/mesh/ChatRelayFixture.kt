@@ -1,6 +1,7 @@
 package ru.papajon.meshcentralmobile.mesh
 
 import androidx.test.platform.app.InstrumentationRegistry
+import android.os.SystemClock
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -41,7 +42,12 @@ import ru.papajon.meshcentralmobile.testing.fixtureServerSocketFactory
  * Every credential below is synthetic test data; no production or local development endpoint is
  * contacted.
  */
-class ChatRelayFixture(initialAutoOpen: Boolean = true) : AutoCloseable {
+class ChatRelayFixture(
+    initialAutoOpen: Boolean = true,
+    chatCookieElapsedMillis: () -> Long = SystemClock::elapsedRealtime,
+) : AutoCloseable {
+    enum class CookieRejection { Http, NoAuth, Close }
+
     companion object {
         const val NODE_ID = "node/test/device"
         const val MESH_ID = "mesh/test/group"
@@ -56,10 +62,11 @@ class ChatRelayFixture(initialAutoOpen: Boolean = true) : AutoCloseable {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val vault = SecureVault(context, "chat-relay-test-${System.nanoTime()}")
-    val client = MeshCentralClient(vault, scope)
+    val client = MeshCentralClient(vault, scope, chatCookieElapsedMillis = chatCookieElapsedMillis)
     val certificate = HeldCertificate.Builder().commonName("chat.example").build()
     val web = MockWebServer()
     val adminRequests = CopyOnWriteArrayList<RecordedRequest>()
+    val rejectedAdminCookies = CopyOnWriteArrayList<String>()
     val browserRequests = CopyOnWriteArrayList<RecordedRequest>()
     val chatFrames = CopyOnWriteArrayList<String>()
     val browserFrames = CopyOnWriteArrayList<String>()
@@ -78,6 +85,8 @@ class ChatRelayFixture(initialAutoOpen: Boolean = true) : AutoCloseable {
     @Volatile var browserDelayMillis = 0L
     @Volatile var requiredAdminCookie = ADMIN_COOKIE
     @Volatile var issuedAdminCookie = ADMIN_COOKIE
+    @Volatile var cookieRejection = CookieRejection.Http
+    @Volatile var holdAuthCookies = false
     @Volatile private var nodeConn = 1
     @Volatile private var admin: WebSocket? = null
     @Volatile private var browser: WebSocket? = null
@@ -118,7 +127,18 @@ class ChatRelayFixture(initialAutoOpen: Boolean = true) : AutoCloseable {
                 val id = target.queryParameter("id").orEmpty()
                 if (target.queryParameter("auth") != requiredAdminCookie ||
                     id != "meshmessenger/$NODE_ID/$USER_ID") {
-                    return MockResponse().setResponseCode(401)
+                    target.queryParameter("auth")?.let(rejectedAdminCookies::add)
+                    val rejection = cookieRejection
+                    if (rejection == CookieRejection.Http) return MockResponse().setResponseCode(401)
+                    return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                            if (rejection == CookieRejection.NoAuth) webSocket.send("""{"action":"close","cause":"noauth"}""")
+                            webSocket.close(1000, null)
+                        }
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
+                        }
+                    })
                 }
                 adminRequests += request
                 return MockResponse().withWebSocketUpgrade(adminListener())
@@ -211,7 +231,7 @@ class ChatRelayFixture(initialAutoOpen: Boolean = true) : AutoCloseable {
             webSocket.send(userInfoFrame())
             webSocket.send(meshesFrame(MeshRights.FULL))
             webSocket.send(nodesFrame())
-            webSocket.send(authCookieFrame())
+            if (!holdAuthCookies) webSocket.send(authCookieFrame())
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -225,7 +245,7 @@ class ChatRelayFixture(initialAutoOpen: Boolean = true) : AutoCloseable {
                     webSocket.send(JSONObject(meshesFrame(MeshRights.FULL)).put("tag", tag).toString())
                 }
                 "nodes" -> webSocket.send(nodesFrame())
-                "authcookie" -> webSocket.send(authCookieFrame())
+                "authcookie" -> if (!holdAuthCookies) webSocket.send(authCookieFrame())
                 "meshmessenger" -> {
                     invites.incrementAndGet()
                     inviteNodeIds += json.optString("nodeid")
