@@ -400,35 +400,38 @@ class ConnectionWorkspace private constructor(private val application: Applicati
         if (tab.protocol != null) {
             if (!state.devicesCurrent || !device.sessionAvailability(tab.protocol, state.serverCapabilities).canAttempt) return false
             val id = "${device.nodeId}|${tab.name}"
-            val session = admitSession(id) {
-                // Capture additional consent in the session factory so reconnect cannot silently
-                // drop it when a setting is changed while this session is open.
-                // The agent terminal may run a chosen shell (cmd/sh, PowerShell, user variants).
-                val usage = if (tab == DeviceTab.Terminal) terminalShell(device).usage else tab.protocol.usage
-                val options = ru.papajon.meshcentralmobile.mesh.AgentConsent.options(usage,
-                    sessionSettings.currentRequestUserConsent(),
-                    if (tab == DeviceTab.Terminal) JSONObject().put("xterm", true).put("cols", 80).put("rows", 24) else null)
-                val connection = client.createRelayConnection(device, tab.protocol, options, usage)
-                val owner = client
-                val identity = boundIdentity
-                val factory: () -> ru.papajon.meshcentralmobile.mesh.session.RelayConnection? = {
-                    val latest = owner.clientState.value
-                    val currentDevice = latest.devices.firstOrNull { it.nodeId == device.nodeId }
-                    if (client !== owner || boundIdentity != identity || currentDevice == null ||
-                        toolSessionBlock(latest, currentDevice, tab.protocol) != null) null
-                    else owner.createRelayConnection(currentDevice, tab.protocol, options, usage)
-                }
-                if (tab == DeviceTab.Terminal || tab == DeviceTab.Ssh) {
-                    OpenSession(id, device.nodeId, device.name, tab, deviceAtOpen = device,
-                        terminal = TerminalController(connection, scope, connectionFactory = factory))
-                } else OpenSession(id, device.nodeId, device.name, tab, deviceAtOpen = device,
-                    files = FilesController(connection, scope, application, connectionFactory = factory))
-            }
+            val usage = if (tab == DeviceTab.Terminal) terminalShell(device).usage else tab.protocol.usage
+            val session = admitSession(id) { createToolSession(id, device, tab, usage) }
             if (session == null) { message = UiText.resource(R.string.workspace_capacity); return false }
         }
         deviceTab = tab
         lastTabs[device.nodeId] = tab
         return true
+    }
+
+    private fun createToolSession(id: String, device: MeshDevice, tab: DeviceTab, usage: Int): OpenSession {
+        val protocol = requireNotNull(tab.protocol)
+        // Capture additional consent in the session factory so reconnect cannot silently
+        // drop it when a setting is changed while this session is open.
+        // The agent terminal may run a chosen shell (cmd/sh, PowerShell, user variants).
+        val options = ru.papajon.meshcentralmobile.mesh.AgentConsent.options(usage,
+            sessionSettings.currentRequestUserConsent(),
+            if (tab == DeviceTab.Terminal) JSONObject().put("xterm", true).put("cols", 80).put("rows", 24) else null)
+        val connection = client.createRelayConnection(device, protocol, options, usage)
+        val owner = client
+        val identity = boundIdentity
+        val factory: () -> ru.papajon.meshcentralmobile.mesh.session.RelayConnection? = {
+            val latest = owner.clientState.value
+            val currentDevice = latest.devices.firstOrNull { it.nodeId == device.nodeId }
+            if (client !== owner || boundIdentity != identity || currentDevice == null ||
+                toolSessionBlock(latest, currentDevice, protocol) != null) null
+            else owner.createRelayConnection(currentDevice, protocol, options, usage)
+        }
+        return if (tab == DeviceTab.Terminal || tab == DeviceTab.Ssh) {
+            OpenSession(id, device.nodeId, device.name, tab, deviceAtOpen = device,
+                terminal = TerminalController(connection, scope, connectionFactory = factory))
+        } else OpenSession(id, device.nodeId, device.name, tab, deviceAtOpen = device,
+            files = FilesController(connection, scope, application, connectionFactory = factory))
     }
 
     internal fun toolSessionBlock(state: MeshClientState, device: MeshDevice?, protocol: RelayProtocol): UiText? = when {
@@ -567,13 +570,26 @@ class ConnectionWorkspace private constructor(private val application: Applicati
      * Switches the computer's agent terminal to [shell]: the open terminal (a different process on
      * the computer) is closed and a new one is opened. Previous input is never replayed.
      */
-    fun selectTerminalShell(device: MeshDevice, shell: ru.papajon.meshcentralmobile.mesh.TerminalShell): Boolean {
-        if (shell !in ru.papajon.meshcentralmobile.mesh.TerminalShell.available(device)) return false
+    internal fun selectTerminalShell(session: OpenSession, shell: ru.papajon.meshcentralmobile.mesh.TerminalShell): Boolean {
+        if (selectedSession !== session || session.tab != DeviceTab.Terminal) return false
+        val state = client.clientState.value
+        val device = state.devices.firstOrNull { it.nodeId == session.nodeId }
+        val blocked = toolSessionBlock(state, device, RelayProtocol.AgentTerminal)
+        if (blocked != null || device == null) {
+            message = blocked
+            return false
+        }
+        if (shell !in ru.papajon.meshcentralmobile.mesh.TerminalShell.available(device)) {
+            message = UiText.resource(R.string.relay_unsupported)
+            return false
+        }
         if (terminalShell(device) == shell) return true
+        val replacement = createToolSession(session.id, device, session.tab, shell.usage)
+        refusalWatchers.remove(session.id)?.cancel()
+        registry.close(session.id)
+        admitSession(session.id) { replacement }
         terminalShells = terminalShells + (device.nodeId to shell)
-        val id = "${device.nodeId}|${DeviceTab.Terminal.name}"
-        if (registry.get(id) != null) closeSession(id)
-        return selectTab(DeviceTab.Terminal)
+        return true
     }
     fun browseDevices() { selectedDeviceId = null; deviceTab = DeviceTab.Overview; client.setRemotePaused(true) }
     private val refusalWatchers = mutableMapOf<String, Job>()

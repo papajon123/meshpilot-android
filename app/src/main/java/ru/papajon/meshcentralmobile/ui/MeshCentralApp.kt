@@ -952,7 +952,7 @@ fun MeshCentralApp(
                                             shells = if (sessionViewModel.deviceTab == DeviceTab.Terminal && currentDevice != null)
                                                 ru.papajon.meshcentralmobile.mesh.TerminalShell.available(device) else emptyList(),
                                             shell = workspace.terminalShell(device),
-                                            onShellSelected = { shell -> workspace.selectTerminalShell(device, shell); sessionViewModel.rememberSelection() },
+                                            onShellSelected = { shell -> workspace.selectTerminalShell(toolSession, shell); sessionViewModel.rememberSelection() },
                                             reconnectBlocked = toolSessionBlock,
                                             onReconnectRejected = { workspace.terminalReconnectRejected(toolSession) })
                                     }

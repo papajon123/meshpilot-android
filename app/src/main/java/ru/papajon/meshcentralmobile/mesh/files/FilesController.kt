@@ -55,6 +55,14 @@ class FileConfirmation(
     val entries: List<RemoteFile> = emptyList(),
 )
 
+class UploadPickerRequest internal constructor(internal val path: String) {
+    internal val registryKey = "file-upload-${java.util.UUID.randomUUID()}"
+    private enum class Launch { Pending, Started, Cancelled }
+    private val launch = AtomicReference(Launch.Pending)
+    internal fun start(): Boolean = launch.compareAndSet(Launch.Pending, Launch.Started)
+    internal fun cancelBeforeLaunch(): Boolean = launch.compareAndSet(Launch.Pending, Launch.Cancelled)
+}
+
 data class FilesState(
     val connected: Boolean = false,
     val busy: Boolean = false,
@@ -70,8 +78,10 @@ data class FilesState(
     val androidPhone: Boolean = false,
     val batchBusy: Boolean = false,
     val uploadPickerPhase: UploadPickerPhase = UploadPickerPhase.None,
+    val uploadPickerRequest: UploadPickerRequest? = null,
     /** The computer ended this agent session before it ever worked ([RelayStatus.refused]); its owner closes it. */
     val refused: Boolean = false,
+    val awaitingReplacementListing: Boolean = false,
 ) {
     val uploadPickerPending: Boolean get() = uploadPickerPhase == UploadPickerPhase.Choosing
     val uploadPickerOutstanding: Boolean get() = uploadPickerPhase != UploadPickerPhase.None
@@ -138,7 +148,6 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
     private var pendingCancel: PendingCancel? = null
     private val selectedDownload = AtomicReference<Pair<String, RemoteFile>?>(null)
     private val pendingPicker = AtomicBoolean(false)
-    private val pendingUploadPath = AtomicReference<String?>(null)
     private val lateDocumentMessage = AtomicReference<UiText?>(null)
 
     init {
@@ -227,7 +236,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         stateJob = worker.launch {
             source.state.collect { status ->
                 withCurrent(source) {
-                    if (closed.get()) { showLateRefusal(status); return@withCurrent }
+                    if (closed.get()) { showLateRelayFailure(status); return@withCurrent }
                     when (status.phase) {
                         RelayPhase.Waiting -> if ((status.message as? UiText.Resource)?.id == R.string.consent_waiting) {
                             timeout?.cancel()
@@ -239,6 +248,8 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                             // Keep the computer's reason: the workspace closes refused sessions.
                             if (status.refused && !sftp) {
                                 fail(R.string.relay_agent_refused, refusal = status.message ?: text(R.string.relay_session_not_started))
+                            } else if (reason == R.string.relay_routing_failed && routingFailureBeforeListing()) {
+                                fail(R.string.relay_routing_failed)
                             } else if (listingId != null && reason == R.string.relay_buffer_limit) {
                                 fail(R.string.files_directory_failed, preferReason = true)
                             } else fail(R.string.files_disconnected)
@@ -253,11 +264,12 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
 
     /** The first listing is due: not sent on this connection yet, or sent before a consent grant and unanswered. */
     private fun needsListing(status: RelayStatus): Boolean =
-        !mutable.value.connected || (!listingAnsweredOnConnection && status.consentGrants != listedGrants)
+        (!mutable.value.connected && (!mutable.value.awaitingReplacementListing || listingId == null)) ||
+            (!listingAnsweredOnConnection && status.consentGrants != listedGrants)
 
     /** The first listing of a Connected agent relay, for its consent grant count [grants]. Runs under the mutex. */
     private suspend fun startListing(source: RelayConnection, grants: Int) {
-        mutable.value = mutable.value.copy(connected = true)
+        if (!mutable.value.awaitingReplacementListing) mutable.value = mutable.value.copy(connected = true)
         guarded {
             try { list(""); listedGrants = grants }
             catch (rejected: SendRejected) {
@@ -518,7 +530,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
     internal suspend fun reserveBatch(active: Boolean, owner: Any = batch, expectedPath: String? = null) = mutex.withLock {
         if (active) {
             check(!disposed.get() && mutable.value.confirmation == null &&
-                (batchOwner === owner || (!mutable.value.busy && batchOwner == null)) &&
+                (batchOwner === owner || (!mutable.value.busy && !mutable.value.awaitingReplacementListing && batchOwner == null)) &&
                 (expectedPath == null || mutable.value.path == expectedPath))
             batchOwner = owner
         } else {
@@ -570,7 +582,8 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         started.set(false)
         listedGrants = -1
         listingAnsweredOnConnection = false
-        mutable.value = mutable.value.copy(connected = false, busy = false, authRequired = false, message = null, refused = false)
+        mutable.value = mutable.value.copy(connected = false, busy = true, authRequired = false, message = null,
+            refused = false, awaitingReplacementListing = true)
         connect()
         return true
     }
@@ -816,49 +829,51 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
     }
 
     /** Reserve the selected remote folder before SAF covers the Activity. No upload starts yet. */
-    suspend fun prepareUpload(): Boolean = mutex.withLock {
-        if (disposed.get() || !worker.isActive || !available() || pendingUploadPath.get() != null ||
-            (androidPhone && mutable.value.path.isEmpty())) return@withLock false
-        pendingUploadPath.set(mutable.value.path)
-        mutable.value = mutable.value.copy(busy = true, uploadPickerPhase = UploadPickerPhase.Choosing, message = null)
-        true
-    }
-
-    fun uploadPreparationFailed() = action {
-        if (pendingUploadPath.get() != null) releaseUploadPicker(text(R.string.workspace_background_unavailable))
-    }
-
-    fun uploadChosen(uri: Uri?) = action {
-        val path = pendingUploadPath.getAndSet(null) ?: return@action
+    suspend fun prepareUpload(): UploadPickerRequest? = mutex.withLock {
         val snapshot = mutable.value
+        if (disposed.get() || !worker.isActive || !available() || snapshot.uploadPickerOutstanding ||
+            (androidPhone && snapshot.path.isEmpty())) return@withLock null
+        val request = UploadPickerRequest(snapshot.path)
+        mutable.value = snapshot.copy(busy = true, uploadPickerPhase = UploadPickerPhase.Choosing,
+            uploadPickerRequest = request, message = null)
+        request
+    }
+
+    fun uploadPreparationFailed(request: UploadPickerRequest) = action {
+        if (mutable.value.uploadPickerRequest === request) releaseUploadPicker(text(R.string.workspace_background_unavailable))
+    }
+
+    fun uploadChosen(request: UploadPickerRequest, uri: Uri?) = action {
+        val snapshot = mutable.value
+        if (snapshot.uploadPickerRequest !== request) return@action
         if (snapshot.uploadPickerPhase == UploadPickerPhase.Cancelled) {
             // Cancellation releases foreground work, but the OS still owes this picker a result.
             // Consume it before another upload can start; leave any other operation untouched.
-            mutable.value = snapshot.copy(uploadPickerPhase = UploadPickerPhase.None)
+            releaseUploadPicker()
             return@action
         }
         if (uri == null) { releaseUploadPicker(); return@action }
-        if (!snapshot.uploadPickerPending || !snapshot.connected || snapshot.path != path ||
+        if (!snapshot.uploadPickerPending || !snapshot.connected || snapshot.path != request.path ||
             snapshot.batchBusy || snapshot.confirmation != null) {
             releaseUploadPicker(text(if (snapshot.connected) R.string.files_cancelled else R.string.files_disconnected))
             return@action
         }
         // Provider metadata stays on the controller's IO worker. Keep the reservation while it is read.
-        val confirmation = uploadConfirmation(uri, path)
+        val confirmation = uploadConfirmation(uri, request.path)
         if (disposed.get() || closed.get() || !worker.isActive) {
             releaseUploadPicker(text(R.string.files_cancelled))
             return@action
         }
         mutable.value = mutable.value.copy(busy = false, uploadPickerPhase = UploadPickerPhase.None,
-            confirmation = confirmation, message = null)
+            uploadPickerRequest = null, confirmation = confirmation, message = null)
     }
 
     private fun releaseUploadPicker(message: UiText? = null) {
-        pendingUploadPath.set(null)
         if (mutable.value.uploadPickerPending) {
-            mutable.value = mutable.value.copy(busy = false, uploadPickerPhase = UploadPickerPhase.None, message = message)
+            mutable.value = mutable.value.copy(busy = false, uploadPickerPhase = UploadPickerPhase.None,
+                uploadPickerRequest = null, message = message)
         } else {
-            mutable.value = mutable.value.copy(uploadPickerPhase = UploadPickerPhase.None)
+            mutable.value = mutable.value.copy(uploadPickerPhase = UploadPickerPhase.None, uploadPickerRequest = null)
         }
     }
 
@@ -989,10 +1004,14 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
     }
 
     fun cancel() = action {
-        if (mutable.value.uploadPickerPending) {
-            // Do not reuse the single Activity Result launcher until its cancelled selection returns.
-            mutable.value = mutable.value.copy(busy = false, uploadPickerPhase = UploadPickerPhase.Cancelled,
-                message = text(R.string.files_cancelled))
+        val snapshot = mutable.value
+        if (snapshot.uploadPickerPending) {
+            val message = text(R.string.files_cancelled)
+            if (snapshot.uploadPickerRequest?.cancelBeforeLaunch() == true) releaseUploadPicker(message)
+            else {
+                // Keep the launched picker identifiable until Android delivers its result.
+                mutable.value = snapshot.copy(busy = false, uploadPickerPhase = UploadPickerPhase.Cancelled, message = message)
+            }
             return@action
         }
         if (batch.state.value.pending) { batch.cancel(); return@action }
@@ -1054,7 +1073,9 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) {
             ru.papajon.meshcentralmobile.model.FailureLog.record("FilesController", "Files message handling", failure)
-            fail(R.string.files_operation_failed)
+            if (failure is org.json.JSONException && mutable.value.awaitingReplacementListing && listingId != null) {
+                fail(R.string.files_directory_failed)
+            } else fail(R.string.files_operation_failed)
         }
     }
     private fun send(message: JSONObject) { if (!connection.sendText(message.toString())) throw SendRejected() }
@@ -1071,9 +1092,10 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
 
     private fun receiveText(raw: String) {
         if (sftp && raw == "c") {
-            check(!mutable.value.connected)
+            check(!mutable.value.connected && listingId == null)
             timeout?.cancel()
-            mutable.value = mutable.value.copy(connected = true, authRequired = false, askKeyPass = false)
+            mutable.value = mutable.value.copy(connected = !mutable.value.awaitingReplacementListing,
+                authRequired = false, askKeyPass = false)
             list("/")
         } else receiveJson(raw)
     }
@@ -1148,6 +1170,12 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             if (listingId == null || message.optInt("reqid", -1) != listingId) return
             val checkingUpload = transfer?.takeIf { it.stage == Stage.UploadPreflight }
             val matchesPath = (message.opt("path") as? String)?.trimEnd('/') == listingPath.trimEnd('/')
+            val replacement = mutable.value.awaitingReplacementListing
+            if (replacement && connection.state.value.phase != RelayPhase.Connected) return
+            if (replacement && message.has("path") && !matchesPath) {
+                fail(R.string.files_directory_failed)
+                return
+            }
             if (checkingUpload != null && !matchesPath) {
                 finishUploadPreflight(checkingUpload, R.string.files_directory_failed)
                 return
@@ -1156,12 +1184,16 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                 finishUploadCancel()
                 return
             }
-            worked = true
+            if (!replacement) worked = true
             listingAnsweredOnConnection = true
             val entries = try {
                 if (sftp) SftpFilesAdapter.entries(message) else AgentFilesProtocol.entries(message,
                     phoneMedia = androidPhone && AgentFilesProtocol.isMediaCategory(listingPath), requestedPath = listingPath)
             } catch (_: Exception) {
+                if (replacement) {
+                    fail(R.string.files_directory_failed)
+                    return
+                }
                 if (checkingUpload != null) {
                     finishUploadPreflight(checkingUpload, R.string.files_directory_failed)
                     return
@@ -1184,6 +1216,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                     message = text(if (changed) R.string.files_change_unverified else R.string.files_directory_failed))
                 return
             }
+            worked = true
             timeout?.cancel()
             listingId = null
             val after = listingHandler
@@ -1199,7 +1232,9 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                 mutable.value = mutable.value.copy(entries = entries)
                 finishUploadCancel()
             } else {
-                mutable.value = mutable.value.copy(busy = false, path = message.optText("path", listingPath), entries = entries,
+                mutable.value = mutable.value.copy(busy = false, connected = replacement || mutable.value.connected,
+                    awaitingReplacementListing = false,
+                    path = message.optText("path", listingPath), entries = entries,
                     message = result?.let { text(if (it) R.string.files_change_verified else R.string.files_change_unverified) })
             }
             return
@@ -1288,6 +1323,10 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
     }
 
     private fun mediaListingTooLarge() {
+        if (mutable.value.awaitingReplacementListing) {
+            fail(R.string.phone_files_directory_too_large)
+            return
+        }
         if (listingHandler != null && operation != null) {
             failQueuedListing()
             return
@@ -1491,8 +1530,8 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
     }
     private fun cleanup(): DownloadDocumentCleanup.Result? {
         selectedDownload.set(null)
-        pendingUploadPath.set(null)
-        mutable.value = mutable.value.copy(uploadPickerPhase = UploadPickerPhase.None)
+        mutable.value.uploadPickerRequest?.cancelBeforeLaunch()
+        mutable.value = mutable.value.copy(uploadPickerPhase = UploadPickerPhase.None, uploadPickerRequest = null)
         val removed = cleanupTransfer()
         listingId = null
         androidDeleteId = null
@@ -1518,13 +1557,13 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             else if (unverifiedSftp) R.string.files_sftp_unverified else if (changed) R.string.files_change_unverified else if (partial) R.string.files_partial else reason)
         closed.set(true)
         mutable.value = mutable.value.copy(connected = false, busy = false, confirmation = null, authRequired = false,
-            message = message, refused = refusal != null && !worked)
+            message = message, refused = refusal != null && canRejectWindow())
         connection.close()
         frameJob?.cancel()
         consentJob?.cancel()
         // A transport end can surface as a failed send or a cancelled frame stream before the relay
-        // publishes the agent's refusal. showLateRefusal reports it now or once the relay publishes its end.
-        if (reason == R.string.files_disconnected || reason == R.string.files_operation_failed) showLateRefusal(connection.state.value)
+        // publishes its diagnosis. Read it now or when the relay publishes its end.
+        if (reason == R.string.files_disconnected || reason == R.string.files_operation_failed) showLateRelayFailure(connection.state.value)
         else stateJob?.cancel()
         // Wake the queue only after it can observe the disconnected state.
         failedOperation?.completeExceptionally(java.io.IOException("File operation failed"))
@@ -1542,12 +1581,21 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
      * show a refusal in its place, so the workspace closes the session and frees its slot, and stop
      * watching the relay state.
      */
-    private fun showLateRefusal(status: RelayStatus) {
+    private fun canRejectWindow(): Boolean = !worked && !mutable.value.awaitingReplacementListing
+
+    private fun routingFailureBeforeListing(): Boolean = !worked || mutable.value.awaitingReplacementListing
+
+    private fun showLateRelayFailure(status: RelayStatus) {
         if (status.phase != RelayPhase.Closed && status.phase != RelayPhase.Failed) return
         val shown = mutable.value.message
-        if (!disposed.get() && !sftp && status.refused &&
+        if (!disposed.get() &&
             (shown == text(R.string.files_disconnected) || shown == text(R.string.files_operation_failed))) {
-            mutable.value = mutable.value.copy(message = status.message ?: text(R.string.relay_session_not_started), refused = !worked)
+            if (!sftp && status.refused) {
+                mutable.value = mutable.value.copy(message = status.message ?: text(R.string.relay_session_not_started),
+                    refused = canRejectWindow())
+            } else if (status.message == text(R.string.relay_routing_failed) && routingFailureBeforeListing()) {
+                mutable.value = mutable.value.copy(message = status.message)
+            }
         }
         stateJob?.cancel()
     }

@@ -1,13 +1,26 @@
 package ru.papajon.meshcentralmobile.workspace
 
 import android.app.Application
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityOptionsCompat
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import java.util.concurrent.CopyOnWriteArrayList
@@ -35,13 +48,17 @@ import org.junit.Test
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.MeshRights
+import ru.papajon.meshcentralmobile.mesh.TerminalShell
 import ru.papajon.meshcentralmobile.mesh.files.FileChange
+import ru.papajon.meshcentralmobile.mesh.files.FixtureDocumentsProvider
 import ru.papajon.meshcentralmobile.settings.AppLockController
 import ru.papajon.meshcentralmobile.settings.SettingsRepository
 import ru.papajon.meshcentralmobile.terminal.TerminalWebRenderer
 import ru.papajon.meshcentralmobile.ui.DeviceTab
 import ru.papajon.meshcentralmobile.ui.MeshCentralApp
 import ru.papajon.meshcentralmobile.ui.theme.MeshCentralMobileTheme
+import ru.papajon.meshcentralmobile.update.UpdatePreferences
+import ru.papajon.meshcentralmobile.update.UpdatePreferencesStore
 
 /** The real screens and control client, with a server that can withhold the next nodes reply. */
 class ReconnectActionsWorkspaceTest {
@@ -51,10 +68,17 @@ class ReconnectActionsWorkspaceTest {
     private lateinit var workspace: ConnectionWorkspace
     private lateinit var originalProfile: String
     private lateinit var profile: String
+    private lateinit var updates: UpdatePreferencesStore
+    private lateinit var originalUpdates: UpdatePreferences
+    private val pickerOwner = mutableStateOf(PickerRegistry())
+    private val pickers get() = pickerOwner.value
 
     @Before fun prepare() {
         fixture = Fixture()
         val app = compose.activity.application as Application
+        updates = UpdatePreferencesStore(app)
+        originalUpdates = updates.load()
+        updates.save(originalUpdates.copy(enabled = false, consentVersionCode = 1))
         settings = SettingsRepository(app)
         originalProfile = settings.activeProfile.id
         profile = settings.createProfile("Reconnect fixture", fixture.url, onboardingCompleted = true).id
@@ -68,10 +92,12 @@ class ReconnectActionsWorkspaceTest {
         val vault = workspace.credentialVault
         val lock = AppLockController(settings, vault)
         compose.setContent {
-            MeshCentralMobileTheme {
-                MeshCentralApp(settingsRepository = settings, secureVault = vault,
-                    appLockController = lock, onScreenshotBlockingChanged = {},
-                    onBiometricUnlockRequested = { it(false, null) }, onRemoteFullscreenChanged = {})
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides pickers) {
+                MeshCentralMobileTheme {
+                    MeshCentralApp(settingsRepository = settings, secureVault = vault,
+                        appLockController = lock, onScreenshotBlockingChanged = {},
+                        onBiometricUnlockRequested = { it(false, null) }, onRemoteFullscreenChanged = {})
+                }
             }
         }
         compose.runOnIdle { workspace.client.login(fixture.url, "fixture", "synthetic-password", rememberDevice = false) }
@@ -93,13 +119,13 @@ class ReconnectActionsWorkspaceTest {
             settings.activateProfile(originalProfile)
             settings.removeProfile(profile)
         }
+        if (::originalUpdates.isInitialized) updates.save(originalUpdates)
+        FixtureDocumentsProvider.resetForTest(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext)
         if (::fixture.isInitialized) fixture.close()
     }
 
     @Test fun terminalReconnectWaitsForNodesAndKeepsScrollbackWithoutResendingInput() {
-        val webViewVersion = runCatching { WebView.getCurrentWebViewPackage()?.versionName }.getOrNull()
-        val webViewMajor = webViewVersion?.substringBefore('.')?.toIntOrNull()
-        assumeFalse("The terminal renderer needs Chromium 80 or newer ($webViewVersion)", webViewMajor != null && webViewMajor < 80)
+        requireModernTerminal()
         val session = open(DeviceTab.Terminal)
         val terminal = requireNotNull(session.terminal)
         lateinit var renderer: TerminalWebRenderer
@@ -225,6 +251,225 @@ class ReconnectActionsWorkspaceTest {
         assertEquals(listOf("ls"), fixture.successfulReplacementFileActions)
     }
 
+    @Test fun failedReplacementListingsKeepTheOldFolderReadOnly() {
+        val session = openFilesInFolder()
+        val files = requireNotNull(session.files)
+        val oldEntries = files.state.value.entries
+        interruptAndAwaitStaleList()
+        fixture.releaseNodes()
+        awaitCurrentList()
+        for (reply in listOf(FileReply.Invalid, FileReply.Oversized)) {
+            fixture.fileReply = reply
+            button(R.string.workspace_reopen).assertIsEnabled().performClick()
+            compose.waitUntil(10_000) { files.state.value.message == UiText.resource(R.string.files_directory_failed) }
+            button(R.string.files_refresh).assertIsNotEnabled()
+            button(R.string.files_upload).assertIsNotEnabled()
+            assertEquals(FOLDER, files.state.value.path)
+            assertEquals(oldEntries, files.state.value.entries)
+            compose.runOnIdle { assertSame(session, workspace.selectedSession) }
+        }
+        fixture.fileReply = FileReply.Normal
+        button(R.string.workspace_reopen).assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { files.state.value.connected && !files.state.value.busy }
+        assertEquals("", files.state.value.path)
+        button(R.string.files_refresh).assertIsEnabled()
+        assertEquals(listOf("ls", "ls", "ls"), fixture.successfulReplacementFileActions)
+        assertTrue(fixture.createdPaths.isEmpty())
+    }
+
+    @Test fun invalidListingInAnOrdinarySessionKeepsTheRefreshAction() {
+        val files = requireNotNull(openFilesInFolder().files)
+        fixture.fileReply = FileReply.Invalid
+        button(R.string.files_refresh).performClick()
+        compose.waitUntil(10_000) { files.state.value.message == UiText.resource(R.string.files_directory_failed) }
+        assertEquals(FOLDER, files.state.value.path)
+        button(R.string.files_refresh).assertIsEnabled()
+        fixture.fileReply = FileReply.Normal
+        button(R.string.files_refresh).performClick()
+        compose.waitUntil(10_000) { !files.state.value.busy && files.state.value.message == null }
+    }
+
+    @Test fun routingFailureDuringReplacementKeepsItsSpecificReason() {
+        val session = openFilesInFolder()
+        fixture.failRoute = true
+        fixture.fileReply = FileReply.Hold
+        interruptAndAwaitStaleList()
+        fixture.releaseNodes()
+        awaitCurrentList()
+        button(R.string.workspace_reopen).performClick()
+        compose.waitUntil(10_000) { session.files?.state?.value?.message == UiText.resource(R.string.relay_routing_failed) }
+        button(R.string.relay_routing_failed).assertIsDisplayed()
+        compose.runOnIdle { assertSame(session, workspace.selectedSession) }
+        button(R.string.workspace_reopen).assertIsEnabled()
+    }
+
+    @Test fun refusalAfterInterruptedFirstListingPreservesTheExistingWindow() {
+        fixture.fileReply = FileReply.Hold
+        val session = open(DeviceTab.Files)
+        compose.waitUntil(10_000) { fixture.heldList != null }
+        interruptAndAwaitStaleList()
+        fixture.releaseNodes()
+        awaitCurrentList()
+        fixture.refuseNextFiles = true
+        button(R.string.workspace_reopen).performClick()
+        compose.waitUntil(10_000) { session.files?.state?.value?.message == UiText.literal(FILES_REFUSAL) }
+        buttonText(FILES_REFUSAL).assertIsDisplayed()
+        compose.runOnIdle { assertSame(session, workspace.selectedSession) }
+        button(R.string.workspace_reopen).assertIsEnabled()
+    }
+
+    @Test fun replacementListingTimeoutKeepsTheFolderAndRepeatedTapsOpenOneRelay() {
+        val session = openFilesInFolder()
+        val files = requireNotNull(session.files)
+        interruptAndAwaitStaleList()
+        fixture.releaseNodes()
+        awaitCurrentList()
+        fixture.fileReply = FileReply.Hold
+        compose.runOnIdle {
+            workspace.reopenFiles(session)
+            workspace.reopenFiles(session)
+        }
+        compose.waitUntil(10_000) { fixture.heldList != null }
+        button(R.string.files_refresh).assertIsNotEnabled()
+        compose.waitUntil(45_000) { files.state.value.message == UiText.resource(R.string.files_timeout) }
+        assertEquals(2, fixture.filesRelays.get())
+        assertEquals(FOLDER, files.state.value.path)
+        fixture.fileReply = FileReply.Normal
+        button(R.string.workspace_reopen).assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { files.state.value.connected && !files.state.value.busy }
+        assertEquals(listOf("ls", "ls"), fixture.successfulReplacementFileActions)
+    }
+
+    @Test fun callbacksFromAClosedWindowLeaveTheNewSessionWithTheSameIdAlone() {
+        val old = openFilesInFolder()
+        interruptAndAwaitStaleList()
+        fixture.releaseNodes()
+        awaitCurrentList()
+        fixture.fileReply = FileReply.Hold
+        button(R.string.workspace_reopen).performClick()
+        compose.waitUntil(10_000) { fixture.heldList != null }
+        val (socket, reply) = requireNotNull(fixture.heldList)
+        compose.runOnIdle { workspace.closeSession(old.id) }
+        fixture.fileReply = FileReply.Normal
+        val current = open(DeviceTab.Files)
+        compose.waitUntil(10_000) { current.files?.state?.value?.entries?.any { it.name == FOLDER } == true }
+        socket.send(reply.put("dir", JSONArray()).toString().encodeUtf8())
+        compose.runOnIdle {
+            workspace.reopenFiles(old)
+            assertEquals(old.id, current.id)
+            assertSame(current, workspace.selectedSession)
+        }
+        assertEquals(3, fixture.filesRelays.get())
+    }
+
+    @Test fun lateSystemFileResultCannotConsumeTheNewPickerAfterReconnect() {
+        val files = requireNotNull(openFilesInFolder().files)
+        val context = compose.activity.applicationContext
+        val oldUri = FixtureDocumentsProvider.addForTest(context, "old-source.bin", byteArrayOf(1), true, true)
+        val newUri = FixtureDocumentsProvider.addForTest(context, "new-source.bin", byteArrayOf(2), true, true)
+        button(R.string.files_upload).performClick()
+        compose.waitUntil(10_000) { pickers.launched.size == 1 }
+        val oldRequest = requireNotNull(files.state.value.uploadPickerRequest)
+        interruptAndAwaitStaleList()
+        fixture.releaseNodes()
+        awaitCurrentList()
+        button(R.string.workspace_reopen).performClick()
+        compose.waitUntil(10_000) { files.state.value.connected && !files.state.value.busy }
+        button(R.string.files_upload).performClick()
+        compose.waitUntil(10_000) { pickers.launched.size == 2 }
+        val newRequest = requireNotNull(files.state.value.uploadPickerRequest)
+        assertNotEquals(pickers.launched[0], pickers.launched[1])
+        compose.runOnIdle { pickers.deliver(0, oldUri) }
+        files.uploadChosen(oldRequest, oldUri)
+        assertSame(newRequest, files.state.value.uploadPickerRequest)
+        assertNull(files.state.value.confirmation)
+        val requestCode = pickers.launched[1]
+        compose.runOnIdle {
+            val saved = Bundle()
+            pickers.activityResultRegistry.onSaveInstanceState(saved)
+            pickerOwner.value = PickerRegistry().apply { activityResultRegistry.onRestoreInstanceState(saved) }
+        }
+        compose.runOnIdle {
+            assertTrue("Restoring the registry must not relaunch the picker", pickers.launched.isEmpty())
+            pickers.deliverCode(requestCode, newUri)
+        }
+        compose.waitUntil(10_000) { files.state.value.confirmation != null }
+        assertEquals(newUri, files.state.value.confirmation?.source)
+        assertEquals(listOf("ls"), fixture.successfulReplacementFileActions)
+    }
+
+    @Test fun pickerResultAndReopenFromAnOldProfileLeaveTheNewProfileAlone() {
+        val session = openFilesInFolder()
+        val files = requireNotNull(session.files)
+        button(R.string.files_upload).performClick()
+        compose.waitUntil(10_000) { pickers.launched.size == 1 }
+        compose.runOnIdle {
+            settings.activateProfile(originalProfile)
+            workspace.switchProfile(originalProfile)
+            workspace.reopenFiles(session)
+        }
+        val context = compose.activity.applicationContext
+        val uri = FixtureDocumentsProvider.addForTest(context, "previous-profile.bin", byteArrayOf(3), true, true)
+        compose.runOnIdle {
+            pickers.deliver(0, uri)
+            assertNull(workspace.selectedSession)
+            assertTrue(workspace.sessions.isEmpty())
+        }
+        assertEquals(1, fixture.filesRelays.get())
+        assertNull(files.state.value.confirmation)
+    }
+
+    @Test fun blockedShellSwitchKeepsTheTerminalAndAnAllowedSwitchStartsAFreshShell() {
+        requireModernTerminal()
+        val session = open(DeviceTab.Terminal)
+        val terminal = requireNotNull(session.terminal)
+        val renderer = compose.runOnIdle { requireNotNull(terminal.renderer(compose.activity)) }
+        compose.waitUntil(15_000) { terminal.state.value.ready && script(renderer, "typeof window.meshTerminal") == "object" }
+        awaitOutput(renderer, FIRST_OUTPUT)
+        compose.runOnIdle { assertTrue(terminal.sendInput(COMMAND)) }
+        compose.waitUntil(10_000) { fixture.terminalInput == listOf(COMMAND) }
+        interruptAndAwaitStaleList()
+        val picker = compose.onNodeWithTag("terminal-shell")
+        picker.assertIsNotEnabled()
+        compose.runOnIdle {
+            assertFalse(workspace.selectTerminalShell(session, TerminalShell.User))
+            assertSame(session, workspace.selectedSession)
+            workspace.message = null
+        }
+        fixture.releaseNodes(MeshRights.REMOTE_CONTROL or MeshRights.NO_TERMINAL)
+        awaitCurrentList()
+        picker.assertIsNotEnabled()
+        compose.runOnIdle {
+            assertFalse(workspace.selectTerminalShell(session, TerminalShell.User))
+            assertSame(session, workspace.selectedSession)
+            workspace.message = null
+        }
+        awaitOutput(renderer, FIRST_OUTPUT)
+        interruptAndAwaitStaleList()
+        fixture.releaseNodes()
+        awaitCurrentList()
+        picker.assertIsEnabled().performClick()
+        compose.onNodeWithTag("terminal-shell-User").performClick()
+        compose.waitUntil(10_000) { fixture.terminalRelays.get() == 2 }
+        compose.runOnIdle { assertNotSame(session, workspace.selectedSession) }
+        assertEquals(listOf(COMMAND), fixture.terminalInput)
+    }
+
+    private fun requireModernTerminal() {
+        val version = runCatching { WebView.getCurrentWebViewPackage()?.versionName }.getOrNull()
+        val major = version?.substringBefore('.')?.toIntOrNull()
+        assumeFalse("The terminal renderer needs Chromium 80 or newer ($version)", major != null && major < 80)
+    }
+
+    private fun openFilesInFolder(): OpenSession {
+        val session = open(DeviceTab.Files)
+        val files = requireNotNull(session.files)
+        compose.waitUntil(10_000) { files.state.value.entries.any { it.name == FOLDER } }
+        files.open(files.state.value.entries.single { it.name == FOLDER })
+        compose.waitUntil(10_000) { files.state.value.path == FOLDER && !files.state.value.busy }
+        return session
+    }
+
     private fun open(tab: DeviceTab): OpenSession = compose.runOnIdle {
         workspace.openDevice(workspace.client.clientState.value.devices.single { it.nodeId == NODE })
         assertTrue(workspace.selectTab(tab))
@@ -261,6 +506,26 @@ class ReconnectActionsWorkspaceTest {
         return result
     }
 
+    private class PickerRegistry : ActivityResultRegistryOwner {
+        val launched = CopyOnWriteArrayList<Int>()
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I,
+                options: ActivityOptionsCompat?,
+            ) {
+                check(contract is ActivityResultContracts.OpenDocument)
+                launched += requestCode
+            }
+        }
+
+        fun deliver(index: Int, uri: Uri) = deliverCode(launched[index], uri)
+
+        fun deliverCode(requestCode: Int, uri: Uri) {
+            assertTrue(activityResultRegistry.dispatchResult(requestCode, Activity.RESULT_OK, Intent().setData(uri)))
+        }
+    }
+
+    private enum class FileReply { Normal, Hold, Invalid, Oversized }
+
     private class Fixture : AutoCloseable {
         private val server = MockWebServer()
         private val sockets = CopyOnWriteArrayList<WebSocket>()
@@ -271,6 +536,9 @@ class ReconnectActionsWorkspaceTest {
         @Volatile private var control: WebSocket? = null
         @Volatile private var terminal: WebSocket? = null
         @Volatile var refuseNextFiles = false
+        @Volatile var fileReply = FileReply.Normal
+        @Volatile var heldList: Pair<WebSocket, JSONObject>? = null
+        @Volatile var failRoute = false
         val nodesWithheld: Boolean get() = synchronized(this) { pendingNodes != null }
         val url: String get() = server.url("/").toString()
         val terminalRelays = AtomicInteger()
@@ -286,7 +554,7 @@ class ReconnectActionsWorkspaceTest {
                     val listener = when (url.encodedPath) {
                         "/control.ashx" -> controlListener()
                         "/meshrelay.ashx" -> when (url.queryParameter("p")) {
-                            "1" -> terminalListener()
+                            "1", "8" -> terminalListener()
                             "5" -> filesListener()
                             else -> return MockResponse().setResponseCode(404)
                         }
@@ -334,6 +602,10 @@ class ReconnectActionsWorkspaceTest {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val request = JSONObject(text)
                 when (request.optString("action")) {
+                    "msg" -> if (failRoute && request.optString("type") == "tunnel") {
+                        webSocket.send(JSONObject().put("action", "msg").put("responseid", request.getString("responseid"))
+                            .put("result", "No route").toString())
+                    }
                     "authcookie" -> webSocket.send("""{"action":"authcookie","cookie":"synthetic-cookie","rcookie":"synthetic-relay"}""")
                     "nodes" -> synchronized(this@Fixture) {
                         if (hold) pendingNodes = webSocket to request else publishNodes(webSocket, request)
@@ -353,7 +625,7 @@ class ReconnectActionsWorkspaceTest {
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                if (text == "1") {
+                if (text == "1" || text == "8") {
                     val output = if (number == 1) "$FIRST_OUTPUT\r\n" + (1..120).joinToString("\r\n") { "before-drop-$it" }
                     else "after-reconnect"
                     webSocket.send("$output\r\n".encodeUtf8())
@@ -390,14 +662,25 @@ class ReconnectActionsWorkspaceTest {
                 when (action) {
                     "mkdir" -> createdPaths += request.getString("path")
                     "ls" -> {
-                        val entries = JSONArray()
-                        when (request.getString("path")) {
-                            "" -> entries.put(JSONObject().put("n", FOLDER).put("t", 2))
-                            FOLDER -> if (createdPaths.contains("$FOLDER/$NEW_FOLDER")) {
-                                entries.put(JSONObject().put("n", NEW_FOLDER).put("t", 2))
+                        val dir = when (fileReply) {
+                            FileReply.Hold -> { heldList = webSocket to request; return }
+                            FileReply.Invalid -> JSONObject.NULL
+                            FileReply.Oversized -> JSONArray().apply {
+                                repeat(20_001) { put(JSONObject().put("n", "entry-$it").put("t", 3)) }
+                            }
+                            FileReply.Normal -> JSONArray().apply {
+                                when (request.getString("path")) {
+                                    "" -> put(JSONObject().put("n", FOLDER).put("t", 2))
+                                    FOLDER -> {
+                                        put(JSONObject().put("n", "old-file.bin").put("t", 3).put("s", 1))
+                                        if (createdPaths.contains("$FOLDER/$NEW_FOLDER")) {
+                                            put(JSONObject().put("n", NEW_FOLDER).put("t", 2))
+                                        }
+                                    }
+                                }
                             }
                         }
-                        webSocket.send(request.put("dir", entries).toString().encodeUtf8())
+                        webSocket.send(request.put("dir", dir).toString().encodeUtf8())
                     }
                 }
             }

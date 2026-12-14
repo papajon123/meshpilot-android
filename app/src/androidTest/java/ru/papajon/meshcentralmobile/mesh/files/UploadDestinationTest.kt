@@ -137,8 +137,8 @@ class UploadDestinationTest(private val protocol: RelayProtocol) {
         val source = FixtureDocumentsProvider.addForTest(context, ORIGINAL, replacement, true, true)
         try {
             assertEquals("content", source.scheme)
-            assertTrue(controller.prepareUpload())
-            controller.uploadChosen(source)
+            val request = requireNotNull(controller.prepareUpload())
+            controller.uploadChosen(request, source)
             val confirmation = requireNotNull(await { it.confirmation != null }.confirmation)
             assertEquals(source, confirmation.source)
             controller.confirm(ORIGINAL)
