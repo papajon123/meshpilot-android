@@ -1040,7 +1040,7 @@ class MeshCentralClient(
                 requiresSignIn = it.requiresSignIn || !allowsAutomaticSignIn(),
                 message = UiText.Resource(R.string.runtime_connecting_server),
                 lastError = null,
-                twoFactorChallenge = null,
+                twoFactorChallenge = it.twoFactorChallenge.takeIf { chatSignInRejection != null },
                 certificateFailure = null,
                 rememberedDeviceExpiresAt = null,
             )
@@ -1091,6 +1091,7 @@ class MeshCentralClient(
         submitTwoFactorCode(code, rememberDevice, null)
 
     internal fun submitTwoFactorCode(code: String, rememberDevice: Boolean, source: CredentialOperation?) {
+        if (chatSignInRejection != null && !MeshAuth.isVerificationCode(code)) return
         val username = sessionUsername ?: return
         val password = sessionPassword ?: return
         loginFrom(source, baseUrl?.toString() ?: return, username, password, code, rememberDevice, continuing = true)
@@ -1285,6 +1286,10 @@ class MeshCentralClient(
         networkAvailable = true
         invalidateChatNetworkBinding()
         relay.onNetworkAvailable()
+        if (_clientState.value.controlVerificationRequired && sessionToken == null) {
+            waitForChatVerification()
+            return
+        }
         // New chat relays must use a cookie issued on the replacement network, including its IP
         // binding. Do not wait for the old control socket's ping timeout after a network handoff.
         if (chats.any { it.state.value.active } && sessionUsername != null && !manualClose &&
@@ -1320,7 +1325,11 @@ class MeshCentralClient(
             if (socket.send(MeshControlMessages.meshes().put("tag", tag).toString())) delay(CONTROL_HANDOFF_TIMEOUT_MILLIS)
             if (controlSocket === socket && controlHandoffCheck?.tag == tag && controlConnected &&
                 !networkLossPending && !authRejected && !certificateRejected) {
-                openControlSocket(cancelPrevious = true)
+                if (chatSignInRejection == null) openControlSocket(cancelPrevious = true)
+                else {
+                    disconnectControl(manual = false, cancelSocket = true)
+                    waitForChatVerification()
+                }
             }
         }
         controlHandoffCheck = ControlHandoffCheck(socket, tag, deadline)
@@ -1357,6 +1366,12 @@ class MeshCentralClient(
         _clientState.update { it.copy(connectionState = ConnectionState.Reconnecting,
             socketConnected = false, devicesCurrent = false,
             message = UiText.Resource(R.string.reliability_waiting_network)) }
+    }
+
+    private fun waitForChatVerification() {
+        waitingForNetwork = false
+        _clientState.update { it.copy(connectionState = ConnectionState.Failed,
+            message = UiText.Resource(R.string.runtime_auth_two_factor_required)) }
     }
 
     fun onAppBackground() {
@@ -1967,8 +1982,13 @@ class MeshCentralClient(
 
     private fun closeChats() {
         chatIdentityGeneration.incrementAndGet()
-        chatSignInRejection = null
+        setChatSignInRejection(null)
         concurrentSnapshot(chats).forEach { it.close() }
+    }
+
+    private fun setChatSignInRejection(rejection: Close?) {
+        chatSignInRejection = rejection
+        _clientState.update { it.copy(chatVerificationPending = rejection != null) }
     }
 
     private fun invalidateChatNetworkBinding() {
@@ -2012,7 +2032,7 @@ class MeshCentralClient(
                     is ChatRelayAuthorization.Cookie ->
                         storeChatRelayCookie(authorization.value, isolated = true)
                     is ChatRelayAuthorization.SignInRequired ->
-                        chatSignInRejection = authorization.rejection
+                        setChatSignInRejection(authorization.rejection)
                 }
             }
             if (profile == null) applyAuthorization() else profile.whileCurrent(::applyAuthorization)
@@ -2108,10 +2128,36 @@ class MeshCentralClient(
 
     /** A user gesture hands a chat's challenge to the normal sign-in screen. */
     internal fun beginChatSignIn(chat: ChatController): Boolean {
+        if (chat !in chats || chat.state.value.phase != ChatPhase.SignInRequired) return false
+        return beginPendingChatSignIn()
+    }
+
+    /** A lost control connection can be recovered even after its originating chat is closed. */
+    internal fun beginControlSignIn(): Boolean {
+        if (!_clientState.value.controlVerificationRequired) return false
+        return beginPendingChatSignIn()
+    }
+
+    private fun beginPendingChatSignIn(): Boolean {
         val rejection = chatSignInRejection ?: return false
-        if (chat !in chats || _clientState.value.requiresSignIn ||
-            chat.state.value.phase != ChatPhase.SignInRequired) return false
-        handleClose(rejection)
+        fun begin(): Boolean {
+            val state = _clientState.value
+            if (!state.requiresSignIn || state.twoFactorChallenge == null) handleClose(rejection)
+            return true
+        }
+        val profile = profileCredentialOperation
+        return if (profile == null) begin() else profile.whileCurrent(::begin) == true
+    }
+
+    /** Leaving the code screen cancels its attempt but keeps the challenge available. */
+    internal fun cancelPendingChatSignIn(): Boolean {
+        val rejection = chatSignInRejection ?: return false
+        if (!_clientState.value.requiresSignIn) return false
+        if (signInPreparation != null || !authRejected) {
+            disconnectControl(manual = true, cancelSocket = true)
+            explicitAttemptPending = false
+            handleClose(rejection)
+        }
         return true
     }
 
@@ -2188,7 +2234,9 @@ class MeshCentralClient(
 
     internal fun cancelPreparingSignIn(source: CredentialOperation?) {
         val preparing = signInPreparation ?: return
-        if (preparing.source === source) logout(clearStoredCredentials = false, clearRememberedDevice = false)
+        if (preparing.source === source && !cancelPendingChatSignIn()) {
+            logout(clearStoredCredentials = false, clearRememberedDevice = false)
+        }
     }
 
     internal fun cancelPreparingSignIn() {
@@ -2889,7 +2937,8 @@ class MeshCentralClient(
                         if (saved != null) sessionCredentialRecord = saved
                         saved == null && !singleAttempt
                     } else false
-                    if (answeredChatSignIn && event.userId != null) chatSignInRejection = null
+                    val completedChatSignIn = answeredChatSignIn && event.userId != null
+                    if (completedChatSignIn) chatSignInRejection = null
                     if (event.userId != null) synchronized(phoneInfoLock) {
                         val first = amtConnection.login == null
                         val owner = amtConnection.login?.userId
@@ -2932,6 +2981,8 @@ class MeshCentralClient(
                         state.copy(
                             userId = event.userId ?: state.userId,
                             requiresSignIn = false,
+                            twoFactorChallenge = state.twoFactorChallenge.takeUnless { completedChatSignIn },
+                            chatVerificationPending = chatSignInRejection != null,
                             agentInstallAllowed = event.agentInstallAllowed,
                             serverName = state.serverName ?: event.name,
                             savedSignInWriteFailed = state.savedSignInWriteFailed || (saveFailed && state.requiresSignIn),
@@ -3179,7 +3230,8 @@ class MeshCentralClient(
             sessionToken = null
         }
         authRejected = failure != MeshAuthFailure.Unknown || event.cause.equals("noauth", ignoreCase = true)
-        val challenge = event.twoFactorChallenge
+        if (event.twoFactorChallenge != null && chatSignInRejection != null) chatSignInRejection = event
+        val challenge = event.twoFactorChallenge ?: chatSignInRejection?.twoFactorChallenge
         if (challenge != null) rememberCookieDays = challenge.twoFactorCookieDays
         val description = MeshAuthDiagnostics.describe(failure, challenge)
         if (authRejected) synchronized(phoneInfoLock) {

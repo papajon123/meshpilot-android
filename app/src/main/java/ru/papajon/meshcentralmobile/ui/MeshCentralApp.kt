@@ -56,6 +56,7 @@ import ru.papajon.meshcentralmobile.settings.ServerUrlValidator
 import ru.papajon.meshcentralmobile.settings.SettingsRepository
 import ru.papajon.meshcentralmobile.ui.components.MeshNavigationRail
 import ru.papajon.meshcentralmobile.ui.components.MeshNavigationBar
+import ru.papajon.meshcentralmobile.ui.components.ConnectionNotice
 import ru.papajon.meshcentralmobile.ui.screens.DevicesScreen
 import ru.papajon.meshcentralmobile.ui.screens.DeviceScreen
 import ru.papajon.meshcentralmobile.ui.screens.TerminalScreen
@@ -339,6 +340,11 @@ fun MeshCentralApp(
 
     fun profileIsCurrent() = canNavigateProfile() && recoveredAddress == null &&
         CredentialScope.matches(meshClient.configuredServerAddress, signInServer)
+
+    fun openDeviceSignIn() {
+        if (!meshClient.clientState.value.controlVerificationRequired || profileIsCurrent() &&
+            windowOperation?.whileCurrent { meshClient.beginControlSignIn() } == true) loginDismissed = false
+    }
 
     val signInVisible = !loginDismissed && !editingServer && currentDestination != AppDestination.Settings
     val signInOperation = remember(windowOperation, signInVisible) {
@@ -701,7 +707,7 @@ fun MeshCentralApp(
             onContinueWithoutSignIn = {
                 loginDismissed = true
                 signInOperation?.cancel()
-                meshClient.cancelPreparingSignIn()
+                if (!meshClient.cancelPendingChatSignIn()) meshClient.cancelPreparingSignIn()
                 workspace.cancelPendingDestinations()
             },
             onEditServer = { managingProfiles = true },
@@ -799,13 +805,24 @@ fun MeshCentralApp(
         ) { destination ->
             // The session canvas wants the whole window (its own chrome handles insets); the list
             // and settings screens keep the status bar clear.
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
                     .clipToBounds(),
             ) {
+                if (clientState.controlVerificationRequired && when (destination) {
+                    AppDestination.Devices -> sessionViewModel.selectedDeviceId != null &&
+                        (sessionViewModel.deviceTab != DeviceTab.Chat || workspace.selectedSession?.chat == null)
+                    AppDestination.Session -> !meshClient.desktopState.collectAsState().value.handshakeComplete
+                    AppDestination.Settings -> false
+                }) {
+                    ConnectionNotice(stringResource(R.string.runtime_auth_two_factor_required),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        onRetry = ::openDeviceSignIn, actionLabel = R.string.devices_sign_in_action)
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
                 key(activeProfileId) { when (destination) {
                     AppDestination.Devices -> if (sessionViewModel.selectedDeviceId == null) DevicesScreen(
                         updateBanner = updateState.candidate?.let { candidate ->
@@ -820,7 +837,7 @@ fun MeshCentralApp(
                             currentDestination = AppDestination.Session
                         },
                         onOpenSettings = { currentDestination = AppDestination.Settings },
-                        onSignIn = { loginDismissed = false },
+                        onSignIn = ::openDeviceSignIn,
                         onOpenDevice = {
                             recordRecent(it); sessionViewModel.openDevice(it)
                             // A running desktop session stays alive but does not take over the screen:
@@ -868,7 +885,7 @@ fun MeshCentralApp(
                                     R.string.devices_syncing else R.string.device_missing))
                                 info.notice?.let { Text(it.asString()) }
                                 info.error?.let { Text(it.asString()) }
-                                TextButton(onClick = {
+                                if (!clientState.controlVerificationRequired) TextButton(onClick = {
                                     if (!clientState.devicesCurrent) meshClient.retryDevices()
                                     meshClient.selectDevice(sessionViewModel.selectedDeviceId)
                                 }) { Text(stringResource(R.string.connection_retry)) }
@@ -1104,6 +1121,7 @@ fun MeshCentralApp(
                         onBackup = { managingBackup = true },
                     )
                 } }
+                }
             }
         }
         }

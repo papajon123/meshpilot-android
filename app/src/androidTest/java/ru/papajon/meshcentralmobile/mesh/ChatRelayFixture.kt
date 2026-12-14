@@ -88,6 +88,7 @@ class ChatRelayFixture(
     @Volatile var issuedAdminCookie = ADMIN_COOKIE
     @Volatile var cookieRejection = CookieRejection.Http
     @Volatile var holdAuthCookies = false
+    @Volatile var answerControlChecks = true
     @Volatile var requiredControlCode: String? = null
     @Volatile private var nodeConn = 1
     @Volatile private var admin: WebSocket? = null
@@ -256,7 +257,10 @@ class ChatRelayFixture(
                 "serverinfo" -> webSocket.send("""{"action":"serverinfo","serverinfo":{"name":"Fixture","domain":"test"}}""")
                 "meshes" -> {
                     val tag = json.optString("tag")
-                    if (tag.startsWith(MeshCentralClient.CONTROL_HANDOFF_TAG_PREFIX)) controlChecks.incrementAndGet()
+                    if (tag.startsWith(MeshCentralClient.CONTROL_HANDOFF_TAG_PREFIX)) {
+                        controlChecks.incrementAndGet()
+                        if (!answerControlChecks) return
+                    }
                     webSocket.send(JSONObject(meshesFrame(MeshRights.FULL)).put("tag", tag).toString())
                 }
                 "nodes" -> webSocket.send(nodesFrame())

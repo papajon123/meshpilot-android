@@ -1605,7 +1605,10 @@ control session and network. Recovery does not resend messages.
 An isolated sign-in that receives `tokenrequired` stops password-only attempts and leaves the
 healthy control socket in place. The user can explicitly re-enter the regular sign-in flow and
 submit a verification code. Starting that sign-in ends the old chat and interrupts its profile's
-existing connections.
+existing connections. Closing the chat preserves a healthy control connection. If control is
+lost, the device list and unavailable tools offer the same sign-in even without the old chat.
+Leaving the code form keeps the challenge available for an explicit retry. Sign-out or a profile
+change discards it.
 Fresh snapshots recheck grants/deletion, even when the agent is offline. Logout, identity/
 server/key changes, rejected authentication, revoked rights or explicit closure still close
 the relay and erase the conversation. Back only navigates; closing with history/draft requires

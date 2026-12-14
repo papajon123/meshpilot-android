@@ -343,6 +343,8 @@ class ChatClientTest {
         assertEquals(3, f.controlRequests.size)
         f.onMain { f.client.logout(clearStoredCredentials = false) }
         f.await { oldChat.state.value.phase == ChatPhase.Closed && f.liveControls.isEmpty() }
+        assertFalse(f.client.clientState.value.chatVerificationPending)
+        f.onMain { assertFalse(f.client.beginControlSignIn()) }
         f.requiredControlCode = null
         f.login()
         val fresh = f.chat()

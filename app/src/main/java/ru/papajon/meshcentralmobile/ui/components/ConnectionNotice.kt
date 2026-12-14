@@ -1,5 +1,6 @@
 package ru.papajon.meshcentralmobile.ui.components
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,7 +21,12 @@ import androidx.compose.ui.unit.dp
 import ru.papajon.meshcentralmobile.R
 
 @Composable
-internal fun ConnectionNotice(message: String, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
+internal fun ConnectionNotice(
+    message: String,
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null,
+    @StringRes actionLabel: Int = R.string.connection_retry,
+) {
     MeshCard(modifier = modifier.fillMaxWidth(), container = MaterialTheme.colorScheme.errorContainer) {
         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Outlined.CloudOff, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(24.dp))
@@ -28,7 +34,7 @@ internal fun ConnectionNotice(message: String, modifier: Modifier = Modifier, on
                 Text(message, style = MaterialTheme.typography.bodyMedium)
                 if (onRetry != null) {
                     TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.End)) {
-                        Text(stringResource(R.string.connection_retry))
+                        Text(stringResource(actionLabel))
                     }
                 }
             }
