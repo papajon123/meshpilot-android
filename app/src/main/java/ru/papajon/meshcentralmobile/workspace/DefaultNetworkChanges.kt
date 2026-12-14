@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 internal class DefaultNetworkChanges(
     initialNetwork: Network?,
     private val scope: CoroutineScope,
+    private val onLossPending: () -> Unit,
     private val onOnline: () -> Unit,
     private val onOffline: () -> Unit,
     private val onHandoff: () -> Unit,
@@ -18,6 +19,7 @@ internal class DefaultNetworkChanges(
     private var current = initialNetwork
     private var pendingLoss: Job? = null
     val isOnline: Boolean get() = current != null
+    val isLossPending: Boolean get() = pendingLoss != null
 
     override fun onAvailable(network: Network) {
         scope.launch {
@@ -42,6 +44,7 @@ internal class DefaultNetworkChanges(
                 current = null
                 onOffline()
             }
+            onLossPending()
         }
     }
 }

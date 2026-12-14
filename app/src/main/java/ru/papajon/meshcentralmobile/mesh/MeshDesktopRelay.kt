@@ -74,7 +74,9 @@ class MeshDesktopRelay(
     private var networkAvailable = true
     private var controlAvailable = true
     private var waitingForNetwork = false
-    @Volatile private var backgroundPaused = false
+    @Volatile private var screenPaused = false
+    @Volatile private var appVisible = true
+    private val playbackPaused: Boolean get() = screenPaused || !appVisible || appLocked
     private val initialisation = DesktopInitialisationTracker()
     @Volatile private var preferredDisplay: Int? = null
     @Volatile private var displayListReceived = false
@@ -109,7 +111,7 @@ class MeshDesktopRelay(
         }
 
         manualClose = false
-        backgroundPaused = false
+        screenPaused = false
         cancelReconnect()
         currentBaseUrl = baseUrl
         currentDevice = device
@@ -144,7 +146,7 @@ class MeshDesktopRelay(
         _desktopState.update {
             it.copy(connectionState = ConnectionState.Reconnecting, message = UiText.Resource(R.string.runtime_desktop_reconnecting_relay))
         }
-        openRelay()
+        openRelay(allowLocked = resetBudget)
     }
 
     fun hasActiveSession(): Boolean = currentBaseUrl != null && currentDevice != null && !manualClose
@@ -174,7 +176,12 @@ class MeshDesktopRelay(
 
     fun onControlAvailable() {
         controlAvailable = true
-        if (waitingForNetwork && hasActiveSession() && networkAvailable && !retry.exhausted) {
+        resumeWaitingRelay()
+    }
+
+    private fun resumeWaitingRelay() {
+        if (waitingForNetwork && hasActiveSession() && networkAvailable && controlAvailable &&
+            !playbackPaused && !retry.exhausted) {
             cancelReconnect()
             openRelay()
         }
@@ -188,13 +195,13 @@ class MeshDesktopRelay(
 
     /** Restore the same session after backgrounding, or reopen its relay if it disappeared. */
     fun resumeAfterBackground(controlReady: Boolean): DesktopResumeAction {
-        backgroundPaused = false
-        if (appLocked) { sendBinary(KvmInputEncoder.pause(true)); return DesktopResumeAction.None }
+        appVisible = true
+        if (playbackPaused) { sendBinary(KvmInputEncoder.pause(true)); return DesktopResumeAction.None }
         if (retry.exhausted) return DesktopResumeAction.None
         val state = _desktopState.value
         val action = DesktopResumePolicy.onForeground(
             hasSession = hasActiveSession(),
-            controlReady = controlReady,
+            controlReady = controlReady && controlAvailable,
             relaySocketOpen = relaySocket != null,
             handshakeComplete = state.connectionState == ConnectionState.Connected && state.handshakeComplete,
         )
@@ -216,7 +223,7 @@ class MeshDesktopRelay(
         val previousVersion = frameVersion
         resumeWatchdogJob = scope.launch {
             delay(RESUME_FRAME_TIMEOUT_MILLIS)
-            if (!backgroundPaused && !appLocked && relaySocket === socket && frameVersion == previousVersion) reconnect(resetBudget = false)
+            if (!playbackPaused && relaySocket === socket && frameVersion == previousVersion) reconnect(resetBudget = false)
         }
     }
 
@@ -267,22 +274,39 @@ class MeshDesktopRelay(
             if (state.remoteWidth > 0 && state.remoteHeight > 0)
                 framebuffer.apply(KvmPacket.ScreenSize(state.remoteWidth, state.remoteHeight))
         }
-        if (!locked && !backgroundPaused) restoreDisplay()
-        sendBinary(KvmInputEncoder.pause(locked || backgroundPaused))
-        if (!locked && !backgroundPaused) requestRefresh()
+        if (!playbackPaused) restoreDisplay()
+        sendBinary(KvmInputEncoder.pause(playbackPaused))
+        if (!playbackPaused) {
+            requestRefresh()
+            resumeWaitingRelay()
+        }
     }
 
-    /** Pauses the remote screen stream; used when the app goes to the background. */
+    @Synchronized fun onAppBackground() {
+        val wasPaused = playbackPaused
+        appVisible = false
+        applyPlaybackPause(wasPaused)
+    }
+
+    /** The workspace can hide the desktop even when an app window is visible. */
     @Synchronized fun setPaused(paused: Boolean): Boolean {
-        val wasPaused = backgroundPaused
-        backgroundPaused = paused
-        if (paused || appLocked) {
+        val wasPaused = playbackPaused
+        screenPaused = paused
+        return applyPlaybackPause(wasPaused)
+    }
+
+    private fun applyPlaybackPause(wasPaused: Boolean): Boolean {
+        val paused = playbackPaused
+        if (paused) {
             releaseMouseButtons()
             resumeWatchdogJob?.cancel()
         }
-        if (wasPaused && !paused && !appLocked) restoreDisplay()
-        val sent = sendBinary(KvmInputEncoder.pause(paused || appLocked))
-        if (sent && wasPaused && !paused && !appLocked) requestRefresh()
+        if (wasPaused && !paused) restoreDisplay()
+        val sent = sendBinary(KvmInputEncoder.pause(paused))
+        if (wasPaused && !paused) {
+            if (sent) requestRefresh()
+            resumeWaitingRelay()
+        }
         return sent
     }
 
@@ -406,7 +430,7 @@ class MeshDesktopRelay(
 
     private fun inputAllowed(): Boolean {
         val state = _desktopState.value
-        return relaySocket != null && protocolNumberSent && !appLocked && !backgroundPaused && !inputSuppressed && state.inputEnabled &&
+        return relaySocket != null && protocolNumberSent && !playbackPaused && !inputSuppressed && state.inputEnabled &&
             (state.device?.isAndroidAgent != true || phoneInputAllowed(state.device))
     }
 
@@ -417,10 +441,16 @@ class MeshDesktopRelay(
         return relaySocket?.send(ByteString.of(*packet)) == true
     }
 
-    private fun openRelay() {
+    private fun openRelay(allowLocked: Boolean = false) {
         val baseUrl = currentBaseUrl ?: return
         val device = currentDevice ?: return
         if (!networkAvailable || !controlAvailable) { waitForNetwork(); return }
+        // A manual reconnect retains its existing locked-stream behavior. Automatic recovery
+        // waits until the desktop can be shown, and a locked stream still blocks all input.
+        if (screenPaused || !appVisible || (appLocked && !allowLocked)) {
+            waitingForNetwork = true
+            return
+        }
         waitingForNetwork = false
 
         decoder.reset()
@@ -704,7 +734,7 @@ class MeshDesktopRelay(
         }.forEach(::sendBinary)
         restoreDisplay()
         sendBinary(KvmInputEncoder.getDisplays())
-        if (backgroundPaused || appLocked) sendBinary(KvmInputEncoder.pause(true)) else requestRefresh()
+        if (playbackPaused) sendBinary(KvmInputEncoder.pause(true)) else requestRefresh()
     }
 
     private fun handleControlJson(webSocket: WebSocket, text: String) {

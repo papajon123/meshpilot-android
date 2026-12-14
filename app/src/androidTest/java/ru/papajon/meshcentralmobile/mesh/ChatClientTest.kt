@@ -229,6 +229,36 @@ class ChatClientTest {
         assertEquals("synthetic-cookie-after-handoff", f.adminRequests.last().requestUrl!!.queryParameter("auth"))
     }
 
+    @Test fun chatRelayFailureAfterHandoffRefreshesAuthorizationWithoutReplacingHealthyControl() = fixture { f ->
+        f.login()
+        val chat = f.chat()
+        f.await { chat.state.value.phase == ChatPhase.Connected }
+        val primary = f.controls.single()
+        f.onMain { chat.setDraft("Sent before handoff"); assertTrue(chat.send()) }
+        f.await { f.browserFrames.any { JSONObject(it).optString("msg") == "Sent before handoff" } }
+        f.onMain { chat.setDraft("Unsent draft") }
+
+        f.onMain { f.client.onDefaultNetworkChanged() }
+        f.await { f.controlChecks.get() == 1 }
+        assertEquals(1, f.controls.size)
+        assertEquals(1, f.adminRequests.size)
+        assertEquals(ChatPhase.Connected, chat.state.value.phase)
+        f.requiredAdminCookie = "synthetic-cookie-after-handoff"
+        f.issuedAdminCookie = f.requiredAdminCookie
+        f.reopenBrowserAfterLoss = true
+        f.dropRelays()
+
+        f.await { f.adminRequests.size == 2 && chat.state.value.phase == ChatPhase.Connected }
+        f.await { f.liveControls == setOf(primary) }
+        assertEquals(2, f.controls.size)
+        assertTrue(f.client.clientState.value.devicesCurrent)
+        assertEquals(f.requiredAdminCookie, f.adminRequests.last().requestUrl!!.queryParameter("auth"))
+        assertEquals(listOf("Sent before handoff"), chat.state.value.messages.map { it.text })
+        assertEquals("Unsent draft", chat.state.value.draft)
+        assertEquals(1, f.chatFrames.count { JSONObject(it).optString("msg") == "Sent before handoff" })
+        assertEquals(1, f.invites.get())
+    }
+
     @Test fun returningBrowserRepairsBriefRelayLossWithoutInvite() = fixture { f ->
         f.login()
         val chat = f.chat()

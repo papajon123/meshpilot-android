@@ -239,6 +239,7 @@ class ConnectionWorkspace private constructor(private val application: Applicati
     private val defaultNetwork = DefaultNetworkChanges(
         connectivity.activeNetwork,
         scope,
+        onLossPending = { client.onDefaultNetworkLossPending() },
         onOnline = { client.onNetworkAvailable() },
         onOffline = { client.onNetworkLost() },
         onHandoff = { client.onDefaultNetworkChanged() },
@@ -308,6 +309,7 @@ class ConnectionWorkspace private constructor(private val application: Applicati
         profileLifetime = CredentialOperation()
         updateAppVisibility(force = true)
         if (!defaultNetwork.isOnline) client.onNetworkLost()
+        else if (defaultNetwork.isLossPending) client.onDefaultNetworkLossPending()
     }
 
     internal fun credentialOperation(owner: MeshCentralClient, settings: SettingsRepository,

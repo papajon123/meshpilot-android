@@ -14,6 +14,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -57,6 +59,7 @@ import org.junit.Test
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.MeshRights
+import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
 import ru.papajon.meshcentralmobile.mesh.TerminalShell
 import ru.papajon.meshcentralmobile.mesh.files.FileChange
 import ru.papajon.meshcentralmobile.mesh.files.FixtureDocumentsProvider
@@ -226,7 +229,7 @@ class ReconnectActionsWorkspaceTest {
                     "lost:$old" !in defaultNetworks ||
                         defaultNetworks.indexOf("available:$replacement") < defaultNetworks.indexOf("lost:$old"))
             }
-            compose.waitUntil("previous channel receives a health check", 4_000) { fixture.controlPings.get() == 1 }
+            compose.waitUntil("previous channel receives a health check", 4_000) { fixture.controlChecks.size == 1 }
             assertEquals(1, fixture.controlConnections.get())
             assertTrue(workspace.client.clientState.value.devicesCurrent)
             compose.waitUntil("device list becomes stale and recovery requests a fresh snapshot", 12_000) {
@@ -254,6 +257,7 @@ class ReconnectActionsWorkspaceTest {
         compose.runOnIdle { assertTrue(terminal.sendInput(COMMAND)) }
         val filesSession = openFilesInFolder()
         val files = requireNotNull(filesSession.files)
+        val groups = workspace.client.clientState.value.groups
         files.propose(FileChange.CreateDirectory)
         compose.waitUntil(5_000) { files.state.value.confirmation != null }
         files.confirm(NEW_FOLDER)
@@ -267,17 +271,18 @@ class ReconnectActionsWorkspaceTest {
             changes.onLost(old)
             changes.onAvailable(replacement)
         }
-        compose.waitUntil(5_000) { fixture.controlPings.get() == 1 }
+        compose.waitUntil(5_000) { fixture.controlChecks.size == 1 }
         compose.runOnIdle {
             changes.onLost(replacement)
             changes.onAvailable(old)
         }
-        compose.waitUntil(5_000) { fixture.controlPings.get() == 2 }
+        compose.waitUntil(5_000) { fixture.controlChecks.size == 2 }
         // A false timeout must be observable even after the second probe's deadline.
         SystemClock.sleep(5_500)
 
         compose.runOnIdle {
             assertTrue(workspace.client.clientState.value.devicesCurrent)
+            assertEquals(groups, workspace.client.clientState.value.groups)
             assertEquals(setOf(terminalSession, filesSession), workspace.sessions.toSet())
             assertSame(filesSession, workspace.selectedSession)
         }
@@ -304,7 +309,85 @@ class ReconnectActionsWorkspaceTest {
         compose.runOnIdle { changes.onAvailable(syntheticNetwork(202)) }
         awaitCurrentList()
         assertEquals(2, fixture.controlConnections.get())
-        assertEquals(0, fixture.controlPings.get())
+        assertEquals(0, fixture.controlChecks.size)
+    }
+
+    @Test fun lateMeshesAndUnsolicitedPongCannotConfirmTheLatestHandoff() {
+        val changes = networkChanges(syntheticNetwork(201))
+        fixture.silenceControl()
+        compose.runOnIdle { changes.onAvailable(syntheticNetwork(202)) }
+        compose.waitUntil(5_000) { fixture.controlChecks.size == 1 }
+        compose.runOnIdle { changes.onAvailable(syntheticNetwork(203)) }
+        compose.waitUntil(5_000) { fixture.controlChecks.size == 2 }
+        val first = fixture.controlChecks[0]
+        val latest = fixture.controlChecks[1]
+        assertSame(first.first, latest.first)
+        assertNotEquals(first.second, latest.second)
+        fixture.replyToControlCheck(first)
+        assertTrue(first.first.send("""{"action":"pong"}"""))
+        compose.waitUntil(10_000) { fixture.nodesWithheld && !workspace.client.clientState.value.devicesCurrent }
+        assertEquals(2, fixture.controlConnections.get())
+        fixture.releaseNodes()
+        awaitCurrentList()
+    }
+
+    @Test fun losingTheDefaultDuringAProbeDefersControlUntilTheNetworkReturns() {
+        val initial = syntheticNetwork(201)
+        val switched = syntheticNetwork(202)
+        val changes = networkChanges(initial)
+        fixture.silenceControl()
+        compose.runOnIdle {
+            changes.onAvailable(switched)
+            workspace.scope.launch {
+                delay(4_800)
+                changes.onLost(switched)
+            }
+        }
+        compose.waitUntil(5_000) { fixture.controlChecks.size == 1 }
+        compose.waitUntil(10_000) {
+            workspace.client.clientState.value.let { !it.devicesCurrent && !it.socketConnected }
+        }
+        assertEquals(1, fixture.controlConnections.get())
+        compose.runOnIdle { changes.onAvailable(syntheticNetwork(203)) }
+        compose.waitUntil(10_000) { fixture.nodesWithheld && !workspace.client.clientState.value.devicesCurrent }
+        fixture.releaseNodes()
+        awaitCurrentList()
+        assertEquals(2, fixture.controlConnections.get())
+    }
+
+    @Test fun hiddenDesktopWaitsForVisibilityAndCanRecoverInPassivePip() {
+        val window = Any()
+        compose.runOnIdle { workspace.appLock.onWindowStarted(window, false) }
+        try {
+            val session = open(DeviceTab.Desktop)
+            val desktop = workspace.client.desktopState
+            compose.waitUntil(10_000) { desktop.value.handshakeComplete }
+            compose.runOnIdle { workspace.appLock.onWindowStopped(window) }
+            handoffAndAwaitStaleList(newNetworkFirst = true)
+            fixture.releaseNodes()
+            awaitCurrentList()
+            assertEquals(1, fixture.desktopRelays.get())
+            assertFalse(desktop.value.handshakeComplete)
+
+            compose.runOnIdle {
+                workspace.client.setRemotePaused(true)
+                workspace.appLock.onWindowStarted(window, false)
+            }
+            assertEquals("Foreground on another screen must not reopen the desktop", 1, fixture.desktopRelays.get())
+            compose.runOnIdle {
+                workspace.appLock.onWindowStopped(window)
+                workspace.client.setRemotePaused(false)
+                workspace.appLock.onWindowStarted(window, true)
+            }
+            compose.waitUntil(10_000) { desktop.value.handshakeComplete }
+            assertSame(session, compose.runOnIdle { workspace.selectedSession })
+            assertEquals(2, fixture.controlConnections.get())
+            assertEquals(2, fixture.desktopRelays.get())
+            assertFalse(compose.runOnIdle { workspace.appLock.hasInteractiveWindow })
+            assertFalse(compose.runOnIdle { workspace.client.sendRemoteKey(65, down = true, extended = false) })
+        } finally {
+            compose.runOnIdle { workspace.appLock.onWindowStopped(window) }
+        }
     }
 
     @Test fun desktopRecoveryStillWaitsForAgentApproval() {
@@ -342,7 +425,7 @@ class ReconnectActionsWorkspaceTest {
                 val changes = networkChanges(old)
                 fixture.silenceControl()
                 compose.runOnIdle { changes.onAvailable(syntheticNetwork(202)) }
-                compose.waitUntil(5_000) { fixture.controlPings.get() == 1 }
+                compose.waitUntil(5_000) { fixture.controlChecks.size == 1 }
                 assertTrue(settings.activateProfile(newProfile))
                 compose.runOnIdle {
                     workspace.switchProfile(newProfile)
@@ -352,7 +435,7 @@ class ReconnectActionsWorkspaceTest {
                 SystemClock.sleep(5_500)
                 assertEquals(1, fixture.controlConnections.get())
                 assertEquals(1, replacement.controlConnections.get())
-                assertEquals(0, replacement.controlPings.get())
+                assertEquals(0, replacement.controlChecks.size)
                 assertEquals(newProfile, compose.runOnIdle { workspace.profileId })
                 assertTrue(workspace.client.clientState.value.devicesCurrent)
             } finally {
@@ -695,7 +778,7 @@ class ReconnectActionsWorkspaceTest {
             changes.onLost(old)
             if (!newNetworkFirst) changes.onAvailable(replacement)
         }
-        compose.waitUntil(5_000) { fixture.controlPings.get() == 1 }
+        compose.waitUntil(5_000) { fixture.controlChecks.size == 1 }
         assertEquals(1, fixture.controlConnections.get())
         assertTrue(workspace.client.clientState.value.devicesCurrent)
         compose.waitUntil(12_000) {
@@ -705,6 +788,7 @@ class ReconnectActionsWorkspaceTest {
 
     private fun networkChanges(initial: Network) = DefaultNetworkChanges(
         initial, workspace.scope,
+        onLossPending = { workspace.client.onDefaultNetworkLossPending() },
         onOnline = { workspace.client.onNetworkAvailable() },
         onOffline = { workspace.client.onNetworkLost() },
         onHandoff = { workspace.client.onDefaultNetworkChanged() },
@@ -783,7 +867,7 @@ class ReconnectActionsWorkspaceTest {
         val nodesWithheld: Boolean get() = synchronized(this) { pendingNodes != null }
         val url: String get() = server.url("/").toString()
         val controlConnections = AtomicInteger()
-        val controlPings = AtomicInteger()
+        val controlChecks = CopyOnWriteArrayList<Pair<WebSocket, String>>()
         val desktopRelays = AtomicInteger()
         val desktopConsentFlags = CopyOnWriteArrayList<Int>()
         val terminalRelays = AtomicInteger()
@@ -825,6 +909,11 @@ class ReconnectActionsWorkspaceTest {
             silentControl = checkNotNull(control)
         }
 
+        fun replyToControlCheck(probe: Pair<WebSocket, String>) {
+            val (socket, tag) = probe
+            check(socket.send(JSONObject().put("action", "meshes").put("tag", tag).put("meshes", JSONArray()).toString()))
+        }
+
         fun closeTerminal() { check(requireNotNull(terminal).close(1000, null)) }
 
         fun approveDesktop() { check(requireNotNull(waitingDesktop).send(desktopSize())) }
@@ -857,10 +946,15 @@ class ReconnectActionsWorkspaceTest {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val request = JSONObject(text)
-                if (request.optString("action") == "ping") controlPings.incrementAndGet()
+                val tag = request.optString("tag")
+                if (request.optString("action") == "meshes" && tag.startsWith(MeshCentralClient.CONTROL_HANDOFF_TAG_PREFIX)) {
+                    val check = webSocket to tag
+                    controlChecks += check
+                    if (webSocket !== silentControl) replyToControlCheck(check)
+                    return
+                }
                 if (webSocket === silentControl) return
                 when (request.optString("action")) {
-                    "ping" -> webSocket.send("""{"action":"pong"}""")
                     "msg" -> if (failRoute && request.optString("type") == "tunnel") {
                         webSocket.send(JSONObject().put("action", "msg").put("responseid", request.getString("responseid"))
                             .put("result", "No route").toString())

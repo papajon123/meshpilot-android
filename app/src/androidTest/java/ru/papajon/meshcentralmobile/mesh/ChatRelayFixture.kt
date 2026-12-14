@@ -2,6 +2,7 @@ package ru.papajon.meshcentralmobile.mesh
 
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.HostnameVerifier
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +64,8 @@ class ChatRelayFixture(initialAutoOpen: Boolean = true) : AutoCloseable {
     val chatFrames = CopyOnWriteArrayList<String>()
     val browserFrames = CopyOnWriteArrayList<String>()
     val controls = CopyOnWriteArrayList<WebSocket>()
+    val liveControls = ConcurrentHashMap.newKeySet<WebSocket>()
+    val controlChecks = AtomicInteger()
     val inviteNodeIds = CopyOnWriteArrayList<String>()
     val invites = AtomicInteger()
     val browserConnections = AtomicInteger()
@@ -202,6 +205,7 @@ class ChatRelayFixture(initialAutoOpen: Boolean = true) : AutoCloseable {
     private fun controlListener() = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             controls += webSocket
+            liveControls += webSocket
             synchronized(lock) { control = webSocket }
             // MeshCentral pushes the identity and initial snapshots; the app also asks for them.
             webSocket.send(userInfoFrame())
@@ -215,7 +219,11 @@ class ChatRelayFixture(initialAutoOpen: Boolean = true) : AutoCloseable {
             when (json.optString("action")) {
                 "userinfo" -> webSocket.send(userInfoFrame())
                 "serverinfo" -> webSocket.send("""{"action":"serverinfo","serverinfo":{"name":"Fixture","domain":"test"}}""")
-                "meshes" -> webSocket.send(meshesFrame(MeshRights.FULL))
+                "meshes" -> {
+                    val tag = json.optString("tag")
+                    if (tag.startsWith(MeshCentralClient.CONTROL_HANDOFF_TAG_PREFIX)) controlChecks.incrementAndGet()
+                    webSocket.send(JSONObject(meshesFrame(MeshRights.FULL)).put("tag", tag).toString())
+                }
                 "nodes" -> webSocket.send(nodesFrame())
                 "authcookie" -> webSocket.send(authCookieFrame())
                 "meshmessenger" -> {
@@ -231,10 +239,12 @@ class ChatRelayFixture(initialAutoOpen: Boolean = true) : AutoCloseable {
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            liveControls.remove(webSocket)
             synchronized(lock) { if (control === webSocket) control = null }
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            liveControls.remove(webSocket)
             synchronized(lock) { if (control === webSocket) control = null }
         }
     }

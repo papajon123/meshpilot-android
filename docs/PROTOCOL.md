@@ -1582,12 +1582,16 @@ message: this bounds additional parsing/history memory, not the transport's fram
 
 Agent connectivity is required only to send an invitation. The browser relay remains usable
 when the agent goes offline. A temporary control disconnect or network change preserves the
-conversation, draft and unread count. A replacement relay waits for a fresh authcookie from
-the restored control connection. The default-network tracker ignores a late onLost for the
-previous network; a network handoff refreshes control authentication and its IP-bound cookie
-only while a chat is active. Passive chat history does not tear down other tools. Every network
-handoff marks the chat cookie stale, including late cookie replies on the old control connection;
-the next explicit chat request refreshes control before a new relay can use the replacement cookie.
+conversation, draft and unread count. For an established control connection, a handoff checks
+one tagged `meshes` read without applying its result to device groups. MeshCentral echoes the
+tag on this read. A `pong` carries no tag and can arrive unsolicited.
+
+An existing chat relay can continue across a handoff. If it needs a replacement while the main
+control socket is still healthy, a short-lived sign-in on the new network verifies the same
+account and requests a fresh IP-bound `authcookie`. It closes after that exchange and leaves
+the main control connection and other tools in place. If the main control socket itself is
+replaced, its fresh cookie is used. Replies on the former network cannot overwrite the new
+authorization. A handoff alone does not open a new chat relay or send an invitation.
 Fresh snapshots recheck grants/deletion, even when the agent is offline. Logout, identity/
 server/key changes, rejected authentication, revoked rights or explicit closure still close
 the relay and erase the conversation. Back only navigates; closing with history/draft requires
