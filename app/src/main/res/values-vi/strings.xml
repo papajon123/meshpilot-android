@@ -184,7 +184,7 @@
     <string name="session_clipboard_kind_send">gửi</string>
     <string name="session_clipboard_copy_again">Sao chép lại</string>
     <string name="session_clipboard_copy_label">Bộ nhớ tạm MeshCentral</string>
-    <string name="session_clipboard_note">Máy tính chỉ phản hồi khi Mesh Agent chạy dưới dạng dịch vụ. Bộ nhớ tạm trống trên máy tính sẽ không phản hồi: ứng dụng chờ 15 giây và thông báo.</string>
+    <string name="session_clipboard_note">Ứng dụng chờ Agent phản hồi tối đa 15 giây.</string>
     <string name="session_options_title">Phiên</string>
     <string name="session_options_displays">Màn hình</string>
     <string name="session_options_all_displays">Tất cả màn hình</string>

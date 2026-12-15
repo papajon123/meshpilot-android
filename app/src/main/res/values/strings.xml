@@ -187,7 +187,7 @@
     <string name="session_clipboard_kind_send">send</string>
     <string name="session_clipboard_copy_again">Copy again</string>
     <string name="session_clipboard_copy_label">MeshCentral clipboard</string>
-    <string name="session_clipboard_note">The computer responds only while Mesh Agent runs as a service. An empty clipboard on the computer does not respond at all: the app waits 15 seconds and reports it.</string>
+    <string name="session_clipboard_note">The app waits up to 15 seconds for the agent to respond.</string>
     <string name="session_options_title">Session</string>
     <string name="session_options_displays">Displays</string>
     <string name="session_options_all_displays">All displays</string>

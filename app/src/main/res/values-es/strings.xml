@@ -186,7 +186,7 @@
     <string name="session_clipboard_kind_send">envío</string>
     <string name="session_clipboard_copy_again">Copiar de nuevo</string>
     <string name="session_clipboard_copy_label">Portapapeles de MeshCentral</string>
-    <string name="session_clipboard_note">El equipo solo responde mientras Mesh Agent se ejecuta como servicio. Un portapapeles vacío en el equipo no responde en absoluto: la app espera 15 segundos y lo indica.</string>
+    <string name="session_clipboard_note">La aplicación espera hasta 15 segundos a que responda el agente.</string>
     <string name="session_options_title">Sesión</string>
     <string name="session_options_displays">Pantallas</string>
     <string name="session_options_all_displays">Todas las pantallas</string>

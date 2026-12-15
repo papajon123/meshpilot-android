@@ -184,7 +184,7 @@
     <string name="session_clipboard_kind_send">การส่ง</string>
     <string name="session_clipboard_copy_again">คัดลอกอีกครั้ง</string>
     <string name="session_clipboard_copy_label">คลิปบอร์ด MeshCentral</string>
-    <string name="session_clipboard_note">คอมพิวเตอร์จะตอบกลับเฉพาะเมื่อ Mesh Agent ทำงานเป็นบริการ คลิปบอร์ดว่างบนคอมพิวเตอร์จะไม่ตอบกลับเลย: แอปจะรอ 15 วินาทีและแจ้งให้ทราบ</string>
+    <string name="session_clipboard_note">แอปจะรอการตอบกลับจากเอเจนต์ไม่เกิน 15 วินาที</string>
     <string name="session_options_title">เซสชัน</string>
     <string name="session_options_displays">หน้าจอ</string>
     <string name="session_options_all_displays">ทุกหน้าจอ</string>

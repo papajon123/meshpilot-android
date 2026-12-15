@@ -186,7 +186,7 @@
     <string name="session_clipboard_kind_send">ارسال</string>
     <string name="session_clipboard_copy_again">دوبارہ نقل کریں</string>
     <string name="session_clipboard_copy_label">MeshCentral کلپ بورڈ</string>
-    <string name="session_clipboard_note">کمپیوٹر صرف اسی وقت جواب دیتا ہے جب Mesh Agent بطور سروس چل رہا ہو۔ کمپیوٹر پر خالی کلپ بورڈ بالکل جواب نہیں دیتا: ایپ 15 سیکنڈ انتظار کرتی ہے اور اس کی اطلاع دیتی ہے۔</string>
+    <string name="session_clipboard_note">ایپ ایجنٹ کے جواب کے لیے زیادہ سے زیادہ 15 سیکنڈ انتظار کرتی ہے۔</string>
     <string name="session_options_title">سیشن</string>
     <string name="session_options_displays">اسکرینیں</string>
     <string name="session_options_all_displays">تمام اسکرینیں</string>

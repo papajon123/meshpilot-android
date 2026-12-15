@@ -52,7 +52,7 @@
     <string name="runtime_clipboard_rejected">L\'agente ha rifiutato la richiesta degli appunti.</string>
     <string name="runtime_clipboard_empty_response">Nella risposta manca il campo di testo degli appunti.</string>
     <string name="runtime_clipboard_received_chars">Contenuto degli appunti ricevuto. Caratteri: %1$d.</string>
-    <string name="runtime_clipboard_sent">L’agent ha confermato la richiesta. Il contenuto degli appunti non è stato verificato.</string>
+    <string name="runtime_clipboard_sent">L’agente ha confermato la richiesta. Il contenuto degli appunti non è stato verificato.</string>
     <string name="runtime_input_webview_not_ready">Il WebView remoto non è pronto.</string>
     <string name="runtime_input_text_required">Il campo è vuoto.</string>
     <string name="runtime_input_native_not_connected">Il desktop nativo non è connesso.</string>

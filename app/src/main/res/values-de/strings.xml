@@ -186,7 +186,7 @@
     <string name="session_clipboard_kind_send">Senden</string>
     <string name="session_clipboard_copy_again">Erneut kopieren</string>
     <string name="session_clipboard_copy_label">MeshCentral-Zwischenablage</string>
-    <string name="session_clipboard_note">Der Computer antwortet nur, solange Mesh Agent als Dienst läuft. Eine leere Zwischenablage auf dem Computer antwortet gar nicht: Die App wartet 15 Sekunden und meldet dies.</string>
+    <string name="session_clipboard_note">Die App wartet bis zu 15 Sekunden auf eine Antwort des Agenten.</string>
     <string name="session_options_title">Sitzung</string>
     <string name="session_options_displays">Bildschirme</string>
     <string name="session_options_all_displays">Alle Bildschirme</string>

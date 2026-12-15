@@ -186,7 +186,7 @@
     <string name="session_clipboard_kind_send">ارسال</string>
     <string name="session_clipboard_copy_again">کپی دوباره</string>
     <string name="session_clipboard_copy_label">کلیپ‌بورد MeshCentral</string>
-    <string name="session_clipboard_note">رایانه تنها زمانی پاسخ می‌دهد که Mesh Agent به‌عنوان سرویس اجرا شود. کلیپ‌بورد خالی روی رایانه اصلاً پاسخ نمی‌دهد: برنامه 15 ثانیه صبر می‌کند و این موضوع را گزارش می‌کند.</string>
+    <string name="session_clipboard_note">برنامه حداکثر ۱۵ ثانیه منتظر پاسخ عامل می‌ماند.</string>
     <string name="session_options_title">نشست</string>
     <string name="session_options_displays">صفحه‌ها</string>
     <string name="session_options_all_displays">همه صفحه‌ها</string>

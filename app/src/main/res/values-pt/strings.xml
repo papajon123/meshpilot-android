@@ -186,7 +186,7 @@
     <string name="session_clipboard_kind_send">envio</string>
     <string name="session_clipboard_copy_again">Copiar novamente</string>
     <string name="session_clipboard_copy_label">Área de transferência do MeshCentral</string>
-    <string name="session_clipboard_note">O computador só responde enquanto o Mesh Agent está em execução como serviço. Se a área de transferência do computador estiver vazia, ele não responde: o app aguarda 15 segundos e informa isso.</string>
+    <string name="session_clipboard_note">O aplicativo aguarda a resposta do agente por até 15 segundos.</string>
     <string name="session_options_title">Sessão</string>
     <string name="session_options_displays">Telas</string>
     <string name="session_options_all_displays">Todas as telas</string>

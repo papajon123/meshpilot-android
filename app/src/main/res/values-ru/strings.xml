@@ -190,7 +190,7 @@
     <string name="session_clipboard_kind_send">отправка</string>
     <string name="session_clipboard_copy_again">Скопировать снова</string>
     <string name="session_clipboard_copy_label">Буфер обмена MeshCentral</string>
-    <string name="session_clipboard_note">Компьютер отвечает, только пока Mesh Agent работает как служба. Пустой буфер обмена на компьютере не отвечает вовсе: приложение ждёт 15 секунд и\u00A0сообщает об этом.</string>
+    <string name="session_clipboard_note">Приложение ждёт ответа агента до\u00A015\u00A0секунд.</string>
     <string name="session_options_title">Сеанс</string>
     <string name="session_options_displays">Экраны</string>
     <string name="session_options_all_displays">Все экраны</string>

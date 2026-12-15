@@ -186,7 +186,7 @@
     <string name="session_clipboard_kind_send">அனுப்புதல்</string>
     <string name="session_clipboard_copy_again">மீண்டும் நகலெடு</string>
     <string name="session_clipboard_copy_label">MeshCentral கிளிப்போர்டு</string>
-    <string name="session_clipboard_note">கணினி Mesh Agent சேவையாக இயங்கும்போது மட்டுமே பதிலளிக்கும். காலியான கிளிப்போர்டு உள்ள கணினி பதிலளிக்கவே செய்யாது: பயன்பாடு 15 வினாடிகள் காத்திருந்து அதைத் தெரிவிக்கும்.</string>
+    <string name="session_clipboard_note">முகவரின் பதிலுக்காகச் செயலி அதிகபட்சம் 15 விநாடிகள் காத்திருக்கும்.</string>
     <string name="session_options_title">அமர்வு</string>
     <string name="session_options_displays">திரைகள்</string>
     <string name="session_options_all_displays">அனைத்து திரைகள்</string>

@@ -186,7 +186,7 @@
     <string name="session_clipboard_kind_send">पाठवणे</string>
     <string name="session_clipboard_copy_again">पुन्हा कॉपी करा</string>
     <string name="session_clipboard_copy_label">MeshCentral क्लिपबोर्ड</string>
-    <string name="session_clipboard_note">संगणक तेव्हाच प्रतिसाद देतो जेव्हा Mesh Agent सेवा म्हणून चालत असतो. रिकामा क्लिपबोर्ड असलेला संगणक अजिबात प्रतिसाद देत नाही: ॲप 15 सेकंद थांबते आणि हे कळवते.</string>
+    <string name="session_clipboard_note">अ‍ॅप एजंटच्या उत्तरासाठी जास्तीत जास्त १५ सेकंद थांबते.</string>
     <string name="session_options_title">सत्र</string>
     <string name="session_options_displays">स्क्रीन</string>
     <string name="session_options_all_displays">सर्व स्क्रीन</string>

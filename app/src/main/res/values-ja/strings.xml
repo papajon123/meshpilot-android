@@ -184,7 +184,7 @@
     <string name="session_clipboard_kind_send">送信</string>
     <string name="session_clipboard_copy_again">もう一度コピー</string>
     <string name="session_clipboard_copy_label">MeshCentral のクリップボード</string>
-    <string name="session_clipboard_note">コンピューターが応答するのは、Mesh Agent がサービスとして実行されている場合のみです。コンピューターのクリップボードが空の場合はまったく応答しません。アプリは 15 秒待機してその旨を通知します。</string>
+    <string name="session_clipboard_note">アプリはエージェントの応答を最大 15 秒間待ちます。</string>
     <string name="session_options_title">セッション</string>
     <string name="session_options_displays">画面</string>
     <string name="session_options_all_displays">すべての画面</string>

@@ -186,7 +186,7 @@
     <string name="session_clipboard_kind_send">भेजना</string>
     <string name="session_clipboard_copy_again">फिर से कॉपी करें</string>
     <string name="session_clipboard_copy_label">MeshCentral क्लिपबोर्ड</string>
-    <string name="session_clipboard_note">कंप्यूटर तभी जवाब देता है जब Mesh Agent सेवा के रूप में चल रहा हो। खाली क्लिपबोर्ड वाला कंप्यूटर बिल्कुल जवाब नहीं देता: ऐप 15 सेकंड प्रतीक्षा करता है और इसकी सूचना देता है।</string>
+    <string name="session_clipboard_note">ऐप एजेंट के जवाब के लिए ज़्यादा से ज़्यादा 15 सेकंड इंतज़ार करता है।</string>
     <string name="session_options_title">सेशन</string>
     <string name="session_options_displays">स्क्रीन</string>
     <string name="session_options_all_displays">सभी स्क्रीन</string>
