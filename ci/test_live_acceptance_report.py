@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from live_acceptance_report import EXPECTED, collect, failure_details, main, parse
+from live_acceptance_report import ACCESS, EXPECTED, collect, failure_details, main, parse
 
 
 class ReportTest(unittest.TestCase):
@@ -202,6 +202,26 @@ class ReportTest(unittest.TestCase):
                 f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={name}\n'
                 f'INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: {message}\n'
                 'INSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1\n')
+
+    def test_access_requires_its_own_complete_suite(self):
+        cls, methods = ACCESS['access']
+        self.assertEqual(len(set(methods)), 8)
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            (directory / 'classes.txt').write_text(f'access {cls} 0 42')
+            raw = ''.join(self.event(name, code).replace(self.cls, cls)
+                          for name in methods for code in (1, 0)) + 'INSTRUMENTATION_CODE: -1\n'
+            output = directory / 'instrument-access.txt'
+            output.write_text(raw)
+            self.assertTrue(collect(directory, ACCESS)[1])
+            self.assertFalse(collect(directory)[1])
+            output.write_text(raw.replace('INSTRUMENTATION_STATUS_CODE: 0',
+                'INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: Unexpected device rights private-data\n'
+                'INSTRUMENTATION_STATUS_CODE: -2', 1))
+            rows, passed = collect(directory, ACCESS)
+            self.assertFalse(passed)
+            self.assertEqual(rows[0]['failureDetails'], {methods[0]: 'Unexpected device rights'})
+            self.assertNotIn('private-data', json.dumps(rows))
 
     def test_missing_output_is_failure(self):
         with tempfile.TemporaryDirectory() as path:

@@ -187,24 +187,37 @@ async function sshCheck() {
 }
 
 // Separate users keep the two authenticator scenarios independent, including their first challenge.
+const roles = ['viewer', 'notify', 'ordinary', 'trusted'];
+
+// The group owner is not a site administrator. Create test accounts with the stock offline CLI.
+async function accounts() {
+  const users = {};
+  for (const role of roles) {
+    const username = 'live-' + role;
+    const password = require('node:crypto').randomBytes(24).toString('base64url');
+    const result = require('node:child_process').spawnSync(process.execPath, [pkg, '--createaccount', username], {
+      cwd: mcDir, timeout: 60000, encoding: 'utf8', env: { ...process.env, MESHCENTRAL_PASS: password },
+    });
+    if (result.status !== 0 || !/^Done/m.test(result.stdout)) throw Error('Synthetic account creation failed');
+    users[role] = { username, password };
+  }
+  writeJson('accounts.json', users);
+}
+
 async function access() {
   const crypto = require('node:crypto');
   const otp = require(require.resolve('otplib', { paths: [pkg] }));
   const certificate = new crypto.X509Certificate(fs.readFileSync(path.join(mcDir, 'meshcentral-data', 'webserver-cert-public.crt')));
   const pin = crypto.createHash('sha256').update(certificate.publicKey.export({ type: 'spki', format: 'der' })).digest('hex');
-  const fixture = { pin, authenticators: {} };
-  const admin = session();
+  const fixture = { pin, authenticators: {}, ...readJson('accounts.json') };
+  const owner = session();
   try {
-    await admin.ready;
-    for (const role of ['viewer', 'notify', 'ordinary', 'trusted']) {
-      const username = 'live-' + role;
-      const password = crypto.randomBytes(24).toString('base64url');
-      const added = await admin.call({ action: 'adduser', username, pass: password });
-      if (added.result !== 'ok') throw Error('Synthetic account creation failed');
-      const grant = await admin.call({ action: 'addmeshuser', meshid: readJson('groups.json').agentMeshId,
+    await owner.ready;
+    for (const role of roles) {
+      const { username } = fixture[role];
+      const grant = await owner.call({ action: 'addmeshuser', meshid: readJson('groups.json').agentMeshId,
         usernames: [username], meshadmin: role === 'notify' ? 256 | 16384 : 256 });
       if (grant.success !== 1 || grant.failed !== 0) throw Error('Limited group grant failed');
-      fixture[role] = { username, password };
       if (role === 'ordinary' || role === 'trusted') {
         const user = session(fixture[role]);
         try {
@@ -218,12 +231,12 @@ async function access() {
       }
     }
     writeJson('access.json', fixture);
-  } finally { admin.close(); }
+  } finally { owner.close(); }
 }
 
-const commands = { groups, agent, access, 'ssh-check': sshCheck };
+const commands = { groups, agent, accounts, access, 'ssh-check': sshCheck };
 if (!commands[command] || !mcDir || !stateDir) {
-  console.error('Usage: node provision.cjs groups|agent|access|ssh-check <mc-dir> <state-dir>');
+  console.error('Usage: node provision.cjs groups|agent|accounts|access|ssh-check <mc-dir> <state-dir>');
   process.exit(2);
 }
 commands[command]().catch(error => {

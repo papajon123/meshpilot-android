@@ -86,6 +86,9 @@ MESHCENTRAL_PASS=$server_password timeout 600 node node_modules/meshcentral --cr
 grep -q '^Done' "$logs/meshcentral-createaccount.log" || { echo "MeshCentral account creation failed"; exit 1; }
 echo "::endgroup::"
 
+if [[ ${LIVE_SUITE:-ordinary} == access ]]; then
+  node "$repo/ci/live-acceptance/provision.cjs" accounts "$mc" "$state"
+fi
 echo "::group::Start MeshCentral"
 nohup node node_modules/meshcentral > "$logs/meshcentral.log" 2>&1 &
 echo $! > "$state/meshcentral.pid"
