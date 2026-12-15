@@ -61,6 +61,8 @@ class MeshDesktopRelay(
     @Volatile private var frameVersion = 0L
     /** The agent parses the first tunnel message as the protocol; nothing binary may precede it. */
     @Volatile private var protocolNumberSent = false
+    // Unlike frameVersion, this belongs to the whole desktop session, including recovery.
+    private var displayedFrame = false
     private var manualClose = false
     private var reconnectJob: Job? = null
     private var keepAliveJob: Job? = null
@@ -99,12 +101,14 @@ class MeshDesktopRelay(
         this.relayCookie = relayCookie
     }
 
-    fun connect(baseUrl: HttpUrl, device: MeshDevice, requestConsent: Boolean = false) {
-        synchronized(this) { releaseMouseButtons() }
+    @Synchronized fun connect(baseUrl: HttpUrl, device: MeshDevice, requestConsent: Boolean = false) {
+        if (currentDevice != null) disconnect()
+        displayedFrame = false
         if (!device.canOpenNativeDesktop) {
             _desktopState.value = RemoteDesktopState(
                 connectionState = ConnectionState.Failed,
                 device = device,
+                endedBeforeFirstFrame = true,
                 message = UiText.Resource(R.string.runtime_desktop_requires_agent),
             )
             return
@@ -128,53 +132,52 @@ class MeshDesktopRelay(
         openRelay()
     }
 
-    fun reconnect(resetBudget: Boolean = true) {
+    @Synchronized fun reconnect(resetBudget: Boolean = true) {
         if (!resetBudget && retry.exhausted) return
         val baseUrl = currentBaseUrl
         val device = currentDevice
         if (baseUrl == null || device == null) return
         manualClose = false
         cancelReconnect()
-        resumeWatchdogJob?.cancel()
         stopKeepAlive()
         val previousSocket = relaySocket
-        synchronized(this) { releaseMouseButtons() }
+        releaseMouseButtons()
         relaySocket = null
         sendControlClose(previousSocket)
         previousSocket?.close(CLOSE_NORMAL, "Reconnecting desktop")
         if (resetBudget) retry.reset()
         _desktopState.update {
-            it.copy(connectionState = ConnectionState.Reconnecting, message = UiText.Resource(R.string.runtime_desktop_reconnecting_relay))
+            it.copy(connectionState = ConnectionState.Reconnecting, endedBeforeFirstFrame = false,
+                message = UiText.Resource(R.string.runtime_desktop_reconnecting_relay))
         }
         openRelay(allowWhilePaused = resetBudget)
     }
 
-    fun hasActiveSession(): Boolean = currentBaseUrl != null && currentDevice != null && !manualClose
+    @Synchronized fun hasActiveSession(): Boolean = currentBaseUrl != null && currentDevice != null && !manualClose
 
-    fun onNetworkLost() {
+    @Synchronized fun onNetworkLost() {
         networkAvailable = false
         onControlLost()
     }
 
-    fun onNetworkAvailable() {
+    @Synchronized fun onNetworkAvailable() {
         networkAvailable = true
         // Wait for the control channel's fresh authcookie before opening the relay.
     }
 
-    fun onControlLost() {
+    @Synchronized fun onControlLost() {
         controlAvailable = false
         if (!hasActiveSession() || retry.exhausted) return
         cancelReconnect()
         stopKeepAlive()
-        resumeWatchdogJob?.cancel()
         val previous = relaySocket
-        synchronized(this) { releaseMouseButtons() }
+        releaseMouseButtons()
         relaySocket = null
         previous?.cancel()
         waitForNetwork()
     }
 
-    fun onControlAvailable() {
+    @Synchronized fun onControlAvailable() {
         controlAvailable = true
         resumeWaitingRelay()
     }
@@ -194,7 +197,7 @@ class MeshDesktopRelay(
     }
 
     /** Restore the same session after backgrounding, or reopen its relay if it disappeared. */
-    fun resumeAfterBackground(controlReady: Boolean): DesktopResumeAction {
+    @Synchronized fun resumeAfterBackground(controlReady: Boolean): DesktopResumeAction {
         appVisible = true
         if (playbackPaused) { sendBinary(KvmInputEncoder.pause(true)); return DesktopResumeAction.None }
         if (retry.exhausted) return DesktopResumeAction.None
@@ -223,19 +226,22 @@ class MeshDesktopRelay(
         val previousVersion = frameVersion
         resumeWatchdogJob = scope.launch {
             delay(RESUME_FRAME_TIMEOUT_MILLIS)
-            if (!playbackPaused && relaySocket === socket && frameVersion == previousVersion) reconnect(resetBudget = false)
+            synchronized(this@MeshDesktopRelay) {
+                if (resumeWatchdogJob === coroutineContext[Job] && !playbackPaused && relaySocket === socket &&
+                    consentWaitJob == null && frameVersion == previousVersion) reconnect(resetBudget = false)
+            }
         }
     }
 
-    fun disconnect(resetState: Boolean = true) {
-        synchronized(this) { releaseMouseButtons() }
+    @Synchronized fun disconnect(resetState: Boolean = true) {
+        releaseMouseButtons()
         manualClose = true
         cancelReconnect()
-        resumeWatchdogJob?.cancel()
         stopKeepAlive()
-        sendControlClose()
-        relaySocket?.close(CLOSE_NORMAL, "Desktop session closed")
+        val previous = relaySocket
         relaySocket = null
+        sendControlClose(previous)
+        previous?.close(CLOSE_NORMAL, "Desktop session closed")
         tunnelId = null
         protocolNumberSent = false
         decoder.reset()
@@ -494,39 +500,22 @@ class MeshDesktopRelay(
         )
         relaySocket = okHttpClient.newWebSocket(
             Request.Builder().url(relayUrl).build(),
-            relayListener(device),
+            RelayListener(device),
         )
     }
 
-    /** Retire sockets on the owner's scope; preserve reader ordering for text and KVM frames. */
-    private fun relayListener(device: MeshDevice): WebSocketListener {
-        val listener = RelayListener(device)
-        fun dispatch(socket: WebSocket, action: () -> Unit) {
-            scope.launch { if (relaySocket === socket) action() }
-        }
-        return object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (relaySocket === webSocket) listener.onOpen(webSocket, response)
-            }
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                if (relaySocket === webSocket) listener.onMessage(webSocket, text)
-            }
-            // Bitmap decoding stays on OkHttp's reader thread, as before; large frames must not
-            // block input dispatch on Main. StateFlow safely publishes the resulting frame.
-            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                if (relaySocket === webSocket) listener.onMessage(webSocket, bytes)
-            }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = dispatch(webSocket) { listener.onFailure(webSocket, t, response) }
-            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = dispatch(webSocket) { webSocket.close(CLOSE_NORMAL, null) }
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dispatch(webSocket) { listener.onClosed(webSocket, code, reason) }
-        }
-    }
-
-    private inner class RelayListener(
-        private val device: MeshDevice,
-    ) : WebSocketListener() {
+    /** Check ownership and apply each event under the same lock as replacement and disconnect.
+     * Bitmap decoding stays on the reader thread. */
+    private inner class RelayListener(private val device: MeshDevice) : WebSocketListener() {
         private var opened = false
-        override fun onOpen(webSocket: WebSocket, response: Response) {
+
+        private inline fun current(socket: WebSocket, action: () -> Unit) {
+            synchronized(this@MeshDesktopRelay) {
+                if (relaySocket === socket) action()
+            }
+        }
+
+        override fun onOpen(webSocket: WebSocket, response: Response) = current(webSocket) {
             opened = true
             _desktopState.update {
                 it.copy(
@@ -538,57 +527,49 @@ class MeshDesktopRelay(
             }
         }
 
-        override fun onMessage(webSocket: WebSocket, text: String) {
+        override fun onMessage(webSocket: WebSocket, text: String) = current(webSocket) {
             handleRelayText(webSocket, text)
         }
 
-        override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) = current(webSocket) {
             handleRelayBinary(webSocket, bytes.toByteArray())
         }
 
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            if (relaySocket !== webSocket) return
-            synchronized(this@MeshDesktopRelay) { mousePresses.clear(); keyPresses.clear() }
-            relaySocket = null
-            _desktopState.update {
-                it.copy(
-                    connectionState = ConnectionState.Failed,
-                    message = MeshConnectionError.describe(t, response?.code),
-                )
-            }
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = current(webSocket) {
+            val reason = MeshConnectionError.describe(t, response?.code)
             val certificateFailure = t.serverCertificateFailure()
             if (certificateFailure != null) {
-                manualClose = true
-                cancelReconnect()
+                stopSessionWithFailure(webSocket, reason)
                 onCertificateFailure(certificateFailure)
             } else {
-                scheduleReconnect(MeshConnectionError.describe(t, response?.code),
+                endRelay(webSocket, reason,
                     ConnectionRetryPolicy.isNetworkFailure(t, response?.code, opened, networkAvailable))
             }
         }
 
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            if (relaySocket !== webSocket) return
-            synchronized(this@MeshDesktopRelay) { mousePresses.clear(); keyPresses.clear() }
-            relaySocket = null
-            if (manualClose) {
-                _desktopState.update {
-                    it.copy(
-                        connectionState = ConnectionState.Offline,
-                        message = UiText.Resource(R.string.runtime_desktop_session_finished),
-                    )
-                }
-                return
-            }
-            val serverReason = UiText.raw(reason)
-            _desktopState.update {
-                it.copy(
-                    connectionState = ConnectionState.Failed,
-                    message = serverReason ?: UiText.Resource(R.string.runtime_desktop_relay_closed),
-                )
-            }
-            scheduleReconnect(serverReason ?: UiText.Resource(R.string.runtime_desktop_relay_closed_reason))
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = current(webSocket) {
+            webSocket.close(CLOSE_NORMAL, null)
+            onClosed(webSocket, code, reason)
         }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = current(webSocket) {
+            endRelay(webSocket, UiText.raw(reason) ?: UiText.Resource(R.string.runtime_desktop_relay_closed))
+        }
+    }
+
+    private fun endRelay(socket: WebSocket, reason: UiText, networkFailure: Boolean = false) {
+        // A missing network before the upgrade is recoverable. A paired agent can silently
+        // end a desktop it cannot start, so do not prompt again on a fresh session.
+        if (!displayedFrame && !networkFailure) {
+            stopSessionWithFailure(socket, reason)
+            return
+        }
+        mousePresses.clear()
+        keyPresses.clear()
+        relaySocket = null
+        protocolNumberSent = false
+        stopKeepAlive()
+        scheduleReconnect(reason, networkFailure)
     }
 
     private fun handleRelayText(webSocket: WebSocket, text: String) {
@@ -598,7 +579,7 @@ class MeshDesktopRelay(
                 // Upstream sends options AFTER relay pairing and BEFORE the protocol number.
                 val options = AgentConsent.options(2, requestConsentForSession)?.put("type", "options")
                 if ((options != null && !webSocket.send(options.toString())) || !webSocket.send(PROTOCOL_NUMBER)) {
-                    stopSessionWithFailure(webSocket, R.string.relay_connection_failed)
+                    stopSessionWithFailure(webSocket, UiText.Resource(R.string.relay_connection_failed))
                     return
                 }
                 protocolNumberSent = true
@@ -609,7 +590,7 @@ class MeshDesktopRelay(
                         handshakeComplete = false,
                     )
                 }
-                startKeepAlive()
+                startKeepAlive(webSocket)
                 if (requestConsentForSession) startConsentTimeout(webSocket)
             }
 
@@ -618,7 +599,7 @@ class MeshDesktopRelay(
         }
     }
 
-    @Synchronized private fun handleRelayBinary(socket: WebSocket, payload: ByteArray) {
+    private fun handleRelayBinary(socket: WebSocket, payload: ByteArray) {
         streamMeter.received(payload.size)
         val packets = decoder.append(payload)
         if (packets.isEmpty()) return
@@ -660,6 +641,7 @@ class MeshDesktopRelay(
             consentWaitJob = null
         }
         if (update != null) {
+            displayedFrame = true
             frameVersion++
             if (packets.any { it is KvmPacket.Tile || it is KvmPacket.CopyRect }) streamMeter.frame()
         }
@@ -741,7 +723,13 @@ class MeshDesktopRelay(
         val json = runCatching { JSONObject(text) }.getOrNull() ?: return
         if (json.optInt("ctrlChannel") != MeshControlMessages.CTRL_CHANNEL) return
         when (json.optText("type")) {
+            "close" -> {
+                webSocket.close(CLOSE_NORMAL, null)
+                endRelay(webSocket, UiText.Resource(R.string.runtime_desktop_relay_closed))
+            }
             "console" -> when (json.optInt("msgid", -1)) {
+                0 -> if (json.optText("msg").isEmpty()) consentAccepted()
+                -1 -> if (json.opt("msg") == JSONObject.NULL) consentAccepted()
                 1 -> {
                     _desktopState.update { it.copy(connectionState = ConnectionState.LoadingRemoteDesktop,
                         message = UiText.Resource(R.string.consent_waiting)) }
@@ -749,7 +737,7 @@ class MeshDesktopRelay(
                 }
                 // msgid 2 is also how the agent reports a desktop it could not start.
                 2 -> stopSessionWithFailure(webSocket,
-                    if (consentWaitJob?.isActive == true) R.string.consent_denied else R.string.relay_agent_refused)
+                    UiText.Resource(if (consentWaitJob != null) R.string.consent_denied else R.string.relay_agent_refused))
             }
             "ping" -> webSocket.send(
                 JSONObject()
@@ -769,21 +757,23 @@ class MeshDesktopRelay(
         }
     }
 
-    private fun startKeepAlive() {
-        stopKeepAlive()
+    private fun startKeepAlive(socket: WebSocket) {
         streamMeter.reset(android.os.SystemClock.elapsedRealtime())
         statisticsJob = scope.launch {
             while (true) {
                 delay(1000)
-                val rate = streamMeter.sample(android.os.SystemClock.elapsedRealtime())
-                _desktopState.update { it.copy(bytesReceived = rate.totalBytes,
-                    bytesPerSecond = rate.bytesPerSecond, framesPerSecond = rate.framesPerSecond) }
+                synchronized(this@MeshDesktopRelay) {
+                    if (relaySocket !== socket) return@launch
+                    val rate = streamMeter.sample(android.os.SystemClock.elapsedRealtime())
+                    _desktopState.update { it.copy(bytesReceived = rate.totalBytes,
+                        bytesPerSecond = rate.bytesPerSecond, framesPerSecond = rate.framesPerSecond) }
+                }
             }
         }
         keepAliveJob = scope.launch {
             while (true) {
                 delay(KEEP_ALIVE_INTERVAL_MILLIS)
-                val socket = relaySocket ?: break
+                if (relaySocket !== socket) break
                 val sent = socket.send(
                     JSONObject()
                         .put("ctrlChannel", MeshControlMessages.CTRL_CHANNEL)
@@ -797,6 +787,8 @@ class MeshDesktopRelay(
     }
 
     private fun stopKeepAlive() {
+        resumeWatchdogJob?.cancel()
+        resumeWatchdogJob = null
         consentWaitJob?.cancel()
         consentWaitJob = null
         statisticsJob?.cancel()
@@ -806,26 +798,38 @@ class MeshDesktopRelay(
         keepAliveJob = null
     }
 
+    private fun consentAccepted() {
+        val deadline = consentWaitJob ?: return
+        deadline.cancel()
+        consentWaitJob = null
+        _desktopState.update { it.copy(message = UiText.Resource(R.string.runtime_desktop_agent_connected)) }
+        // A foreground refresh may have exhausted its six seconds while the prompt was up.
+        if (resumeWatchdogJob != null && !playbackPaused) watchForFreshFrame()
+    }
+
     private fun startConsentTimeout(socket: WebSocket) {
-        if (consentWaitJob?.isActive == true) return
+        if (consentWaitJob != null) return
         consentWaitJob = scope.launch {
             delay(consentTimeoutMillis)
-            if (relaySocket === socket) stopSessionWithFailure(socket, R.string.consent_timeout)
+            synchronized(this@MeshDesktopRelay) {
+                if (relaySocket === socket && consentWaitJob === coroutineContext[Job]) {
+                    stopSessionWithFailure(socket, UiText.Resource(R.string.consent_timeout))
+                }
+            }
         }
     }
 
-    private fun stopSessionWithFailure(socket: WebSocket, message: Int) {
+    private fun stopSessionWithFailure(socket: WebSocket, message: UiText) {
         if (relaySocket !== socket) return
         manualClose = true
         cancelReconnect()
-        resumeWatchdogJob?.cancel()
         stopKeepAlive()
-        synchronized(this) { releaseMouseButtons() }
+        releaseMouseButtons()
         relaySocket = null
         protocolNumberSent = false
         socket.cancel()
         _desktopState.update { it.copy(connectionState = ConnectionState.Failed,
-            handshakeComplete = false, message = UiText.Resource(message)) }
+            handshakeComplete = false, endedBeforeFirstFrame = !displayedFrame, message = message) }
     }
 
     private fun sendControlClose(socket: WebSocket? = relaySocket) {
@@ -873,9 +877,11 @@ class MeshDesktopRelay(
         if (!networkAvailable || !controlAvailable) { reconnectJob = null; return }
         reconnectJob = scope.launch {
             delay(backoff)
-            if (manualClose) return@launch
-            if (currentBaseUrl != baseUrl || currentDevice?.nodeId != device.nodeId) return@launch
-            openRelay()
+            synchronized(this@MeshDesktopRelay) {
+                if (reconnectJob !== coroutineContext[Job] || manualClose) return@launch
+                if (currentBaseUrl != baseUrl || currentDevice?.nodeId != device.nodeId) return@launch
+                openRelay()
+            }
         }
     }
 

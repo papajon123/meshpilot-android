@@ -397,6 +397,25 @@ class ReconnectActionsWorkspaceTest {
         }
     }
 
+    @Test fun refusedDesktopShowsTheReasonAndAnotherSessionCanTakeItsSlot() {
+        fixture.holdDesktopApproval = true
+        val other = open(DeviceTab.Files)
+        val desktop = open(DeviceTab.Desktop)
+        compose.waitUntil(10_000) {
+            workspace.client.desktopState.value.message == UiText.Resource(R.string.consent_waiting)
+        }
+        fixture.denyDesktop()
+        compose.waitUntil(10_000) { desktop !in workspace.sessions }
+        compose.runOnIdle {
+            assertEquals(UiText.Resource(R.string.consent_denied), workspace.message)
+            assertEquals(listOf(other), workspace.sessions)
+            assertNotNull(workspace.admitSession("node//replacement|Files") {
+                OpenSession("node//replacement|Files", "node//replacement", "Replacement", DeviceTab.Files)
+            })
+            assertEquals(2, workspace.sessions.size)
+        }
+    }
+
     @Test fun desktopRecoveryStillWaitsForAgentApproval() {
         val originalConsent = settings.currentRequestUserConsent()
         try {
@@ -923,6 +942,10 @@ class ReconnectActionsWorkspaceTest {
         }
 
         fun closeTerminal() { check(requireNotNull(terminal).close(1000, null)) }
+
+        fun denyDesktop() {
+            check(requireNotNull(waitingDesktop).send("""{"ctrlChannel":"102938","type":"console","msgid":2}"""))
+        }
 
         fun approveDesktop() { check(requireNotNull(waitingDesktop).send(desktopSize())) }
 
