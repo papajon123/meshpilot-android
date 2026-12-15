@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -50,7 +51,8 @@ class LiveSessionAcceptanceTest {
     private lateinit var vault: SecureVault
     private lateinit var client: MeshCentralClient
     private val localFiles = mutableListOf<File>()
-    private val remoteFiles = mutableListOf<Pair<RelayProtocol, String>>()
+    private val testDirectory = "$TEST_DIRECTORY/android-live-${UUID.randomUUID()}"
+    private var remoteCleanup: Pair<RelayProtocol, String>? = null
     private val connections = mutableListOf<RelayConnection>()
     private val controllers = mutableListOf<FilesController>()
     private var diagnosticFiles: FilesController? = null
@@ -116,12 +118,9 @@ class LiveSessionAcceptanceTest {
             try {
                 controllers.forEach { it.close() }
                 connections.forEach { it.close() }
-                if (remoteFiles.isNotEmpty()) safeRun {
-                    stage = "remove only this test's fixture files"
-                    for ((protocol, files) in remoteFiles.groupBy({ it.first }, { it.second })) {
-                        val paths = files.map { "$TEST_DIRECTORY/$it" }
-                        assertTrue("Cleanup path escaped its fixture directory", files.all { it.startsWith("android-live-") && '/' !in it && '\\' !in it })
-                        val script = "import pathlib\nfor p in ${JSONObject.quote(paths.joinToString("\n"))}.splitlines():\n pathlib.Path(p).unlink(missing_ok=True)"
+                remoteCleanup?.let { (protocol, script) ->
+                    safeRun {
+                        stage = "remove fixture files and verify no leftovers"
                         runPython(protocol, script)
                     }
                 }
@@ -156,22 +155,31 @@ class LiveSessionAcceptanceTest {
     private suspend fun exerciseFiles(sftp: Boolean) {
         val terminalProtocol = if (sftp) RelayProtocol.SshTerminal else RelayProtocol.AgentTerminal
         val fileProtocol = if (sftp) RelayProtocol.SshFiles else RelayProtocol.AgentFiles
-        val prefix = "android-live-${UUID.randomUUID().toString().replace("-", "")}-"
-        val markerName = prefix + "маркер.txt"
-        val emptyName = prefix + "empty.bin"
-        val exactName = prefix + "exact.bin"
-        val uploadName = prefix + "upload-юникод.bin"
-        val names = listOf(markerName, emptyName, exactName, uploadName)
-        names.forEach { remoteFiles += terminalProtocol to it }
+        val markerName = "маркер.txt"
+        val emptyName = "empty.bin"
+        val exactName = "exact.bin"
+        val uploadName = "upload-юникод.bin"
+        val probeName = "проверка-'\".txt"
+        val names = listOf(markerName, emptyName, exactName, uploadName, probeName)
+        val paths = fixturePaths(names)
         val markerBytes = "isolated Android fixture marker\n".toByteArray(Charsets.UTF_8)
         val marker64 = Base64.encodeToString(markerBytes, Base64.NO_WRAP)
-        stage = "$fileProtocol seed owned fixture files"
+        stage = "$fileProtocol reserve a private fixture directory"
         runPython(terminalProtocol, """
-            import pathlib, base64
-            root = pathlib.Path('$TEST_DIRECTORY')
-            (root / '$markerName').write_bytes(base64.b64decode('$marker64'))
-            (root / '$emptyName').write_bytes(b'')
-            (root / '$exactName').write_bytes(bytes((i % 256 for i in range(16380))))
+            import pathlib
+            parent = pathlib.Path('$TEST_DIRECTORY')
+            if parent.resolve(strict=True) != parent:
+                raise ValueError()
+            pathlib.Path('$testDirectory').mkdir(mode=0o700)
+        """.trimIndent())
+        remoteCleanup = terminalProtocol to cleanupScript(paths)
+        stage = "$fileProtocol seed owned fixture files"
+        runPython(terminalProtocol, paths + "\n" + """
+            marker, empty, exact, upload, probe = files
+            marker.write_bytes(base64.b64decode('$marker64'))
+            empty.write_bytes(b'')
+            exact.write_bytes(bytes((i % 256 for i in range(16380))))
+            probe.touch(exist_ok=False)
         """.trimIndent())
 
         val connection = create(fileProtocol)
@@ -184,8 +192,8 @@ class LiveSessionAcceptanceTest {
         }
         stage = "$fileProtocol initial directory"
         await { files.state.value.connected && !files.state.value.busy }
-        files.browse(TEST_DIRECTORY)
-        await { files.state.value.connected && !files.state.value.busy && files.state.value.path == TEST_DIRECTORY }
+        files.browse(testDirectory)
+        await { files.state.value.connected && !files.state.value.busy && files.state.value.path == testDirectory }
         assertTrue("Owned marker missing from live directory response", files.state.value.entries.any { it.name == markerName })
 
         downloadAndCheck(files, markerName, markerBytes, "$fileProtocol marker download")
@@ -211,6 +219,46 @@ class LiveSessionAcceptanceTest {
         downloadAndCheck(files, uploadName, payload, "$fileProtocol independent upload readback")
     }
 
+    // Transport paths as data. Android JSON can escape slashes, which Python literals preserve.
+    private fun fixturePaths(names: List<String>): String {
+        require(names.all { it.isNotBlank() && it !in setOf(".", "..") && '/' !in it && '\\' !in it })
+        val json = JSONArray(names.map { "$testDirectory/$it" }).toString()
+        val encoded = Base64.encodeToString(json.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        return """
+            import base64, json, pathlib
+            root = pathlib.Path('$testDirectory')
+            files = [pathlib.Path(p) for p in json.loads(base64.b64decode('$encoded'))]
+            if root.resolve(strict=True) != root or any(p.parent != root for p in files):
+                raise ValueError()
+        """.trimIndent()
+    }
+
+    private fun cleanupScript(paths: String) = paths + "\n" + """
+        class Leftovers(Exception):
+            pass
+
+        def verify_empty():
+            remaining = set(root.iterdir())
+            if remaining:
+                raise Leftovers(remaining)
+
+        # Keep the quoted probe until the same check used below detects exactly that file.
+        for path in files[:-1]:
+            path.unlink(missing_ok=True)
+        probe = files[-1]
+        try:
+            verify_empty()
+        except Leftovers as error:
+            if error.args[0] != {probe}:
+                raise
+        else:
+            raise RuntimeError()
+        finally:
+            probe.unlink(missing_ok=True)
+        verify_empty()
+        root.rmdir()
+    """.trimIndent()
+
     private suspend fun downloadAndCheck(files: FilesController, name: String, expected: ByteArray, description: String) {
         stage = "$description refresh"
         // Reset the previous completion message before waiting for the next operation's completion.
@@ -220,7 +268,7 @@ class LiveSessionAcceptanceTest {
         }
         stage = description
         val destination = localFile()
-        files.download("$TEST_DIRECTORY/$name", name, Uri.fromFile(destination))
+        files.download("$testDirectory/$name", name, Uri.fromFile(destination))
         await {
             files.state.value.connected && !files.state.value.busy &&
                 files.state.value.message == UiText.resource(R.string.files_download_complete)
@@ -275,14 +323,17 @@ class LiveSessionAcceptanceTest {
             }
             val markerId = UUID.randomUUID().toString().replace("-", "")
             val marker = "MC_ANDROID_$markerId"
+            val failed = "MC_FAILED_$markerId"
             val encoded = Base64.encodeToString(script.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-            val command = "python3 -c \"import base64;exec(base64.b64decode('$encoded'))\" && printf 'MC_ANDROID_%s\\n' '$markerId'\r"
+            val command = "python3 -c \"import base64;exec(base64.b64decode('$encoded'))\" " +
+                "&& printf 'MC_ANDROID_%s\\n' '$markerId' || printf 'MC_FAILED_%s\\n' '$markerId'\r"
             val accepted = if (protocol == RelayProtocol.SshTerminal) relay.sendText("~$command") else relay.sendBinary(command.toByteArray(Charsets.UTF_8))
             assertTrue("Terminal command was not accepted by the socket", accepted)
             withTimeout(30_000) {
                 val output = StringBuilder()
                 while (!output.contains(marker)) {
                     output.append(text(frames.receive()))
+                    check(!output.contains(failed))
                     assertTrue("Fixture terminal exceeded output bound", output.length <= 65_536)
                 }
             }
