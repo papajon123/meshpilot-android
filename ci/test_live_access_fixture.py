@@ -1,0 +1,37 @@
+"""Contract for the disposable runner's loopback bootstrap."""
+import importlib.util
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+
+path = Path(__file__).parent / 'live-acceptance' / 'fixture_service.py'
+spec = importlib.util.spec_from_file_location('fixture_service', path)
+fixture = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fixture)
+
+
+class AccessFixtureTest(unittest.TestCase):
+    def routes(self, config):
+        handler = fixture.live_handler(config)
+        with patch.object(handler, 'dispatch') as dispatch:
+            handler.do_GET(handler.__new__(handler))
+        return dispatch.call_args.args[0]
+
+    def test_access_does_not_expose_seeds_or_owner(self):
+        config = {'liveFixture': {'owner': True}, 'access': {
+            'viewer': {}, 'authenticators': {'ordinary': 'first', 'trusted': 'second'},
+        }}
+        routes = self.routes(config)
+        self.assertEqual(set(routes), {('GET', '/' + key) for key in ('access', 'ordinary', 'trusted')})
+        self.assertEqual(routes['GET', '/access'](), {'viewer': {}})
+        with patch.object(fixture, 'current_code') as generate:
+            routes['GET', '/ordinary']()
+            generate.assert_called_once_with('first')
+            routes['GET', '/trusted']()
+            generate.assert_called_with('second')
+
+    def test_ordinary_has_no_access_endpoints(self):
+        routes = self.routes({'liveFixture': {'ordinary': True}})
+        self.assertEqual(set(routes), {('GET', '/fixture')})
+        self.assertEqual(routes['GET', '/fixture'](), {'ordinary': True})

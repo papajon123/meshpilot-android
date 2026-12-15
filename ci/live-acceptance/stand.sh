@@ -86,6 +86,9 @@ MESHCENTRAL_PASS=$server_password timeout 600 node node_modules/meshcentral --cr
 grep -q '^Done' "$logs/meshcentral-createaccount.log" || { echo "MeshCentral account creation failed"; exit 1; }
 echo "::endgroup::"
 
+if [[ ${LIVE_SUITE:-ordinary} == access ]]; then
+  node "$repo/ci/live-acceptance/provision.cjs" accounts "$mc" "$state"
+fi
 echo "::group::Start MeshCentral"
 nohup node node_modules/meshcentral > "$logs/meshcentral.log" 2>&1 &
 echo $! > "$state/meshcentral.pid"
@@ -104,6 +107,9 @@ cd "$repo"
 
 echo "::group::Device groups and SSH devices"
 node ci/live-acceptance/provision.cjs groups "$mc" "$state"
+if [[ ${LIVE_SUITE:-ordinary} == access ]]; then
+  node ci/live-acceptance/provision.cjs access "$mc" "$state"
+fi
 echo "::endgroup::"
 
 echo "::group::Linux Mesh Agent"
@@ -186,13 +192,17 @@ config = {
         "testDirectory": "/tmp/mesh-fixture",
     },
 }
+if os.environ.get("LIVE_SUITE") == "access":
+    config["access"] = json.load(open(os.path.join(state, "access.json"), encoding="utf-8"))
+    config["access"]["node"] = agent["agentNodeId"]
 with open(os.path.join(state, "fixture-config.json"), "x", encoding="utf-8") as handle:
     json.dump(config, handle)
 PYTHON
+bootstrap=fixture
+if [[ ${LIVE_SUITE:-ordinary} == access ]]; then bootstrap=access; fi
 nohup python3 -I ci/live-acceptance/fixture_service.py --config "$state/fixture-config.json" > "$logs/fixture-service.log" 2>&1 &
 echo $! > "$state/fixture.pid"
-for _ in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:19857/fixture && break; sleep 1; done
-curl -sf -o /dev/null http://127.0.0.1:19857/fixture
+timeout 60s curl -sf --retry-connrefused --retry 59 --retry-delay 1 -o /dev/null "http://127.0.0.1:19857/$bootstrap"
 node ci/live-acceptance/provision.cjs ssh-check "$mc" "$state"
 echo "::endgroup::"
 

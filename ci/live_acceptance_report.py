@@ -24,6 +24,13 @@ EXPECTED = {
         'transferQueueUploadsContentUrisAndVerifiesReadback',
     )),
 }
+ACCESS = {
+    'access': (PREFIX + 'mesh.LiveAccessAcceptanceTest', (
+        'viewOnlyProcesses', 'viewOnlyServices', 'viewOnlyClipboardRead', 'viewOnlyClipboardWriteExplainsDenial',
+        'viewOnlyMessageActionUnavailable', 'limitedNotificationAcknowledged',
+        'ordinaryAuthenticatorSignIn', 'rememberedAuthenticatorSignIn',
+    )),
+}
 TERMINAL = {0: 'passed', -1: 'error', -2: 'failed', -3: 'skipped', -4: 'skipped'}
 FAILURE_UNAVAILABLE = 'failure reason unavailable (raw output not exported)'
 WORKSPACE_READINESS_CONDITIONS = (
@@ -176,7 +183,7 @@ def failure_details(output, class_name, methods):
     return details, readiness
 
 
-def collect(directory):
+def collect(directory, expected=EXPECTED):
     directory = Path(directory)
     rows = []
     complete = True
@@ -184,7 +191,7 @@ def collect(directory):
         class_lines = (directory / 'classes.txt').read_text().splitlines()
     except OSError:
         class_lines = []
-    for label, (class_name, methods) in EXPECTED.items():
+    for label, (class_name, methods) in expected.items():
         try:
             raw = (directory / f'instrument-{label}.txt').read_text(errors='replace')
         except OSError:
@@ -200,7 +207,7 @@ def collect(directory):
         rows.append({'class': class_name, 'durationSeconds': duration, 'commandSucceeded': command_ok,
                      'instrumentationFinished': ended, 'tests': statuses,
                      'failureDetails': details, 'readinessDetails': readiness})
-    return rows, complete and len(class_lines) == len(EXPECTED)
+    return rows, complete and len(class_lines) == len(expected)
 
 
 def safe_version(value):
@@ -215,8 +222,10 @@ def main():
     parser.add_argument('--versions', type=Path, required=True)
     parser.add_argument('--summary', type=Path, required=True)
     parser.add_argument('--report', type=Path, required=True)
+    parser.add_argument('--suite', choices=('ordinary', 'access'), default='ordinary')
     args = parser.parse_args()
-    rows, success = collect(args.results)
+    access = args.suite == 'access'
+    rows, success = collect(args.results, ACCESS if access else EXPECTED)
     versions = {}
     try:
         data = json.loads(args.versions.read_text())
@@ -235,7 +244,8 @@ def main():
         success = False
     success &= all(versions.get(key, 'unavailable') != 'unavailable' for key in ('meshcentral', 'agentRelease', 'fingerprint', 'webview')) and versions.get('sdk') == '35'
     counts = Counter(status for row in rows for status in row['tests'].values())
-    lines = ['## Live acceptance (ordinary authorized scenarios)', '',
+    title = 'limited rights and 2FA' if access else 'ordinary authorized scenarios'
+    lines = [f'## Live acceptance ({title})', '',
              f"**{'PASS' if success else 'FAIL'}** — {counts['passed']}/{sum(counts.values())} passed; "
              f"{counts['skipped']} skipped; {counts['failed'] + counts['error']} failed/error; "
              f"{counts['not run'] + counts['incomplete/duplicate']} missing/incomplete.", '',
@@ -258,7 +268,10 @@ def main():
                 first = sample['firstObservedMs']
                 last = sample['lastObserved']
                 lines.append(f"| {label} | {'unknown' if last is None else str(last).lower()} | {'not observed' if first is None else first} |")
-    lines += ['', 'Excluded: SFTP denial/hazard scenarios, limited server rights, 2FA, real computers and physical phones.', '']
+    if access:
+        lines += ['', 'Control client and action gates only. No UI, notification delivery, physical devices or ordinary suite.', '']
+    else:
+        lines += ['', 'Excluded: SFTP denial/hazard scenarios, limited server rights, 2FA, real computers and physical phones.', '']
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps({'success': success, 'versions': versions, 'classes': rows, 'counts': dict(counts)}, indent=2) + '\n')
     with args.summary.open('a') as handle:
