@@ -497,16 +497,18 @@ class ConnectionWorkspace private constructor(private val application: Applicati
             return false
         }
         val id = "${device.nodeId}|Desktop"
-        if (registry.admit(id) {
+        val session = registry.admit(id) {
             client.connectDesktop(device)
             OpenSession(id, device.nodeId, device.name, DeviceTab.Desktop, onClose = client::disconnectDesktop)
-        } == null) { message = UiText.resource(R.string.workspace_capacity); return false }
+        } ?: run { message = UiText.resource(R.string.workspace_capacity); return false }
         // The same computer's desktop slot may hold an Intel AMT session; the agent desktop replaces it.
         if (client.desktopState.value.transport == ru.papajon.meshcentralmobile.mesh.DesktopTransport.IntelAmt) {
             refusalWatchers.remove(id)?.cancel()
             client.connectDesktop(device)
         }
-        return showDesktop(device)
+        showDesktop(device)
+        watchRefusal(session)
+        return registry.get(id) === session
     }
 
     /** Intel AMT KVM uses the desktop slot and screen; it replaces an agent desktop of the same computer. */
@@ -603,12 +605,15 @@ class ConnectionWorkspace private constructor(private val application: Applicati
     private val refusalWatchers = mutableMapOf<String, Job>()
 
     /**
-     * A terminal or file session that the computer ended before it ever worked (see [SessionRefusal])
+     * An Agent session that the computer ended before it ever worked (see [SessionRefusal])
      * cannot recover. Close it so it stops holding one of the two session slots, and tell the user why.
      * A session that worked and then ended stays for an explicit reconnect.
      */
     private fun watchRefusal(session: OpenSession) {
         val refusals: Flow<ru.papajon.meshcentralmobile.localization.UiText?> = when {
+            session.tab == DeviceTab.Desktop -> client.desktopState.map {
+                if (it.endedBeforeFirstFrame && it.device?.nodeId == session.nodeId) it.message else null
+            }
             session.terminal != null -> session.terminal.state.map { SessionRefusal.of(it) }
             session.files != null -> session.files.state.map { SessionRefusal.of(it) }
             else -> return

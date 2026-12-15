@@ -328,6 +328,8 @@ data class RemoteDesktopState(
     val frameVersion: Long = 0L,
     val rttMillis: Long? = null,
     val handshakeComplete: Boolean = false,
+    /** A terminal Agent failure before this session ever displayed a frame, across relay changes. */
+    val endedBeforeFirstFrame: Boolean = false,
     val displays: List<Int> = emptyList(),
     val selectedDisplay: Int? = null,
     val displayGeometry: List<DisplayInfo> = emptyList(),

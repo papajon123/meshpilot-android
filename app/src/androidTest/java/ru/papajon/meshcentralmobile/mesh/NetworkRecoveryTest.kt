@@ -25,7 +25,12 @@ import java.util.concurrent.TimeUnit
 class NetworkRecoveryTest {
     private val serverSockets = ConcurrentHashMap.newKeySet<WebSocket>()
 
-    @Test fun foregroundBeforeNetworkRecoveryResumesTheDesktopStream() = withClient { client, server ->
+    @Test fun foregroundBeforeNetworkRecoveryResumesTheDesktopStream() = recoverDesktop(waitForConsent = false)
+
+    @Test fun consentDuringForegroundRecoveryOutlastsTheFrameWatchdog() = recoverDesktop(waitForConsent = true)
+
+    private fun recoverDesktop(waitForConsent: Boolean) = withClient { client, server ->
+        val prompt = java.util.concurrent.LinkedBlockingQueue<WebSocket>()
         val relayConnections = java.util.concurrent.atomic.AtomicInteger()
         val recoveredPackets = java.util.concurrent.ConcurrentLinkedQueue<ByteArray>()
         server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
@@ -50,7 +55,11 @@ class NetworkRecoveryTest {
                 return webSocketResponse(object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send("c") }
                     override fun onMessage(webSocket: WebSocket, text: String) {
-                        if (text == "2") webSocket.send(okio.ByteString.of(0, 7, 0, 8, 0, 16, 0, 16))
+                        if (text != "2") return
+                        if (waitForConsent && generation >= 2) {
+                            webSocket.send("""{"ctrlChannel":"102938","type":"console","msgid":1}""")
+                            prompt.add(webSocket)
+                        } else webSocket.sendDesktopFrame()
                     }
                     override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
                         if (generation >= 2) recoveredPackets.add(bytes.toByteArray())
@@ -64,14 +73,23 @@ class NetworkRecoveryTest {
         client.login(server.url("/").toString(), "fixture", "fixture-password")
         await(5000) { client.clientState.value.devicesCurrent }
         onMain { client.connectDesktop(fixtureDevice()) }
-        await(5000) { client.desktopState.value.handshakeComplete }
+        await(5000) { client.desktopState.value.hasFrame }
         onMain {
             client.onAppBackground()
             client.onNetworkLost()
             client.onAppForeground()
             client.onNetworkAvailable()
         }
-        await(5000) { relayConnections.get() >= 2 && client.desktopState.value.handshakeComplete }
+        if (waitForConsent) {
+            val recovered = requireNotNull(prompt.poll(5, TimeUnit.SECONDS))
+            assertNull("Only one consent request while waiting", prompt.poll(7, TimeUnit.SECONDS))
+            assertEquals(2, relayConnections.get())
+            assertFalse(client.desktopState.value.handshakeComplete)
+            assertTrue(recovered.send("""{"ctrlChannel":"102938","type":"console","msgid":0,"msg":null}"""))
+            recovered.sendDesktopFrame()
+        }
+        await(5000) { relayConnections.get() >= 2 && client.desktopState.value.hasFrame }
+        assertEquals(2, relayConnections.get())
         await(5000) { recoveredPackets.any { it.contentEquals(KvmInputEncoder.refresh()) } }
         assertFalse("Foreground recovery must not leave the desktop paused",
             recoveredPackets.any { it.contentEquals(KvmInputEncoder.pause(true)) })
@@ -135,7 +153,7 @@ class NetworkRecoveryTest {
         server.enqueue(webSocketResponse(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send("c") }
             override fun onMessage(webSocket: WebSocket, text: String) {
-                if (text == "2") webSocket.send(okio.ByteString.of(0, 7, 0, 8, 0, 16, 0, 16))
+                if (text == "2") webSocket.sendDesktopFrame()
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 // Complete the close handshake so fixture shutdown does not race its open socket.
@@ -144,12 +162,21 @@ class NetworkRecoveryTest {
         }))
         val url = server.url("/")
         onMain { relay.connect(url, fixtureDevice()) }
-        await(105_000) { relay.desktopState.value.handshakeComplete }
+        await(105_000) { relay.desktopState.value.hasFrame }
         assertEquals(ConnectionState.Connected, relay.desktopState.value.connectionState)
         assertEquals(0, relay.desktopState.value.attempt)
     }
 
-    @Test fun desktopServerClosuresStopAfterFiveRetries() = withRelay { relay, server ->
+    @Test fun desktopServerClosuresAfterAFrameStopAfterFiveRetries() = withRelay { relay, server ->
+        server.enqueue(webSocketResponse(object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send("c") }
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (text == "2") {
+                    webSocket.sendDesktopFrame()
+                    webSocket.close(1000, null)
+                }
+            }
+        }))
         repeat(10) { server.enqueue(webSocketResponse(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.close(1000, "fixture refusal") }
         })) }
