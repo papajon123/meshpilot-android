@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">संगणकाकडून क्लिपबोर्डची वाट पाहत आहे.</string>
     <string name="runtime_clipboard_sending">संगणकाच्या क्लिपबोर्डवर मजकूर पाठवत आहे.</string>
     <string name="runtime_control_channel_not_connected">नियंत्रण चॅनेल कनेक्ट केलेले नाही.</string>
-    <string name="runtime_clipboard_fetch_timeout">एजंटने क्लिपबोर्ड विनंतीला उत्तर दिले नाही: संगणक ऑफलाइन आहे किंवा क्लिपबोर्ड रिकामा आहे.</string>
+    <string name="runtime_clipboard_fetch_timeout">एजंटने क्लिपबोर्ड विनंतीला उत्तर दिले नाही.</string>
     <string name="runtime_clipboard_send_unconfirmed">एजंटने क्लिपबोर्ड अद्यतनाची पुष्टी केली नाही.</string>
     <string name="runtime_clipboard_received">क्लिपबोर्ड मिळाला.</string>
     <string name="runtime_clipboard_rejected">एजंटने क्लिपबोर्ड विनंती नाकारली.</string>
-    <string name="runtime_clipboard_empty_response">एजंटने रिकामा क्लिपबोर्ड परत केला.</string>
+    <string name="runtime_clipboard_empty_response">प्रतिसादात क्लिपबोर्ड मजकुराचे फील्ड नाही.</string>
     <string name="runtime_clipboard_received_chars">क्लिपबोर्डमधील मजकूर प्राप्त झाला. अक्षरे: %1$d.</string>
-    <string name="runtime_clipboard_sent">मजकूर संगणकाच्या क्लिपबोर्डवर पाठवला.</string>
+    <string name="runtime_clipboard_sent">एजंटने विनंतीची पुष्टी केली. क्लिपबोर्डवरील मजकूर तपासलेला नाही.</string>
     <string name="runtime_input_webview_not_ready">रिमोट WebView तयार नाही.</string>
     <string name="runtime_input_text_required">फील्ड रिकामे आहे.</string>
     <string name="runtime_input_native_not_connected">नेटिव्ह डेस्कटॉप कनेक्ट केलेला नाही.</string>

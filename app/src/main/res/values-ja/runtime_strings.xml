@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">コンピューターのクリップボードを待っています。</string>
     <string name="runtime_clipboard_sending">コンピューターのクリップボードにテキストを送信しています。</string>
     <string name="runtime_control_channel_not_connected">制御チャネルが接続されていません。</string>
-    <string name="runtime_clipboard_fetch_timeout">エージェントがクリップボード要求に応答しませんでした。コンピューターがオフラインか、クリップボードが空です。</string>
+    <string name="runtime_clipboard_fetch_timeout">エージェントがクリップボード要求に応答しませんでした。</string>
     <string name="runtime_clipboard_send_unconfirmed">エージェントがクリップボードの更新を確認しませんでした。</string>
     <string name="runtime_clipboard_received">クリップボードを受信しました。</string>
     <string name="runtime_clipboard_rejected">エージェントがクリップボード要求を拒否しました。</string>
-    <string name="runtime_clipboard_empty_response">エージェントが空のクリップボードを返しました。</string>
+    <string name="runtime_clipboard_empty_response">応答にクリップボードのテキスト欄がありません。</string>
     <string name="runtime_clipboard_received_chars">クリップボードの内容を受信しました。文字数：%1$d。</string>
-    <string name="runtime_clipboard_sent">コンピューターのクリップボードにテキストを送信しました。</string>
+    <string name="runtime_clipboard_sent">エージェントが要求を確認しました。クリップボードの内容は未確認です。</string>
     <string name="runtime_input_webview_not_ready">リモート WebView の準備ができていません。</string>
     <string name="runtime_input_text_required">入力欄が空です。</string>
     <string name="runtime_input_native_not_connected">ネイティブデスクトップが接続されていません。</string>

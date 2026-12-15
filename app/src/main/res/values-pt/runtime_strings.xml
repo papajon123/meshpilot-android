@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">Aguardando a área de transferência do computador.</string>
     <string name="runtime_clipboard_sending">Enviando texto para a área de transferência do computador.</string>
     <string name="runtime_control_channel_not_connected">O canal de controle não está conectado.</string>
-    <string name="runtime_clipboard_fetch_timeout">O agente não respondeu à solicitação da área de transferência: o computador está off-line ou a área de transferência está vazia.</string>
+    <string name="runtime_clipboard_fetch_timeout">O agente não respondeu à solicitação da área de transferência.</string>
     <string name="runtime_clipboard_send_unconfirmed">O agente não confirmou a atualização da área de transferência.</string>
     <string name="runtime_clipboard_received">Área de transferência recebida.</string>
     <string name="runtime_clipboard_rejected">O agente rejeitou a solicitação da área de transferência.</string>
-    <string name="runtime_clipboard_empty_response">O agente retornou uma área de transferência vazia.</string>
+    <string name="runtime_clipboard_empty_response">A resposta não inclui o campo de texto da área de transferência.</string>
     <string name="runtime_clipboard_received_chars">Conteúdo da área de transferência recebido. Caracteres: %1$d.</string>
-    <string name="runtime_clipboard_sent">Texto enviado para a área de transferência do computador.</string>
+    <string name="runtime_clipboard_sent">O agente confirmou a solicitação. O conteúdo da área de transferência não foi verificado.</string>
     <string name="runtime_input_webview_not_ready">O WebView remoto não está pronto.</string>
     <string name="runtime_input_text_required">O campo está vazio.</string>
     <string name="runtime_input_native_not_connected">A área de trabalho nativa não está conectada.</string>

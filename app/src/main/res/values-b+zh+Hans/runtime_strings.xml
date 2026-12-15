@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">正在等待来自计算机的剪贴板内容。</string>
     <string name="runtime_clipboard_sending">正在将文本发送到计算机剪贴板。</string>
     <string name="runtime_control_channel_not_connected">控制通道未连接。</string>
-    <string name="runtime_clipboard_fetch_timeout">代理未响应剪贴板请求：计算机已离线或剪贴板为空。</string>
+    <string name="runtime_clipboard_fetch_timeout">代理未响应剪贴板请求。</string>
     <string name="runtime_clipboard_send_unconfirmed">代理未确认剪贴板更新。</string>
     <string name="runtime_clipboard_received">已收到剪贴板。</string>
     <string name="runtime_clipboard_rejected">代理拒绝了剪贴板请求。</string>
-    <string name="runtime_clipboard_empty_response">代理返回了空剪贴板。</string>
+    <string name="runtime_clipboard_empty_response">响应中缺少剪贴板文本字段。</string>
     <string name="runtime_clipboard_received_chars">已收到剪贴板内容。字符数：%1$d。</string>
-    <string name="runtime_clipboard_sent">文本已发送到计算机剪贴板。</string>
+    <string name="runtime_clipboard_sent">代理已确认请求。未核实剪贴板内容。</string>
     <string name="runtime_input_webview_not_ready">远程 WebView 尚未就绪。</string>
     <string name="runtime_input_text_required">输入框为空。</string>
     <string name="runtime_input_native_not_connected">原生桌面未连接。</string>

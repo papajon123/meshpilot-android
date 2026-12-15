@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">Đang chờ bộ nhớ tạm từ máy tính.</string>
     <string name="runtime_clipboard_sending">Đang gửi văn bản tới bộ nhớ tạm của máy tính.</string>
     <string name="runtime_control_channel_not_connected">Kênh điều khiển chưa được kết nối.</string>
-    <string name="runtime_clipboard_fetch_timeout">Agent không phản hồi yêu cầu bộ nhớ tạm: máy tính đang ngoại tuyến hoặc bộ nhớ tạm trống.</string>
+    <string name="runtime_clipboard_fetch_timeout">Agent không phản hồi yêu cầu bộ nhớ tạm.</string>
     <string name="runtime_clipboard_send_unconfirmed">Agent không xác nhận cập nhật bộ nhớ tạm.</string>
     <string name="runtime_clipboard_received">Đã nhận bộ nhớ tạm.</string>
     <string name="runtime_clipboard_rejected">Agent đã từ chối yêu cầu bộ nhớ tạm.</string>
-    <string name="runtime_clipboard_empty_response">Agent trả về bộ nhớ tạm trống.</string>
+    <string name="runtime_clipboard_empty_response">Phản hồi thiếu trường văn bản của bộ nhớ tạm.</string>
     <string name="runtime_clipboard_received_chars">Đã nhận nội dung bảng tạm. Số ký tự: %1$d.</string>
-    <string name="runtime_clipboard_sent">Đã gửi văn bản tới bộ nhớ tạm của máy tính.</string>
+    <string name="runtime_clipboard_sent">Agent đã xác nhận yêu cầu. Chưa kiểm tra nội dung bộ nhớ tạm.</string>
     <string name="runtime_input_webview_not_ready">WebView từ xa chưa sẵn sàng.</string>
     <string name="runtime_input_text_required">Trường đang trống.</string>
     <string name="runtime_input_native_not_connected">Màn hình máy tính tích hợp chưa được kết nối.</string>

@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">Ждём буфер обмена от\u00A0компьютера.</string>
     <string name="runtime_clipboard_sending">Отправляем текст в\u00A0буфер обмена компьютера.</string>
     <string name="runtime_control_channel_not_connected">Канал управления не\u00A0подключён.</string>
-    <string name="runtime_clipboard_fetch_timeout">Агент не\u00A0ответил по\u00A0буферу обмена: компьютер не\u00A0в\u00A0сети или буфер пуст.</string>
+    <string name="runtime_clipboard_fetch_timeout">Агент не\u00A0ответил на\u00A0запрос буфера обмена.</string>
     <string name="runtime_clipboard_send_unconfirmed">Агент не\u00A0подтвердил отправку в\u00A0буфер обмена.</string>
     <string name="runtime_clipboard_received">Буфер обмена получен.</string>
     <string name="runtime_clipboard_rejected">Агент отклонил запрос буфера обмена.</string>
-    <string name="runtime_clipboard_empty_response">Агент вернул пустой буфер обмена.</string>
+    <string name="runtime_clipboard_empty_response">В ответе агента нет поля с текстом буфера обмена.</string>
     <string name="runtime_clipboard_received_chars">Получен текст из буфера обмена. Символов: %1$d.</string>
-    <string name="runtime_clipboard_sent">Текст отправлен в\u00A0буфер обмена компьютера.</string>
+    <string name="runtime_clipboard_sent">Агент подтвердил запрос. Содержимое буфера обмена не проверялось.</string>
     <string name="runtime_input_webview_not_ready">Удалённый WebView не\u00A0готов.</string>
     <string name="runtime_input_text_required">Поле пустое.</string>
     <string name="runtime_input_native_not_connected">Нативный рабочий стол не\u00A0подключён.</string>

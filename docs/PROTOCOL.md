@@ -462,13 +462,20 @@ Responses (observed on the wire and in `agents/meshcore.js:1604-1666`):
 {"action":"msg","type":"getclip","data":"text","tag":"…","nodeid":"…"}
 ```
 
-Notes:
+Routing and replies in the 1.3.2 npm package
 
-- The domain settings `clipboardget` / `clipboardset` can disable the feature (`meshuser.js:1022-1023`);
-  when disabled the server silently drops the command.
-- The agent only answers when it runs as a service (`require('MeshAgent').isService`) and only sends a
-  `getclip` reply when the remote clipboard is not empty, so a client must apply its own timeout.
-- Remote control (8) or remote view (256) rights are required to route the command (`meshuser.js:287`).
+- `meshuser.js:1043–1057` can silently drop reads or writes via `clipboardget` or
+  `clipboardset`. Routing requires remote control (8) or remote view (256). Writes
+  additionally require control and exclude view-only users, with an administrator exception
+  (`meshuser.js:278–291`). MeshPilot sends a tag without a `responseid`, so the routing
+  callback at `meshuser.js:1120–1124` does not report routing failure to the client.
+- `agents/meshcore.js:1701–1762` has both service and foreground paths. Both send a read
+  reply only for a truthy clipboard value. The write handler checks control rights again.
+  An acknowledgement does not independently establish what was stored.
+- In a pending read, `success:false` is a rejection without a specific cause. Missing or
+  null `data` fails. An explicit `data:""` is valid zero-length text. After 15 seconds of
+  silence the client reports a read timeout or an unconfirmed write. Neither identifies
+  the cause. See the [isolated comparison](VALIDATION.md#clipboard-comparison).
 
 ## 4. Terminal and file tools (0.5.1)
 

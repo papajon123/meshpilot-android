@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">Waiting for the clipboard from the computer.</string>
     <string name="runtime_clipboard_sending">Sending text to the computer clipboard.</string>
     <string name="runtime_control_channel_not_connected">The control channel is not connected.</string>
-    <string name="runtime_clipboard_fetch_timeout">The agent did not answer the clipboard request: the computer is offline or the clipboard is empty.</string>
+    <string name="runtime_clipboard_fetch_timeout">The agent did not respond to the clipboard request in time.</string>
     <string name="runtime_clipboard_send_unconfirmed">The agent did not confirm the clipboard update.</string>
     <string name="runtime_clipboard_received">Clipboard received.</string>
     <string name="runtime_clipboard_rejected">The agent rejected the clipboard request.</string>
-    <string name="runtime_clipboard_empty_response">The agent returned an empty clipboard.</string>
+    <string name="runtime_clipboard_empty_response">The clipboard response contained no text field.</string>
     <string name="runtime_clipboard_received_chars">Clipboard received. Characters: %1$d.</string>
-    <string name="runtime_clipboard_sent">Text sent to the computer clipboard.</string>
+    <string name="runtime_clipboard_sent">The agent acknowledged the request. Clipboard contents were not verified.</string>
     <string name="runtime_input_webview_not_ready">The remote WebView is not ready.</string>
     <string name="runtime_input_text_required">The field is empty.</string>
     <string name="runtime_input_native_not_connected">The native desktop is not connected.</string>

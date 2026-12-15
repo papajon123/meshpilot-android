@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">در انتظار کلیپ‌بورد از رایانه.</string>
     <string name="runtime_clipboard_sending">در حال ارسال متن به کلیپ‌بورد رایانه.</string>
     <string name="runtime_control_channel_not_connected">کانال کنترل متصل نیست.</string>
-    <string name="runtime_clipboard_fetch_timeout">عامل به درخواست کلیپ‌بورد پاسخ نداد: رایانه آفلاین است یا کلیپ‌بورد خالی است.</string>
+    <string name="runtime_clipboard_fetch_timeout">عامل به درخواست کلیپ‌بورد پاسخ نداد.</string>
     <string name="runtime_clipboard_send_unconfirmed">عامل به‌روزرسانی کلیپ‌بورد را تأیید نکرد.</string>
     <string name="runtime_clipboard_received">کلیپ‌بورد دریافت شد.</string>
     <string name="runtime_clipboard_rejected">عامل درخواست کلیپ‌بورد را رد کرد.</string>
-    <string name="runtime_clipboard_empty_response">عامل کلیپ‌بورد خالی برگرداند.</string>
+    <string name="runtime_clipboard_empty_response">پاسخ فاقد فیلد متن کلیپ‌بورد است.</string>
     <string name="runtime_clipboard_received_chars">محتوای کلیپ‌بورد دریافت شد. نویسه‌ها: %1$d.</string>
-    <string name="runtime_clipboard_sent">متن به کلیپ‌بورد رایانه ارسال شد.</string>
+    <string name="runtime_clipboard_sent">عامل درخواست را تأیید کرد. محتوای کلیپ‌بورد بررسی نشد.</string>
     <string name="runtime_input_webview_not_ready">WebView از راه دور آماده نیست.</string>
     <string name="runtime_input_text_required">فیلد خالی است.</string>
     <string name="runtime_input_native_not_connected">میزکار بومی متصل نیست.</string>
