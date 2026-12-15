@@ -59,7 +59,7 @@ class NetworkRecoveryTest {
                         if (waitForConsent && generation >= 2) {
                             webSocket.send("""{"ctrlChannel":"102938","type":"console","msgid":1}""")
                             prompt.add(webSocket)
-                        } else webSocket.send(okio.ByteString.of(0, 7, 0, 8, 0, 16, 0, 16))
+                        } else webSocket.sendDesktopFrame()
                     }
                     override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
                         if (generation >= 2) recoveredPackets.add(bytes.toByteArray())
@@ -73,7 +73,7 @@ class NetworkRecoveryTest {
         client.login(server.url("/").toString(), "fixture", "fixture-password")
         await(5000) { client.clientState.value.devicesCurrent }
         onMain { client.connectDesktop(fixtureDevice()) }
-        await(5000) { client.desktopState.value.handshakeComplete }
+        await(5000) { client.desktopState.value.hasFrame }
         onMain {
             client.onAppBackground()
             client.onNetworkLost()
@@ -86,9 +86,9 @@ class NetworkRecoveryTest {
             assertEquals(2, relayConnections.get())
             assertFalse(client.desktopState.value.handshakeComplete)
             assertTrue(recovered.send("""{"ctrlChannel":"102938","type":"console","msgid":0,"msg":null}"""))
-            assertTrue(recovered.send(okio.ByteString.of(0, 7, 0, 8, 0, 16, 0, 16)))
+            recovered.sendDesktopFrame()
         }
-        await(5000) { relayConnections.get() >= 2 && client.desktopState.value.handshakeComplete }
+        await(5000) { relayConnections.get() >= 2 && client.desktopState.value.hasFrame }
         assertEquals(2, relayConnections.get())
         await(5000) { recoveredPackets.any { it.contentEquals(KvmInputEncoder.refresh()) } }
         assertFalse("Foreground recovery must not leave the desktop paused",
@@ -153,7 +153,7 @@ class NetworkRecoveryTest {
         server.enqueue(webSocketResponse(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send("c") }
             override fun onMessage(webSocket: WebSocket, text: String) {
-                if (text == "2") webSocket.send(okio.ByteString.of(0, 7, 0, 8, 0, 16, 0, 16))
+                if (text == "2") webSocket.sendDesktopFrame()
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 // Complete the close handshake so fixture shutdown does not race its open socket.
@@ -162,7 +162,7 @@ class NetworkRecoveryTest {
         }))
         val url = server.url("/")
         onMain { relay.connect(url, fixtureDevice()) }
-        await(105_000) { relay.desktopState.value.handshakeComplete }
+        await(105_000) { relay.desktopState.value.hasFrame }
         assertEquals(ConnectionState.Connected, relay.desktopState.value.connectionState)
         assertEquals(0, relay.desktopState.value.attempt)
     }
@@ -172,7 +172,7 @@ class NetworkRecoveryTest {
             override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send("c") }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (text == "2") {
-                    webSocket.send(okio.ByteString.of(0, 7, 0, 8, 0, 16, 0, 16))
+                    webSocket.sendDesktopFrame()
                     webSocket.close(1000, null)
                 }
             }

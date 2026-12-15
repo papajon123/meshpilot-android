@@ -61,6 +61,8 @@ import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.MeshRights
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
 import ru.papajon.meshcentralmobile.mesh.TerminalShell
+import ru.papajon.meshcentralmobile.mesh.desktopTestSize
+import ru.papajon.meshcentralmobile.mesh.sendDesktopFrame
 import ru.papajon.meshcentralmobile.mesh.files.FileChange
 import ru.papajon.meshcentralmobile.mesh.files.FixtureDocumentsProvider
 import ru.papajon.meshcentralmobile.settings.AppLockController
@@ -368,7 +370,7 @@ class ReconnectActionsWorkspaceTest {
         try {
             val session = open(DeviceTab.Desktop)
             val desktop = workspace.client.desktopState
-            compose.waitUntil(10_000) { desktop.value.handshakeComplete }
+            compose.waitUntil(10_000) { desktop.value.hasFrame }
             compose.runOnIdle { workspace.appLock.onWindowStopped(window) }
             handoffAndAwaitStaleList(newNetworkFirst = true)
             fixture.releaseNodes()
@@ -386,7 +388,7 @@ class ReconnectActionsWorkspaceTest {
                 workspace.client.setRemotePaused(false)
                 workspace.appLock.onWindowStarted(window, true)
             }
-            compose.waitUntil(10_000) { desktop.value.handshakeComplete }
+            compose.waitUntil(10_000) { desktop.value.hasFrame }
             assertSame(session, compose.runOnIdle { workspace.selectedSession })
             assertEquals(2, fixture.controlConnections.get())
             assertEquals(2, fixture.desktopRelays.get())
@@ -398,16 +400,26 @@ class ReconnectActionsWorkspaceTest {
     }
 
     @Test fun refusedDesktopShowsTheReasonAndAnotherSessionCanTakeItsSlot() {
+        assertDesktopSlotReleased(UiText.Resource(R.string.consent_denied)) { fixture.denyDesktop() }
+    }
+
+    @Test fun closingAfterSizeWithoutPixelsImmediatelyFreesTheSlotAndKeepsTheReason() {
+        val reason = "Screen unavailable"
+        assertDesktopSlotReleased(UiText.Literal(reason)) { fixture.closeAfterSize(reason) }
+        assertEquals(1, fixture.desktopRelays.get())
+    }
+
+    private fun assertDesktopSlotReleased(reason: UiText, terminate: () -> Unit) {
         fixture.holdDesktopApproval = true
         val other = open(DeviceTab.Files)
         val desktop = open(DeviceTab.Desktop)
         compose.waitUntil(10_000) {
             workspace.client.desktopState.value.message == UiText.Resource(R.string.consent_waiting)
         }
-        fixture.denyDesktop()
+        terminate()
         compose.waitUntil(10_000) { desktop !in workspace.sessions }
         compose.runOnIdle {
-            assertEquals(UiText.Resource(R.string.consent_denied), workspace.message)
+            assertEquals(reason, workspace.message)
             assertEquals(listOf(other), workspace.sessions)
             assertNotNull(workspace.admitSession("node//replacement|Files") {
                 OpenSession("node//replacement|Files", "node//replacement", "Replacement", DeviceTab.Files)
@@ -422,7 +434,7 @@ class ReconnectActionsWorkspaceTest {
             compose.runOnIdle { settings.updateRequestUserConsent(true) }
             val session = open(DeviceTab.Desktop)
             val desktop = workspace.client.desktopState
-            compose.waitUntil(10_000) { desktop.value.handshakeComplete }
+            compose.waitUntil(10_000) { desktop.value.hasFrame }
             fixture.holdDesktopApproval = true
             handoffAndAwaitStaleList(newNetworkFirst = true)
             compose.waitUntil(10_000) {
@@ -434,7 +446,7 @@ class ReconnectActionsWorkspaceTest {
             fixture.releaseNodes()
             awaitCurrentList()
             fixture.approveDesktop()
-            compose.waitUntil(10_000) { desktop.value.handshakeComplete }
+            compose.waitUntil(10_000) { desktop.value.hasFrame }
             assertEquals(2, fixture.controlConnections.get())
             assertEquals(2, fixture.desktopRelays.get())
             assertEquals(listOf(0x08, 0x08), fixture.desktopConsentFlags)
@@ -947,7 +959,13 @@ class ReconnectActionsWorkspaceTest {
             check(requireNotNull(waitingDesktop).send("""{"ctrlChannel":"102938","type":"console","msgid":2}"""))
         }
 
-        fun approveDesktop() { check(requireNotNull(waitingDesktop).send(desktopSize())) }
+        fun closeAfterSize(reason: String) {
+            val socket = requireNotNull(waitingDesktop)
+            check(socket.send(desktopTestSize))
+            check(socket.close(1000, reason))
+        }
+
+        fun approveDesktop() = requireNotNull(waitingDesktop).sendDesktopFrame()
 
         @Synchronized fun releaseNodes(rights: Int = MeshRights.REMOTE_CONTROL, present: Boolean = true) {
             this.rights = rights
@@ -1036,12 +1054,10 @@ class ReconnectActionsWorkspaceTest {
                     waitingDesktop = webSocket
                     webSocket.send("""{"ctrlChannel":"102938","type":"console","msgid":1}""")
                 } else {
-                    webSocket.send(desktopSize())
+                    webSocket.sendDesktopFrame()
                 }
             }
         }
-
-        private fun desktopSize() = ByteString.of(0, 7, 0, 8, 0, 16, 0, 16)
 
         private fun filesListener() = object : FixtureListener() {
             private var number = 0

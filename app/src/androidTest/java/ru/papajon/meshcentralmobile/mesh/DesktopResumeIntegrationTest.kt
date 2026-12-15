@@ -45,7 +45,7 @@ class DesktopResumeIntegrationTest {
             }
 
             relay.reconnect()
-            await { secondPackets.containsPacket(KvmInputEncoder.pause(false)) &&
+            await { relay.desktopState.value.hasFrame && secondPackets.containsPacket(KvmInputEncoder.pause(false)) &&
                 secondPackets.containsPacket(KvmInputEncoder.refresh()) }
             assertTrue(relay.desktopState.value.hasFrame)
         } finally {
@@ -59,7 +59,8 @@ class DesktopResumeIntegrationTest {
     private fun listener(packets: ConcurrentLinkedQueue<ByteArray>) = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             webSocket.send("c")
-            webSocket.send(ByteString.of(*byteArrayOf(0, 7, 0, 8, 3, 32, 2, 88))) // 800x600
+            webSocket.send(ByteString.of(*byteArrayOf(0, 7, 0, 8, 3, 32, 2, 88)))
+            webSocket.send(desktopTestTile)
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {

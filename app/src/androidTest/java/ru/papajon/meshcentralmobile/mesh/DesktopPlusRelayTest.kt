@@ -20,6 +20,7 @@ class DesktopPlusRelayTest {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 webSocket.send("c")
                 webSocket.send(ByteString.of(*byteArrayOf(0, 7, 0, 8, 3, 32, 2, 88)))
+                webSocket.send(desktopTestTile)
             }
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) { packets.add(bytes.toByteArray()) }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null) }

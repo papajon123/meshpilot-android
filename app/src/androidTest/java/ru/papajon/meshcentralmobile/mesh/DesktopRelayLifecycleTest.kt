@@ -35,7 +35,10 @@ class DesktopRelayLifecycleTest {
         fun text(value: String) = listener.onMessage(this, value)
         fun console(id: Int, msg: String = "null") =
             text("""{"ctrlChannel":"102938","type":"console","msgid":$id,"msg":$msg}""")
-        fun frame() = listener.onMessage(this, ByteString.of(0, 7, 0, 8, 0, 16, 0, 16))
+        fun frame() {
+            listener.onMessage(this, desktopTestSize)
+            listener.onMessage(this, desktopTestTile)
+        }
         fun end() = listener.onClosing(this, 1005, "")
         fun fail() = listener.onFailure(this, IOException("Synthetic drop"), null)
     }
@@ -85,6 +88,24 @@ class DesktopRelayLifecycleTest {
         assertTrue(f.state.value.endedBeforeFirstFrame)
         assertEquals(UiText.Resource(R.string.consent_timeout), f.state.value.message)
         assertFalse(f.state.value.hasFrame)
+    }
+
+    @Test fun emptyCopiesInvalidTilesAndLatePixelsCannotStartASession() = runTest {
+        val f = Fixture(this)
+        val old = f.pair()
+        f.relay.reconnect()
+        val socket = f.pair()
+        socket.listener.onMessage(socket, desktopTestSize)
+        old.frame()
+        socket.listener.onMessage(socket, ByteString.of(0, 4, 0, 16, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 1))
+        socket.listener.onMessage(socket, ByteString.of(0, 3, 0, 9, 0, 0, 0, 0, 1))
+        assertFalse(f.state.value.hasFrame)
+        assertEquals(0L, f.state.value.frameVersion)
+        socket.end()
+        socket.frame()
+        advanceTimeBy(13_000)
+        assertTrue(f.state.value.endedBeforeFirstFrame)
+        assertEquals(2, f.sockets.size)
     }
 
     @Test fun firstTerminalEventWinsBeforeTheFirstPicture() = runTest {

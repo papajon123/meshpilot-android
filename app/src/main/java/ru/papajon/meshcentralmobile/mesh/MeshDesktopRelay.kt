@@ -604,7 +604,8 @@ class MeshDesktopRelay(
         val packets = decoder.append(payload)
         if (packets.isEmpty()) return
 
-        var update: FramebufferUpdate? = null
+        var frame = _desktopState.value.framebuffer
+        var pixelsChanged = false
         var screenSize: KvmPacket.ScreenSize? = null
         var displays: KvmPacket.Displays? = null
         var geometry: KvmPacket.DisplayGeometry? = null
@@ -617,11 +618,22 @@ class MeshDesktopRelay(
             when (packet) {
                 is KvmPacket.ScreenSize -> {
                     screenSize = packet
-                    if (!appLocked) framebuffer.apply(packet)?.let { update = it }
+                    if (!appLocked) framebuffer.apply(packet)?.let {
+                        // A resize allocates an empty canvas. Keep only a previously drawn bitmap.
+                        if (it.bitmap !== frame) {
+                            frame = null
+                            pixelsChanged = false
+                        }
+                    }
                 }
 
-                is KvmPacket.Tile -> if (!appLocked) framebuffer.apply(packet)?.let { update = it }
-                is KvmPacket.CopyRect -> if (!appLocked) framebuffer.apply(packet)?.let { update = it }
+                is KvmPacket.Tile -> if (!appLocked) framebuffer.apply(packet)?.let {
+                    frame = it.bitmap
+                    pixelsChanged = true
+                }
+                is KvmPacket.CopyRect -> if (!appLocked && frame != null && framebuffer.apply(packet) != null) {
+                    pixelsChanged = true
+                }
                 is KvmPacket.Displays -> displays = packet
                 is KvmPacket.DisplayGeometry -> geometry = packet
                 is KvmPacket.Cursor -> cursor = packet
@@ -635,15 +647,13 @@ class MeshDesktopRelay(
         if (relaySocket !== socket) return
         val previousSize = _desktopState.value.remoteWidth to _desktopState.value.remoteHeight
         // An upgrade or "c" can precede an immediate refusal. A real KVM frame proves recovery.
-        if (update != null || screenSize != null) {
+        if (pixelsChanged) {
             retry.reset()
             consentWaitJob?.cancel()
             consentWaitJob = null
-        }
-        if (update != null) {
             displayedFrame = true
             frameVersion++
-            if (packets.any { it is KvmPacket.Tile || it is KvmPacket.CopyRect }) streamMeter.frame()
+            streamMeter.frame()
         }
 
         val selection = displays?.let { preferredDisplaySelection(preferredDisplay, it.ids, it.selected) }
@@ -651,12 +661,12 @@ class MeshDesktopRelay(
         if (selection != null) preferredDisplay = selection
         _desktopState.update { state ->
             var next = state
-            if (update != null) {
+            if (pixelsChanged) {
                 next = next.copy(
                     connectionState = ConnectionState.Connected,
-                    framebuffer = update.bitmap,
-                    remoteWidth = update.width,
-                    remoteHeight = update.height,
+                    framebuffer = frame,
+                    remoteWidth = framebuffer.currentWidth,
+                    remoteHeight = framebuffer.currentHeight,
                     frameVersion = frameVersion,
                     handshakeComplete = true,
                     message = null,
@@ -665,6 +675,7 @@ class MeshDesktopRelay(
             screenSize?.let { size ->
                 val changed = previousSize.first != size.width || previousSize.second != size.height
                 next = next.copy(
+                    framebuffer = frame,
                     remoteWidth = size.width,
                     remoteHeight = size.height,
                     connectionState = ConnectionState.Connected,
