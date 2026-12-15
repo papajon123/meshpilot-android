@@ -3,19 +3,34 @@
 ## On-demand MeshCentral live acceptance (#34)
 
 In GitHub Actions, select **Live MeshCentral acceptance**, choose **Run workflow** and enter
-an exact MeshCentral version (default `1.3.2`). This optional workflow is not a PR or release
+an exact MeshCentral version (default `1.3.2`) and a suite (default `ordinary`). This optional workflow is not a PR or release
 requirement. It creates a fresh GitHub-hosted Linux stand for each run, using only synthetic
 accounts, a local agent and SSH/SFTP, and an API 35 debug emulator. No production endpoints,
 repository secrets or signing configuration are used.
 
-The job summary and `live-acceptance-report` JSON artifact give the actual server, agent and
+For `ordinary`, the job summary and `live-acceptance-report` JSON artifact give the actual server, agent and
 emulator/WebView versions, and the outcome of each of the seven ordinary acceptance cases in
 `LiveSessionAcceptanceTest` and `LiveWorkspaceAcceptanceTest`. All seven must finish and pass;
 missing, skipped, duplicate, incomplete or failed cases fail the job. Preparation failures also
 fail the job, and tests not reached are explicitly marked not run. Raw logs and temporary
 credentials are not uploaded. The ordinary SFTP byte-transfer case is included; the separate
 `SftpLiveAcceptanceTest` filesystem denial/hazard scenarios, limited server rights and 2FA
-are outside this workflow's scope. Physical devices and live Windows hosts remain unverified.
+are outside the ordinary suite. Physical devices and live Windows hosts remain unverified.
+
+Select **access** on 1.3.2 for eight separate `LiveAccessAcceptanceTest` cases instead.
+The same report rules apply. This exercises the Android client, controllers and action gates,
+without driving the screens. The runner allows ten minutes for the class and each scenario has
+a 75-second deadline after bootstrap.
+
+- A view-only account requests the process and service lists, reads the clipboard and sends
+  synthetic text. A timeout or generic refusal cannot establish a permission explanation.
+- The Message gate must be closed for that account. A second account with only View and
+  Chat/Notify requests a notification. The test checks server acknowledgement, not delivery.
+- Two other view-only accounts enroll separate authenticators through MeshCentral. Each
+  starts with a password challenge and completes TOTP sign-in. A new client reopens the same
+  profile vault and signs in with the password alone. Only the remembered case should skip
+  the challenge. Both use the fixture server's pinned public key. The authenticator seeds stay
+  on the disposable runner.
 
 If the initial Workspace readiness wait times out or starting a saved sign-in returns false,
 the safe report includes the saved sign-in call's result, elapsed time, and five observed

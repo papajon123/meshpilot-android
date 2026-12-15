@@ -4,7 +4,49 @@ This page records current limitations and historical validation references. Limi
 
 ## Validation status
 
-Local public build/JVM and API 35 instrumentation passed. Compatibility work uses an isolated real MeshCentral 1.3.0/Linux Agent and SSH/SFTP fixture. See [current evidence](ROADMAP_IMPLEMENTATION.md) and [historical checks](VALIDATION.md).
+MeshCentral **1.3.2** is the current compatibility target. [Seven ordinary cases](https://github.com/papajon123/meshpilot-android/actions/runs/49426517588)
+passed on Android API 35 with an isolated Linux Agent and OpenSSH. They covered Agent and SSH
+terminals, Agent and SFTP transfers, workspace navigation, Companion reconnect and the transfer
+queue. The separate SFTP refusal and hazardous-file cases were outside that run. See
+[validation scope](VALIDATION.md) and [earlier evidence](ROADMAP_IMPLEMENTATION.md).
+
+[Limited access and TOTP on API 35](https://github.com/papajon123/meshpilot-android/actions/runs/49443219609)
+passed **six of eight** checks through the Android control client with the Linux x86-64 Agent
+(`legacy-1.2.6`). The two clipboard failures keep [#34](https://github.com/papajon123/meshpilot-android/issues/34)
+open. This run checked action availability and client results, without screen automation.
+
+| Scenario | Observed on 1.3.2 |
+| --- | --- |
+| View-only processes | Passed. A nonempty list loaded and changes were disabled. |
+| View-only services | Passed. A nonempty list loaded and changes were disabled. |
+| Read clipboard | Failed. No reply within 15 seconds. The cause is unknown on this headless host. |
+| Write clipboard | Failed. After 15 seconds the client reported an unconfirmed update. It gave no permission explanation. |
+| Message without Chat/Notify | The action gate correctly blocked the command. The device inspector hides the button without explaining why. |
+| Message with View and Chat/Notify | Passed. The server acknowledged the notification. Display on the computer was not verified. |
+| TOTP without remembering | Passed. Sign-in succeeded and a fresh client asked for a code again. |
+| TOTP with remembering | Passed. A fresh client using the same vault and pinned server key signed in without another code. |
+
+The process and service screens show “View only. Changes are not permitted.” The clipboard
+requests used the same client methods as the desktop sheet. The test did not open a graphical
+desktop or verify the remote clipboard contents. A timeout alone cannot identify a server denial.
+
+### Changes from MeshCentral 1.3.1 to 1.3.2
+
+These differences come from comparing the [1.3.1](https://www.npmjs.com/package/meshcentral/v/1.3.1)
+and [1.3.2](https://www.npmjs.com/package/meshcentral/v/1.3.2) package sources. The installed
+Agent and its core also affect behaviour.
+
+- In `meshuser.js`, process termination, service changes and clipboard writes now require remote
+  control and exclude view-only access. List reads are separate. Message and alert boxes require
+  Chat/Notify. MeshPilot's **Message** uses a separate notification command (`toast`), whose
+  acknowledgement does not prove delivery. Software inventory and removal have distinct checks.
+- In `agents/meshcore.js`, terminal errors starting with “Failed to start” now omit the denial ID
+  (`msgid: 2`). Windows user terminals report a missing interactive user. Windows commands that
+  require a logged-in user fail when none is available, while commands that allow fallback can
+  run as the Agent.
+- In `webserver.js`, invalid second-factor attempts on WebSocket sign-in now count towards the
+  same limit as web sign-in. In `meshrelay.js`, shared-device guests cannot request TCP/UDP
+  routing. Windows, guest access and rate limiting were not exercised in these Linux runs.
 
 Physical-phone acceptance, Windows/systemd service mutations, TalkBack, OEM background delivery and battery measurements remain. Restrictive remote-command ACL and notification-token revocation were exercised; consent/refusal coverage is not exhaustive.
 

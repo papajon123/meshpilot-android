@@ -202,8 +202,7 @@ bootstrap=fixture
 if [[ ${LIVE_SUITE:-ordinary} == access ]]; then bootstrap=access; fi
 nohup python3 -I ci/live-acceptance/fixture_service.py --config "$state/fixture-config.json" > "$logs/fixture-service.log" 2>&1 &
 echo $! > "$state/fixture.pid"
-for _ in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:19857/"$bootstrap" && break; sleep 1; done
-curl -sf -o /dev/null http://127.0.0.1:19857/"$bootstrap"
+timeout 60s curl -sf --retry-connrefused --retry 59 --retry-delay 1 -o /dev/null "http://127.0.0.1:19857/$bootstrap"
 node ci/live-acceptance/provision.cjs ssh-check "$mc" "$state"
 echo "::endgroup::"
 
