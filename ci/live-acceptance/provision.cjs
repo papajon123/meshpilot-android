@@ -21,8 +21,7 @@ const writeJson = (file, value) => fs.writeFileSync(path.join(stateDir, file), J
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // One authenticated control session with request/response matching by action or responseid.
-function session() {
-  const secrets = readJson('secrets.json');
+function session(secrets = readJson('secrets.json')) {
   const auth = [secrets.username, secrets.password].map(s => Buffer.from(s).toString('base64')).join(',');
   const ws = new WebSocket(SERVER, { rejectUnauthorized: false, headers: { 'x-meshauth': auth } });
   const waiters = [];
@@ -187,13 +186,48 @@ async function sshCheck() {
   console.log('SSH shell and SFTP work on the local fixture.');
 }
 
-const commands = { groups, agent, 'ssh-check': sshCheck };
+// Separate users keep the two authenticator scenarios independent, including their first challenge.
+async function access() {
+  const crypto = require('node:crypto');
+  const otp = require(require.resolve('otplib', { paths: [pkg] }));
+  const certificate = new crypto.X509Certificate(fs.readFileSync(path.join(mcDir, 'meshcentral-data', 'webserver-cert-public.crt')));
+  const pin = crypto.createHash('sha256').update(certificate.publicKey.export({ type: 'spki', format: 'der' })).digest('hex');
+  const fixture = { pin, authenticators: {} };
+  const admin = session();
+  try {
+    await admin.ready;
+    for (const role of ['viewer', 'notify', 'ordinary', 'trusted']) {
+      const username = 'live-' + role;
+      const password = crypto.randomBytes(24).toString('base64url');
+      const added = await admin.call({ action: 'adduser', username, pass: password });
+      if (added.result !== 'ok') throw Error('Synthetic account creation failed');
+      const grant = await admin.call({ action: 'addmeshuser', meshid: readJson('groups.json').agentMeshId,
+        usernames: [username], meshadmin: role === 'notify' ? 256 | 16384 : 256 });
+      if (grant.success !== 1 || grant.failed !== 0) throw Error('Limited group grant failed');
+      fixture[role] = { username, password };
+      if (role === 'ordinary' || role === 'trusted') {
+        const user = session(fixture[role]);
+        try {
+          await user.ready;
+          const { secret } = await user.query('otpauth-request');
+          if (!secret) throw Error('Authenticator unavailable');
+          const setup = await user.query('otpauth-setup', { secret, token: otp.generateSync({ secret }) });
+          if (setup.success !== true) throw Error('Authenticator enrollment failed');
+          fixture.authenticators[role] = secret;
+        } finally { user.close(); }
+      }
+    }
+    writeJson('access.json', fixture);
+  } finally { admin.close(); }
+}
+
+const commands = { groups, agent, access, 'ssh-check': sshCheck };
 if (!commands[command] || !mcDir || !stateDir) {
-  console.error('Usage: node provision.cjs groups|agent|ssh-check <mc-dir> <state-dir>');
+  console.error('Usage: node provision.cjs groups|agent|access|ssh-check <mc-dir> <state-dir>');
   process.exit(2);
 }
 commands[command]().catch(error => {
   // Messages are fixed strings or server result codes, never credentials.
-  console.error('Provisioning failed: ' + error.message);
+  console.error(command === 'access' ? 'Limited account or authenticator provisioning failed' : 'Provisioning failed: ' + error.message);
   process.exit(1);
 });

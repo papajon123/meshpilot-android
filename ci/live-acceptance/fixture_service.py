@@ -4,6 +4,8 @@ The dedicated Android emulator reaches this listener as 10.0.2.2. No request
 bodies, credentials or raw URLs are logged. No root privileges are required.
 """
 import argparse
+import base64
+import hmac
 import http.server
 import json
 import time
@@ -48,10 +50,30 @@ class JsonHandler(http.server.BaseHTTPRequestHandler):
         log("Fixture request: %d %.1fs" % (status, time.monotonic() - started))
 
 
-def live_handler(bootstrap):
+def current_code(secret):
+    # RFC 6238, default MeshCentral authenticator settings. Keep the seed on the runner.
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    digest = hmac.digest(key, (int(time.time()) // 30).to_bytes(8, "big"), "sha1")
+    offset = digest[-1] & 15
+    value = int.from_bytes(digest[offset:offset + 4], "big") & 0x7fffffff
+    return {"code": f"{value % 1000000:06d}"}
+
+
+def live_handler(config):
+    if "access" in config:
+        access = config["access"]
+        seeds = access.pop("authenticators")
+        routes = {
+            ("GET", "/access"): lambda: access,
+            ("GET", "/ordinary"): lambda: current_code(seeds["ordinary"]),
+            ("GET", "/trusted"): lambda: current_code(seeds["trusted"]),
+        }
+    else:
+        routes = {("GET", "/fixture"): lambda: config["liveFixture"]}
+
     class Handler(JsonHandler):
         def do_GET(self):
-            self.dispatch({("GET", "/fixture"): lambda: bootstrap})
+            self.dispatch(routes)
     return Handler
 
 
@@ -67,7 +89,7 @@ def main():
     args = parser.parse_args()
     with open(args.config, encoding="utf-8") as handle:
         config = json.load(handle)
-    with ThreadingHttp(("127.0.0.1", LIVE_PORT), live_handler(config["liveFixture"])) as server:
+    with ThreadingHttp(("127.0.0.1", LIVE_PORT), live_handler(config)) as server:
         log("Fixture service listening on loopback")
         server.serve_forever()
 

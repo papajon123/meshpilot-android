@@ -36,7 +36,7 @@ run_class() {
   started=$(date +%s)
   echo "::group::$label"
   # `am instrument -w` has no own deadline; a hung relay must not hold the job until its timeout.
-  timeout 45m adb shell am instrument -w -r -e class "$class" "$@" "$runner" > "$out/instrument-$label.txt" 2>&1
+  timeout "${deadline:-45m}" adb shell am instrument -w -r -e class "$class" "$@" "$runner" > "$out/instrument-$label.txt" 2>&1
   local status=$?
   ended=$(date +%s)
   echo "$label $class $status $((ended - started))" >> "$out/classes.txt"
@@ -45,6 +45,10 @@ run_class() {
 }
 
 : > "$out/classes.txt"
+if [[ ${LIVE_SUITE:-ordinary} == access ]]; then
+  deadline=10m run_class access ru.papajon.meshcentralmobile.mesh.LiveAccessAcceptanceTest -e liveAccess isolated
+  exit 0
+fi
 run_class session ru.papajon.meshcentralmobile.mesh.session.LiveSessionAcceptanceTest -e liveFixture "$live_fixture"
 run_class workspace ru.papajon.meshcentralmobile.workspace.LiveWorkspaceAcceptanceTest -e liveFixture "$live_fixture"
 exit 0
