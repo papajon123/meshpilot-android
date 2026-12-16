@@ -11,6 +11,7 @@
     <string name="parity_unknown">अज्ञात</string>
     <string name="parity_ok">ठीक है</string>
     <string name="parity_message">कंप्यूटर उपयोगकर्ता को संदेश</string>
+    <string name="parity_message_permission">इस डिवाइस पर संदेश भेजने के लिए Chat/Notify की अनुमति चाहिए।</string>
     <string name="parity_message_title">शीर्षक</string>
     <string name="parity_message_confirm">यह संदेश भेजें?</string>
     <string name="parity_message_sent">भेज दिया गया। पहुँचने की पुष्टि नहीं हुई है।</string>

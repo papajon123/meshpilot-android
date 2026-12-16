@@ -11,6 +11,7 @@
     <string name="parity_unknown">Sconosciuto</string>
     <string name="parity_ok">Regolare</string>
     <string name="parity_message">Messaggio all’utente del computer</string>
+    <string name="parity_message_permission">Per inviare un messaggio a questo dispositivo è necessaria l’autorizzazione Chat/Notify.</string>
     <string name="parity_message_title">Titolo</string>
     <string name="parity_message_confirm">Inviare questo messaggio?</string>
     <string name="parity_message_sent">Inviato. La consegna non è confermata.</string>

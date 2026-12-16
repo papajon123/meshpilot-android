@@ -11,6 +11,7 @@
     <string name="parity_unknown">Tidak diketahui</string>
     <string name="parity_ok">Baik</string>
     <string name="parity_message">Pesan kepada pengguna komputer</string>
+    <string name="parity_message_permission">Anda memerlukan izin Chat/Notify untuk mengirim pesan ke perangkat ini.</string>
     <string name="parity_message_title">Judul</string>
     <string name="parity_message_confirm">Kirim pesan ini?</string>
     <string name="parity_message_sent">Terkirim. Penerimaan belum dikonfirmasi.</string>
