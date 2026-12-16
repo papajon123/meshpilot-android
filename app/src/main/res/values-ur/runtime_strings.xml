@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">کمپیوٹر سے کلپ بورڈ کا انتظار ہے۔</string>
     <string name="runtime_clipboard_sending">کمپیوٹر کے کلپ بورڈ پر متن بھیجا جا رہا ہے۔</string>
     <string name="runtime_control_channel_not_connected">کنٹرول چینل منسلک نہیں ہے۔</string>
-    <string name="runtime_clipboard_fetch_timeout">ایجنٹ نے کلپ بورڈ کی درخواست کا جواب نہیں دیا: کمپیوٹر آف لائن ہے یا کلپ بورڈ خالی ہے۔</string>
+    <string name="runtime_clipboard_fetch_timeout">ایجنٹ نے کلپ بورڈ کی درخواست کا جواب نہیں دیا۔</string>
     <string name="runtime_clipboard_send_unconfirmed">ایجنٹ نے کلپ بورڈ کی تازہ کاری کی تصدیق نہیں کی۔</string>
     <string name="runtime_clipboard_received">کلپ بورڈ موصول ہو گیا۔</string>
     <string name="runtime_clipboard_rejected">ایجنٹ نے کلپ بورڈ کی درخواست مسترد کر دی۔</string>
-    <string name="runtime_clipboard_empty_response">ایجنٹ نے خالی کلپ بورڈ واپس کیا۔</string>
+    <string name="runtime_clipboard_empty_response">جواب میں کلپ بورڈ کے متن کا خانہ موجود نہیں ہے۔</string>
     <string name="runtime_clipboard_received_chars">کلپ بورڈ کا مواد موصول ہوا۔ حروف: %1$d۔</string>
-    <string name="runtime_clipboard_sent">متن کمپیوٹر کے کلپ بورڈ پر بھیج دیا گیا۔</string>
+    <string name="runtime_clipboard_sent">ایجنٹ نے درخواست کی تصدیق کی۔ کلپ بورڈ کے مواد کی جانچ نہیں ہوئی۔</string>
     <string name="runtime_input_webview_not_ready">ریموٹ WebView تیار نہیں ہے۔</string>
     <string name="runtime_input_text_required">فیلڈ خالی ہے۔</string>
     <string name="runtime_input_native_not_connected">اصل ڈیسک ٹاپ منسلک نہیں ہے۔</string>

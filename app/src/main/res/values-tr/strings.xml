@@ -186,7 +186,7 @@
     <string name="session_clipboard_kind_send">gönderme</string>
     <string name="session_clipboard_copy_again">Yeniden kopyala</string>
     <string name="session_clipboard_copy_label">MeshCentral panosu</string>
-    <string name="session_clipboard_note">Bilgisayar yalnızca Mesh Agent hizmet olarak çalışırken yanıt verir. Bilgisayardaki pano boşsa hiç yanıt vermez: uygulama 15 saniye bekler ve bunu bildirir.</string>
+    <string name="session_clipboard_note">Uygulama, aracının yanıtını en fazla 15 saniye bekler.</string>
     <string name="session_options_title">Oturum</string>
     <string name="session_options_displays">Ekranlar</string>
     <string name="session_options_all_displays">Tüm ekranlar</string>

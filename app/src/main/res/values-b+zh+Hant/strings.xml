@@ -184,7 +184,7 @@
     <string name="session_clipboard_kind_send">傳送</string>
     <string name="session_clipboard_copy_again">再次複製</string>
     <string name="session_clipboard_copy_label">MeshCentral 剪貼簿</string>
-    <string name="session_clipboard_note">僅當 Mesh Agent 以服務方式執行時，電腦才會回應。電腦剪貼簿是空的時完全不會回應：應用程式會等待 15 秒並回報此情況。</string>
+    <string name="session_clipboard_note">應用程式等候代理程式回應的時間最長為 15 秒。</string>
     <string name="session_options_title">工作階段</string>
     <string name="session_options_displays">螢幕</string>
     <string name="session_options_all_displays">所有螢幕</string>

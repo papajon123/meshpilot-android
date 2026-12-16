@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">Menunggu papan klip dari komputer.</string>
     <string name="runtime_clipboard_sending">Mengirim teks ke papan klip komputer.</string>
     <string name="runtime_control_channel_not_connected">Kanal kontrol tidak terhubung.</string>
-    <string name="runtime_clipboard_fetch_timeout">Agen tidak menjawab permintaan papan klip: komputer offline atau papan klip kosong.</string>
+    <string name="runtime_clipboard_fetch_timeout">Agen tidak menjawab permintaan papan klip.</string>
     <string name="runtime_clipboard_send_unconfirmed">Agen tidak mengonfirmasi pembaruan papan klip.</string>
     <string name="runtime_clipboard_received">Papan klip diterima.</string>
     <string name="runtime_clipboard_rejected">Agen menolak permintaan papan klip.</string>
-    <string name="runtime_clipboard_empty_response">Agen mengembalikan papan klip kosong.</string>
+    <string name="runtime_clipboard_empty_response">Respons tidak menyertakan kolom teks papan klip.</string>
     <string name="runtime_clipboard_received_chars">Isi papan klip diterima. Karakter: %1$d.</string>
-    <string name="runtime_clipboard_sent">Teks dikirim ke papan klip komputer.</string>
+    <string name="runtime_clipboard_sent">Agen mengonfirmasi permintaan. Isi papan klip belum diverifikasi.</string>
     <string name="runtime_input_webview_not_ready">WebView jarak jauh belum siap.</string>
     <string name="runtime_input_text_required">Kolom kosong.</string>
     <string name="runtime_input_native_not_connected">Desktop native tidak terhubung.</string>

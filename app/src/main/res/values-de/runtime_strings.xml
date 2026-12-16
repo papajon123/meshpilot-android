@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">Warten auf die Zwischenablage des Computers.</string>
     <string name="runtime_clipboard_sending">Text wird an die Zwischenablage des Computers gesendet.</string>
     <string name="runtime_control_channel_not_connected">Der Steuerkanal ist nicht verbunden.</string>
-    <string name="runtime_clipboard_fetch_timeout">Der Agent hat die Zwischenablage-Anfrage nicht beantwortet: Der Computer ist offline oder die Zwischenablage ist leer.</string>
+    <string name="runtime_clipboard_fetch_timeout">Der Agent hat die Zwischenablage-Anfrage nicht beantwortet.</string>
     <string name="runtime_clipboard_send_unconfirmed">Der Agent hat die Aktualisierung der Zwischenablage nicht bestätigt.</string>
     <string name="runtime_clipboard_received">Zwischenablage empfangen.</string>
     <string name="runtime_clipboard_rejected">Der Agent hat die Zwischenablage-Anfrage abgelehnt.</string>
-    <string name="runtime_clipboard_empty_response">Der Agent hat eine leere Zwischenablage zurückgegeben.</string>
+    <string name="runtime_clipboard_empty_response">In der Antwort fehlt das Textfeld der Zwischenablage.</string>
     <string name="runtime_clipboard_received_chars">Zwischenablageinhalt empfangen. Zeichen: %1$d.</string>
-    <string name="runtime_clipboard_sent">Text an die Zwischenablage des Computers gesendet.</string>
+    <string name="runtime_clipboard_sent">Der Agent hat die Anfrage bestätigt. Der Inhalt der Zwischenablage wurde nicht geprüft.</string>
     <string name="runtime_input_webview_not_ready">Die entfernte WebView ist nicht bereit.</string>
     <string name="runtime_input_text_required">Das Feld ist leer.</string>
     <string name="runtime_input_native_not_connected">Der native Desktop ist nicht verbunden.</string>

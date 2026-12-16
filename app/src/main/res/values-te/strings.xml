@@ -186,7 +186,7 @@
     <string name="session_clipboard_kind_send">పంపడం</string>
     <string name="session_clipboard_copy_again">మళ్లీ కాపీ చేయి</string>
     <string name="session_clipboard_copy_label">MeshCentral క్లిప్బోర్డ్</string>
-    <string name="session_clipboard_note">కంప్యూటర్ Mesh Agent సేవగా నడుస్తున్నప్పుడు మాత్రమే ప్రతిస్పందిస్తుంది. ఖాళీ క్లిప్బోర్డ్ ఉన్న కంప్యూటర్ అసలే ప్రతిస్పందించదు: యాప్ 15 సెకన్లు వేచి దాన్ని తెలియజేస్తుంది.</string>
+    <string name="session_clipboard_note">ఏజెంట్ స్పందన కోసం యాప్ గరిష్ఠంగా 15 సెకన్లు వేచి ఉంటుంది.</string>
     <string name="session_options_title">సెషన్</string>
     <string name="session_options_displays">స్క్రీన్లు</string>
     <string name="session_options_all_displays">అన్ని స్క్రీన్లు</string>

@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">กำลังรอคลิปบอร์ดจากคอมพิวเตอร์</string>
     <string name="runtime_clipboard_sending">กำลังส่งข้อความไปยังคลิปบอร์ดของคอมพิวเตอร์</string>
     <string name="runtime_control_channel_not_connected">ช่องทางควบคุมไม่ได้เชื่อมต่อ</string>
-    <string name="runtime_clipboard_fetch_timeout">เอเจนต์ไม่ตอบสนองต่อคำขอคลิปบอร์ด: คอมพิวเตอร์ออฟไลน์หรือคลิปบอร์ดว่าง</string>
+    <string name="runtime_clipboard_fetch_timeout">เอเจนต์ไม่ตอบสนองต่อคำขอคลิปบอร์ด</string>
     <string name="runtime_clipboard_send_unconfirmed">เอเจนต์ไม่ได้ยืนยันการอัปเดตคลิปบอร์ด</string>
     <string name="runtime_clipboard_received">ได้รับคลิปบอร์ดแล้ว</string>
     <string name="runtime_clipboard_rejected">เอเจนต์ปฏิเสธคำขอคลิปบอร์ด</string>
-    <string name="runtime_clipboard_empty_response">เอเจนต์ส่งคลิปบอร์ดว่างกลับมา</string>
+    <string name="runtime_clipboard_empty_response">ไม่มีช่องข้อความคลิปบอร์ดในคำตอบ</string>
     <string name="runtime_clipboard_received_chars">ได้รับเนื้อหาคลิปบอร์ดแล้ว จำนวนอักขระ: %1$d</string>
-    <string name="runtime_clipboard_sent">ส่งข้อความไปยังคลิปบอร์ดของคอมพิวเตอร์แล้ว</string>
+    <string name="runtime_clipboard_sent">เอเจนต์ยืนยันคำขอแล้ว ยังไม่ได้ตรวจสอบเนื้อหาในคลิปบอร์ด</string>
     <string name="runtime_input_webview_not_ready">WebView ระยะไกลยังไม่พร้อม</string>
     <string name="runtime_input_text_required">ช่องกรอกว่างเปล่า</string>
     <string name="runtime_input_native_not_connected">เดสก์ท็อปแบบเนทีฟไม่ได้เชื่อมต่อ</string>

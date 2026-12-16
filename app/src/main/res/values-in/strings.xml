@@ -184,7 +184,7 @@
     <string name="session_clipboard_kind_send">pengiriman</string>
     <string name="session_clipboard_copy_again">Salin lagi</string>
     <string name="session_clipboard_copy_label">Papan klip MeshCentral</string>
-    <string name="session_clipboard_note">Komputer hanya merespons selama Mesh Agent berjalan sebagai layanan. Papan klip kosong di komputer sama sekali tidak merespons: aplikasi menunggu 15 detik dan memberi tahu hal ini.</string>
+    <string name="session_clipboard_note">Aplikasi menunggu respons agen hingga 15 detik.</string>
     <string name="session_options_title">Sesi</string>
     <string name="session_options_displays">Layar</string>
     <string name="session_options_all_displays">Semua layar</string>

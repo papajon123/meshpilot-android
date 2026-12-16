@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">कंप्यूटर से क्लिपबोर्ड का इंतज़ार है।</string>
     <string name="runtime_clipboard_sending">कंप्यूटर के क्लिपबोर्ड पर टेक्स्ट भेजा जा रहा है।</string>
     <string name="runtime_control_channel_not_connected">नियंत्रण चैनल कनेक्ट नहीं है।</string>
-    <string name="runtime_clipboard_fetch_timeout">एजेंट ने क्लिपबोर्ड अनुरोध का जवाब नहीं दिया: कंप्यूटर ऑफ़लाइन है या क्लिपबोर्ड खाली है।</string>
+    <string name="runtime_clipboard_fetch_timeout">एजेंट ने क्लिपबोर्ड अनुरोध का जवाब नहीं दिया।</string>
     <string name="runtime_clipboard_send_unconfirmed">एजेंट ने क्लिपबोर्ड अपडेट की पुष्टि नहीं की।</string>
     <string name="runtime_clipboard_received">क्लिपबोर्ड प्राप्त हुआ।</string>
     <string name="runtime_clipboard_rejected">एजेंट ने क्लिपबोर्ड अनुरोध अस्वीकार किया।</string>
-    <string name="runtime_clipboard_empty_response">एजेंट ने खाली क्लिपबोर्ड लौटाया।</string>
+    <string name="runtime_clipboard_empty_response">जवाब में क्लिपबोर्ड के टेक्स्ट का फ़ील्ड नहीं है।</string>
     <string name="runtime_clipboard_received_chars">क्लिपबोर्ड सामग्री प्राप्त हुई। वर्ण: %1$d।</string>
-    <string name="runtime_clipboard_sent">टेक्स्ट कंप्यूटर के क्लिपबोर्ड पर भेजा गया।</string>
+    <string name="runtime_clipboard_sent">एजेंट ने अनुरोध की पुष्टि की। क्लिपबोर्ड की सामग्री की जाँच नहीं हुई।</string>
     <string name="runtime_input_webview_not_ready">रिमोट WebView तैयार नहीं है।</string>
     <string name="runtime_input_text_required">फ़ील्ड खाली है।</string>
     <string name="runtime_input_native_not_connected">नेटिव डेस्कटॉप कनेक्ट नहीं है।</string>

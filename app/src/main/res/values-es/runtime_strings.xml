@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">Esperando el portapapeles del equipo.</string>
     <string name="runtime_clipboard_sending">Enviando texto al portapapeles del equipo.</string>
     <string name="runtime_control_channel_not_connected">El canal de control no está conectado.</string>
-    <string name="runtime_clipboard_fetch_timeout">El agente no respondió a la solicitud del portapapeles: el equipo está sin conexión o el portapapeles está vacío.</string>
+    <string name="runtime_clipboard_fetch_timeout">El agente no respondió a la solicitud del portapapeles.</string>
     <string name="runtime_clipboard_send_unconfirmed">El agente no confirmó la actualización del portapapeles.</string>
     <string name="runtime_clipboard_received">Portapapeles recibido.</string>
     <string name="runtime_clipboard_rejected">El agente rechazó la solicitud del portapapeles.</string>
-    <string name="runtime_clipboard_empty_response">El agente devolvió un portapapeles vacío.</string>
+    <string name="runtime_clipboard_empty_response">Falta el campo de texto del portapapeles en la respuesta.</string>
     <string name="runtime_clipboard_received_chars">Contenido del portapapeles recibido. Caracteres: %1$d.</string>
-    <string name="runtime_clipboard_sent">Texto enviado al portapapeles del equipo.</string>
+    <string name="runtime_clipboard_sent">El agente confirmó la solicitud. No se verificó el contenido del portapapeles.</string>
     <string name="runtime_input_webview_not_ready">El WebView remoto no está listo.</string>
     <string name="runtime_input_text_required">El campo está vacío.</string>
     <string name="runtime_input_native_not_connected">El escritorio nativo no está conectado.</string>

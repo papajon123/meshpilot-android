@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">కంప్యూటర్ నుండి క్లిప్బోర్డ్ కోసం వేచి ఉంది.</string>
     <string name="runtime_clipboard_sending">కంప్యూటర్ క్లిప్బోర్డ్కు టెక్స్ట్ పంపుతోంది.</string>
     <string name="runtime_control_channel_not_connected">నియంత్రణ ఛానెల్ కనెక్ట్ కాలేదు.</string>
-    <string name="runtime_clipboard_fetch_timeout">ఏజెంట్ క్లిప్బోర్డ్ అభ్యర్థనకు స్పందించలేదు: కంప్యూటర్ ఆఫ్లైన్లో ఉంది లేదా క్లిప్బోర్డ్ ఖాళీగా ఉంది.</string>
+    <string name="runtime_clipboard_fetch_timeout">ఏజెంట్ క్లిప్బోర్డ్ అభ్యర్థనకు స్పందించలేదు.</string>
     <string name="runtime_clipboard_send_unconfirmed">ఏజెంట్ క్లిప్బోర్డ్ నవీకరణను నిర్ధారించలేదు.</string>
     <string name="runtime_clipboard_received">క్లిప్బోర్డ్ స్వీకరించబడింది.</string>
     <string name="runtime_clipboard_rejected">ఏజెంట్ క్లిప్బోర్డ్ అభ్యర్థనను తిరస్కరించింది.</string>
-    <string name="runtime_clipboard_empty_response">ఏజెంట్ ఖాళీ క్లిప్బోర్డ్ను తిరిగి ఇచ్చింది.</string>
+    <string name="runtime_clipboard_empty_response">ప్రతిస్పందనలో క్లిప్‌బోర్డ్ టెక్స్ట్ ఫీల్డ్ లేదు.</string>
     <string name="runtime_clipboard_received_chars">క్లిప్‌బోర్డ్ కంటెంట్ స్వీకరించబడింది. అక్షరాలు: %1$d.</string>
-    <string name="runtime_clipboard_sent">టెక్స్ట్ కంప్యూటర్ క్లిప్బోర్డ్కు పంపబడింది.</string>
+    <string name="runtime_clipboard_sent">ఏజెంట్ అభ్యర్థనను నిర్ధారించింది. క్లిప్‌బోర్డ్ కంటెంట్‌ను తనిఖీ చేయలేదు.</string>
     <string name="runtime_input_webview_not_ready">రిమోట్ WebView సిద్ధంగా లేదు.</string>
     <string name="runtime_input_text_required">ఫీల్డ్ ఖాళీగా ఉంది.</string>
     <string name="runtime_input_native_not_connected">నేటివ్ డెస్క్టాప్ కనెక్ట్ కాలేదు.</string>

@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">கணினியிலிருந்து கிளிப்போர்டுக்காகக் காத்திருக்கிறது.</string>
     <string name="runtime_clipboard_sending">கணினி கிளிப்போர்டுக்கு உரையை அனுப்புகிறது.</string>
     <string name="runtime_control_channel_not_connected">கட்டுப்பாட்டு சேனல் இணைக்கப்படவில்லை.</string>
-    <string name="runtime_clipboard_fetch_timeout">முகவர் கிளிப்போர்டு கோரிக்கைக்குப் பதிலளிக்கவில்லை: கணினி ஆஃப்லைனில் உள்ளது அல்லது கிளிப்போர்டு காலியாக உள்ளது.</string>
+    <string name="runtime_clipboard_fetch_timeout">முகவர் கிளிப்போர்டு கோரிக்கைக்குப் பதிலளிக்கவில்லை.</string>
     <string name="runtime_clipboard_send_unconfirmed">முகவர் கிளிப்போர்டு புதுப்பிப்பை உறுதிப்படுத்தவில்லை.</string>
     <string name="runtime_clipboard_received">கிளிப்போர்டு பெறப்பட்டது.</string>
     <string name="runtime_clipboard_rejected">முகவர் கிளிப்போர்டு கோரிக்கையை நிராகரித்தது.</string>
-    <string name="runtime_clipboard_empty_response">முகவர் காலியான கிளிப்போர்டைத் திருப்பியளித்தது.</string>
+    <string name="runtime_clipboard_empty_response">பதிலில் கிளிப்போர்டு உரைப் புலம் இல்லை.</string>
     <string name="runtime_clipboard_received_chars">கிளிப்போர்டு உள்ளடக்கம் பெறப்பட்டது. எழுத்துகள்: %1$d.</string>
-    <string name="runtime_clipboard_sent">உரை கணினி கிளிப்போர்டுக்கு அனுப்பப்பட்டது.</string>
+    <string name="runtime_clipboard_sent">முகவர் கோரிக்கையை உறுதிப்படுத்தினார். கிளிப்போர்டு உள்ளடக்கம் சரிபார்க்கப்படவில்லை.</string>
     <string name="runtime_input_webview_not_ready">தொலை WebView தயாராக இல்லை.</string>
     <string name="runtime_input_text_required">புலம் காலியாக உள்ளது.</string>
     <string name="runtime_input_native_not_connected">நேட்டிவ் டெஸ்க்டாப் இணைக்கப்படவில்லை.</string>

@@ -194,7 +194,7 @@
     <string name="session_clipboard_kind_send">إرسال</string>
     <string name="session_clipboard_copy_again">نسخ مرة أخرى</string>
     <string name="session_clipboard_copy_label">حافظة MeshCentral</string>
-    <string name="session_clipboard_note">لا يستجيب جهاز الكمبيوتر إلا عندما يعمل Mesh Agent كخدمة. الحافظة الفارغة على جهاز الكمبيوتر لا تستجيب إطلاقًا: ينتظر التطبيق 15 ثانية ثم يُبلغ بذلك.</string>
+    <string name="session_clipboard_note">ينتظر التطبيق رد الوكيل لمدة تصل إلى 15 ثانية.</string>
     <string name="session_options_title">الجلسة</string>
     <string name="session_options_displays">الشاشات</string>
     <string name="session_options_all_displays">كل الشاشات</string>

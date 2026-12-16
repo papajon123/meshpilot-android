@@ -24,6 +24,9 @@ import ru.papajon.meshcentralmobile.management.tasks.TaskToolsController
 import ru.papajon.meshcentralmobile.management.tasks.TaskToolsProtocol
 import ru.papajon.meshcentralmobile.security.SecureVault
 
+internal fun ClipboardTransfer.isUsableRead(): Boolean =
+    kind == ClipboardKind.Fetch && status == ClipboardStatus.Success && text != null
+
 /** Opt-in only. Exercise the same control client and action gates as the screens, without UI automation. */
 class LiveAccessAcceptanceTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
@@ -118,8 +121,7 @@ class LiveAccessAcceptanceTest {
             val reason = (result.detail as? UiText.Resource)?.id
             assertTrue("No agent response to clipboard read", reason != R.string.runtime_clipboard_fetch_timeout)
             assertTrue("Clipboard read rejected without permission reason", reason != R.string.runtime_clipboard_rejected)
-            assertTrue("No usable clipboard response", result.status == ClipboardStatus.Success ||
-                reason == R.string.runtime_clipboard_empty_response)
+            assertTrue("No usable clipboard response", result.isUsableRead())
         }
     }
 

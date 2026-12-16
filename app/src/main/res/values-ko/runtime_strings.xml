@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">컴퓨터의 클립보드를 기다리는 중입니다.</string>
     <string name="runtime_clipboard_sending">컴퓨터 클립보드로 텍스트를 보내는 중입니다.</string>
     <string name="runtime_control_channel_not_connected">제어 채널이 연결되어 있지 않습니다.</string>
-    <string name="runtime_clipboard_fetch_timeout">에이전트가 클립보드 요청에 응답하지 않았습니다. 컴퓨터가 오프라인이거나 클립보드가 비어 있습니다.</string>
+    <string name="runtime_clipboard_fetch_timeout">에이전트가 클립보드 요청에 응답하지 않았습니다.</string>
     <string name="runtime_clipboard_send_unconfirmed">에이전트가 클립보드 업데이트를 확인하지 않았습니다.</string>
     <string name="runtime_clipboard_received">클립보드를 받았습니다.</string>
     <string name="runtime_clipboard_rejected">에이전트가 클립보드 요청을 거부했습니다.</string>
-    <string name="runtime_clipboard_empty_response">에이전트가 빈 클립보드를 반환했습니다.</string>
+    <string name="runtime_clipboard_empty_response">응답에 클립보드 텍스트 필드가 없습니다.</string>
     <string name="runtime_clipboard_received_chars">클립보드 내용을 받았습니다. 문자 수: %1$d.</string>
-    <string name="runtime_clipboard_sent">컴퓨터 클립보드로 텍스트를 보냈습니다.</string>
+    <string name="runtime_clipboard_sent">에이전트가 요청을 확인했습니다. 클립보드 내용은 검증되지 않았습니다.</string>
     <string name="runtime_input_webview_not_ready">원격 WebView가 준비되지 않았습니다.</string>
     <string name="runtime_input_text_required">입력란이 비어 있습니다.</string>
     <string name="runtime_input_native_not_connected">네이티브 데스크톱이 연결되어 있지 않습니다.</string>

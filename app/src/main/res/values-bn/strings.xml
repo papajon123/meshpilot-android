@@ -186,7 +186,7 @@
     <string name="session_clipboard_kind_send">প্রেরণ</string>
     <string name="session_clipboard_copy_again">আবার কপি করুন</string>
     <string name="session_clipboard_copy_label">MeshCentral ক্লিপবোর্ড</string>
-    <string name="session_clipboard_note">কম্পিউটার কেবল তখনই সাড়া দেয় যখন Mesh Agent পরিষেবা হিসেবে চলে। খালি ক্লিপবোর্ডযুক্ত কম্পিউটার একেবারেই সাড়া দেয় না: অ্যাপ 15 সেকেন্ড অপেক্ষা করে এবং সে কথা জানায়।</string>
+    <string name="session_clipboard_note">অ্যাপটি এজেন্টের উত্তরের জন্য সর্বোচ্চ ১৫ সেকেন্ড অপেক্ষা করে।</string>
     <string name="session_options_title">সেশন</string>
     <string name="session_options_displays">স্ক্রিন</string>
     <string name="session_options_all_displays">সব স্ক্রিন</string>

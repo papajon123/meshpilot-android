@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">কম্পিউটার থেকে ক্লিপবোর্ডের অপেক্ষা।</string>
     <string name="runtime_clipboard_sending">কম্পিউটারের ক্লিপবোর্ডে টেক্সট পাঠানো হচ্ছে।</string>
     <string name="runtime_control_channel_not_connected">নিয়ন্ত্রণ চ্যানেল সংযুক্ত নয়।</string>
-    <string name="runtime_clipboard_fetch_timeout">এজেন্ট ক্লিপবোর্ড অনুরোধের উত্তর দেয়নি: কম্পিউটার অফলাইন বা ক্লিপবোর্ড খালি।</string>
+    <string name="runtime_clipboard_fetch_timeout">এজেন্ট ক্লিপবোর্ড অনুরোধের উত্তর দেয়নি।</string>
     <string name="runtime_clipboard_send_unconfirmed">এজেন্ট ক্লিপবোর্ড আপডেট নিশ্চিত করেনি।</string>
     <string name="runtime_clipboard_received">ক্লিপবোর্ড পাওয়া গেছে।</string>
     <string name="runtime_clipboard_rejected">এজেন্ট ক্লিপবোর্ড অনুরোধ প্রত্যাখ্যান করেছে।</string>
-    <string name="runtime_clipboard_empty_response">এজেন্ট একটি খালি ক্লিপবোর্ড ফিরিয়েছে।</string>
+    <string name="runtime_clipboard_empty_response">উত্তরে ক্লিপবোর্ডের টেক্সট ফিল্ড নেই।</string>
     <string name="runtime_clipboard_received_chars">ক্লিপবোর্ড কন্টেন্ট পাওয়া গেছে। অক্ষর: %1$d।</string>
-    <string name="runtime_clipboard_sent">টেক্সট কম্পিউটারের ক্লিপবোর্ডে পাঠানো হয়েছে।</string>
+    <string name="runtime_clipboard_sent">এজেন্ট অনুরোধটি নিশ্চিত করেছে। ক্লিপবোর্ডের বিষয়বস্তু যাচাই করা হয়নি।</string>
     <string name="runtime_input_webview_not_ready">রিমোট WebView প্রস্তুত নয়।</string>
     <string name="runtime_input_text_required">ফিল্ডটি খালি।</string>
     <string name="runtime_input_native_not_connected">নেটিভ ডেস্কটপ সংযুক্ত নয়।</string>

@@ -186,7 +186,7 @@
     <string name="session_clipboard_kind_send">envoi</string>
     <string name="session_clipboard_copy_again">Copier à nouveau</string>
     <string name="session_clipboard_copy_label">Presse-papiers MeshCentral</string>
-    <string name="session_clipboard_note">L’ordinateur ne répond que si Mesh Agent s’exécute comme service. Un presse-papiers vide sur l’ordinateur ne répond pas du tout : l’application attend 15 secondes et le signale.</string>
+    <string name="session_clipboard_note">L’application attend la réponse de l’agent pendant 15 secondes au maximum.</string>
     <string name="session_options_title">Session</string>
     <string name="session_options_displays">Écrans</string>
     <string name="session_options_all_displays">Tous les écrans</string>

@@ -42,6 +42,40 @@ requirement can stay cleared through an automatic reconnect, and StateFlow can c
 socket transitions, so sign-in for an individual socket is unknown. A stale list can still
 contain both expected devices. Presence and snapshot freshness are reported separately.
 
+### Clipboard comparison
+
+A single isolated [#160](https://github.com/papajon123/meshpilot-android/issues/160)
+comparison used MeshCentral 1.3.2 and its manifest-verified Linux x86-64 Agent
+(`legacy-1.2.6`, foreground). Two synthetic accounts used the same online node.
+The API 35 emulator could not authorize ADB before installation, so this comparison used
+the control WebSocket directly with MeshPilot’s message shapes (tag, no `responseid`).
+It was separate from the earlier Android acceptance run.
+
+For each row, check the account rights and send one `getclip` and one `setclip`, each
+with a 15-second deadline. On a private Xvfb display, first set and verify a distinct
+nonempty X11 CLIPBOARD value with `xclip`. Write a different value and compare with
+`xclip` immediately after acknowledgement or timeout. For the control, stop Xvfb and
+restart the same Agent without `DISPLAY`. No second network read or delayed check.
+
+| Session | Rights | Read | Write | Independent X11 readback |
+| --- | --- | --- | --- | --- |
+| Xvfb | View only (256) | No reply | Unconfirmed | Original value |
+| Xvfb | Full | No reply | Acknowledged | Original value |
+| No display | View only (256) | No reply | Unconfirmed | Unavailable |
+| No display | Full | No reply | Acknowledged | Unavailable |
+
+No read returned the seeded text. Even the acknowledged X11 write had no verified
+change at the time of inspection. No response explicitly reported missing rights or
+an unsupported operation. The [1.3.2 routing checks](PROTOCOL.md#3-clipboard-over-the-control-channel)
+restrict view-only writes, but silence alone does not explain an individual failure.
+A logged-in desktop session, service mode, Windows and a successful live round trip
+remain unverified. Xvfb provided an X11 clipboard without a desktop login.
+
+`ClipboardResponseTest` separately drives the Android client with synthetic WebSocket
+replies and silence. A read needs successful status and non-null text. An explicit
+empty string counts as zero characters, while missing data fails. The suite also
+checks exact text, explicit rejection, both timeouts and write acknowledgement.
+
 ## Intel AMT remote desktop — 2026-11-30
 
 Scope: GitHub issue #29, the development branch before any release.
@@ -346,7 +380,7 @@ These steps need a test MeshCentral instance you control and a test computer wit
 - [ ] Multi-monitor: switch between displays and the combined view; verify that the canvas redraws and the label follows the stream.
 - [ ] Pointer: tap, long press, double tap, drag, two-finger scroll, and pinch zoom; confirm clicks land at the touched point and taps in the letterbox do nothing.
 - [ ] Keyboard: on-screen keys, modifiers, shortcuts, Backspace/arrows/Enter, and Unicode text; confirm the remote window receives the expected input.
-- [ ] Clipboard: copy text on the test computer, fetch it in the app, send text back, and confirm an exact round trip. Verify the empty-clipboard timeout message.
+- [ ] Clipboard: copy text on the test computer, fetch it in the app, send text back, and confirm an exact round trip. Verify the read timeout message separately from a valid empty reply.
 - [ ] View-only account: verify the session opens but no input is sent.
 - [ ] App lock: set a PIN, background and foreground the app, unlock with PIN; on Android 9+ verify biometric unlock; on Android 8 verify the unavailable message and PIN fallback.
 - [ ] Screenshot blocking: confirm screenshots and the recent-apps preview are blocked only when the setting is on.

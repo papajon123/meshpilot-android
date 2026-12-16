@@ -183,7 +183,9 @@ Physical-phone acceptance, Windows/systemd service mutations, TalkBack, OEM back
 
 ## Clipboard and text input
 
-- Clipboard exchange is text-only, uses `getclip`/`setclip`, and needs the Agent to run as a service. Domain settings can disable it. An empty remote clipboard or a disabled setting may look like a timeout.
+- Clipboard exchange is text-only. MeshCentral 1.3.2 has service and foreground Agent paths.
+  Domain settings can disable clipboard access. A missing reply cannot distinguish an empty
+  clipboard, an unavailable session or a routing restriction. See the [isolated comparison](VALIDATION.md#clipboard-comparison).
 - Clipboard access happens only on an explicit action; there is no background sync.
 - Phone keyboard input goes through a hidden native field and `InputConnection`. Vendor IMEs and physical keyboards can differ; composing text is not reproduced character by character.
 - Some Android key codes have no MeshCentral virtual-key mapping and are unsupported. Voice dictation is not implemented and the app does not request microphone permission.

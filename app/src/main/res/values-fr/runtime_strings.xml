@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">En attente du presse-papiers de l’ordinateur.</string>
     <string name="runtime_clipboard_sending">Envoi du texte dans le presse-papiers de l’ordinateur.</string>
     <string name="runtime_control_channel_not_connected">Le canal de contrôle n’est pas connecté.</string>
-    <string name="runtime_clipboard_fetch_timeout">L’agent n’a pas répondu à la demande de presse-papiers : l’ordinateur est hors ligne ou le presse-papiers est vide.</string>
+    <string name="runtime_clipboard_fetch_timeout">L’agent n’a pas répondu à la demande de presse-papiers.</string>
     <string name="runtime_clipboard_send_unconfirmed">L’agent n’a pas confirmé la mise à jour du presse-papiers.</string>
     <string name="runtime_clipboard_received">Presse-papiers reçu.</string>
     <string name="runtime_clipboard_rejected">L’agent a refusé la demande de presse-papiers.</string>
-    <string name="runtime_clipboard_empty_response">L’agent a renvoyé un presse-papiers vide.</string>
+    <string name="runtime_clipboard_empty_response">La réponse ne contient pas le champ de texte du presse-papiers.</string>
     <string name="runtime_clipboard_received_chars">Contenu du presse-papiers reçu. Caractères : %1$d.</string>
-    <string name="runtime_clipboard_sent">Texte envoyé dans le presse-papiers de l’ordinateur.</string>
+    <string name="runtime_clipboard_sent">L’agent a confirmé la demande. Le contenu du presse-papiers n’a pas été vérifié.</string>
     <string name="runtime_input_webview_not_ready">Le WebView distant n’est pas prêt.</string>
     <string name="runtime_input_text_required">Le champ est vide.</string>
     <string name="runtime_input_native_not_connected">Le bureau natif n’est pas connecté.</string>

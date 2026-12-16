@@ -46,13 +46,13 @@
     <string name="runtime_clipboard_waiting_fetch">In attesa degli appunti dal computer.</string>
     <string name="runtime_clipboard_sending">Invio del testo negli appunti del computer.</string>
     <string name="runtime_control_channel_not_connected">Il canale di controllo non è connesso.</string>
-    <string name="runtime_clipboard_fetch_timeout">L\'agente non ha risposto alla richiesta degli appunti: il computer è offline o gli appunti sono vuoti.</string>
+    <string name="runtime_clipboard_fetch_timeout">L\'agente non ha risposto alla richiesta degli appunti.</string>
     <string name="runtime_clipboard_send_unconfirmed">L\'agente non ha confermato l\'aggiornamento degli appunti.</string>
     <string name="runtime_clipboard_received">Appunti ricevuti.</string>
     <string name="runtime_clipboard_rejected">L\'agente ha rifiutato la richiesta degli appunti.</string>
-    <string name="runtime_clipboard_empty_response">L\'agente ha restituito appunti vuoti.</string>
+    <string name="runtime_clipboard_empty_response">Nella risposta manca il campo di testo degli appunti.</string>
     <string name="runtime_clipboard_received_chars">Contenuto degli appunti ricevuto. Caratteri: %1$d.</string>
-    <string name="runtime_clipboard_sent">Testo inviato negli appunti del computer.</string>
+    <string name="runtime_clipboard_sent">L’agente ha confermato la richiesta. Il contenuto degli appunti non è stato verificato.</string>
     <string name="runtime_input_webview_not_ready">Il WebView remoto non è pronto.</string>
     <string name="runtime_input_text_required">Il campo è vuoto.</string>
     <string name="runtime_input_native_not_connected">Il desktop nativo non è connesso.</string>

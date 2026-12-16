@@ -186,7 +186,7 @@
     <string name="session_clipboard_kind_send">invio</string>
     <string name="session_clipboard_copy_again">Copia di nuovo</string>
     <string name="session_clipboard_copy_label">Appunti MeshCentral</string>
-    <string name="session_clipboard_note">Il computer risponde solo mentre Mesh Agent è in esecuzione come servizio. Se gli appunti sul computer sono vuoti, il computer non risponde affatto: l\'app attende 15 secondi e lo segnala.</string>
+    <string name="session_clipboard_note">L’app attende la risposta dell’agente per un massimo di 15 secondi.</string>
     <string name="session_options_title">Sessione</string>
     <string name="session_options_displays">Schermi</string>
     <string name="session_options_all_displays">Tutti gli schermi</string>

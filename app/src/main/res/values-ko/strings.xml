@@ -184,7 +184,7 @@
     <string name="session_clipboard_kind_send">보내기</string>
     <string name="session_clipboard_copy_again">다시 복사</string>
     <string name="session_clipboard_copy_label">MeshCentral 클립보드</string>
-    <string name="session_clipboard_note">컴퓨터는 Mesh Agent가 서비스로 실행 중일 때만 응답합니다. 컴퓨터 클립보드가 비어 있으면 전혀 응답하지 않습니다. 앱은 15초 동안 기다린 후 이를 알립니다.</string>
+    <string name="session_clipboard_note">앱은 에이전트의 응답을 최대 15초 동안 기다립니다.</string>
     <string name="session_options_title">세션</string>
     <string name="session_options_displays">화면</string>
     <string name="session_options_all_displays">모든 화면</string>
