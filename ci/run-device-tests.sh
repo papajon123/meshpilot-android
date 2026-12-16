@@ -47,19 +47,39 @@ if [ "$test_status" -eq 0 ] && [ "$shard_index" -eq $((num_shards - 1)) ]; then
   # The store suite is two small classes run for both store flavors (Google Play and RuStore) in one
   # Gradle invocation; on failure rerun it completely once, never a subset.
   store_tasks=(connectedPlayDebugAndroidTest connectedRustoreDebugAndroidTest)
-  if ! ./gradlew --no-daemon --max-workers=2 --stacktrace "${store_tasks[@]}" "$play_classes"; then
-    # Gradle stops at the first failed flavor. Keep only the retry at the usual paths,
-    # even when it stops at Play and never replaces the previous RuStore reports.
-    for root in "$results" app/build/reports/androidTests; do
+  store_reports=app/build/reports/androidTests
+  store_path=connected/debug/flavors
+  run_store_tests() {
+    ./gradlew --no-daemon --max-workers=2 --stacktrace "${store_tasks[@]}" "$play_classes" || return $?
+    python3 ci/verify_store_tests.py "$results" || return "${1:-1}"
+  }
+
+  archive_store_reports() {
+    local root flavor path
+    for root in "$results" "$store_reports"; do
       for flavor in play rustore; do
-        path="connected/debug/flavors/$flavor"
+        path="$store_path/$flavor"
         if [ -d "$root/$path" ]; then
-          mkdir -p "$root/first-attempt/${path%/*}" && mv "$root/$path" "$root/first-attempt/$path"
+          mkdir -p "$root/first-attempt/$store_path" || return 1
+          mv "$root/$path" "$root/first-attempt/$path" || return 1
         fi
       done
     done
+  }
+
+  # A reused workspace can contain reports from an earlier invocation. Only clear
+  # generated store outputs, keeping Direct and its first attempt intact.
+  for root in "$results" "$store_reports"; do
+    for flavor in play rustore; do
+      rm -rf "$root/$store_path/$flavor" "$root/first-attempt/$store_path/$flavor" || exit 1
+    done
+  done
+  run_store_tests || test_status=$?
+  if [ "$test_status" -ne 0 ] && archive_store_reports; then
     echo "Retrying the store distribution suite once"
-    ./gradlew --no-daemon --max-workers=2 --stacktrace "${store_tasks[@]}" "$play_classes" || test_status=$?
+    # Preserve the initial failure if Gradle returns zero without valid retry evidence.
+    run_store_tests "$test_status"
+    test_status=$?
   fi
 fi
 mkdir -p app/build/reports/webview

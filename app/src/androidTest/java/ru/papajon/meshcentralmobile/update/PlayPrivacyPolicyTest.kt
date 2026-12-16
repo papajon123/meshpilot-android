@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Rule
@@ -13,6 +14,7 @@ import org.junit.Test
 import ru.papajon.meshcentralmobile.BuildConfig
 import ru.papajon.meshcentralmobile.MainActivity
 import ru.papajon.meshcentralmobile.R
+import ru.papajon.meshcentralmobile.model.ProfileCatalog
 import ru.papajon.meshcentralmobile.settings.SettingsRepository
 
 class PlayPrivacyPolicyTest {
@@ -24,6 +26,7 @@ class PlayPrivacyPolicyTest {
         assumeFalse(BuildConfig.EXTERNAL_UPDATES_ENABLED)
         // A fresh install has one empty placeholder, even before a server is configured.
         val profile = SettingsRepository(context).profilesState.value.single()
+        assertEquals(ProfileCatalog.DEFAULT_ID, profile.id)
         assertTrue("Expected fresh onboarding", profile.serverUrl.isBlank() && !profile.onboardingCompleted)
 
         ActivityScenario.launch(MainActivity::class.java).use {
