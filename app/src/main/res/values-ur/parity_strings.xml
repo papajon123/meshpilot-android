@@ -11,6 +11,7 @@
     <string name="parity_unknown">نامعلوم</string>
     <string name="parity_ok">درست</string>
     <string name="parity_message">کمپیوٹر کے صارف کو پیغام</string>
+    <string name="parity_message_permission">اس آلے پر پیغام بھیجنے کے لیے Chat/Notify کی اجازت درکار ہے۔</string>
     <string name="parity_message_title">عنوان</string>
     <string name="parity_message_confirm">یہ پیغام بھیجیں؟</string>
     <string name="parity_message_sent">بھیج دیا گیا۔ وصولی کی تصدیق نہیں ہوئی۔</string>

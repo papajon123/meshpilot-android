@@ -11,6 +11,7 @@
     <string name="parity_unknown">Bilinmiyor</string>
     <string name="parity_ok">İyi</string>
     <string name="parity_message">Bilgisayar kullanıcısına mesaj</string>
+    <string name="parity_message_permission">Bu cihaza mesaj göndermek için Chat/Notify izniniz olmalıdır.</string>
     <string name="parity_message_title">Başlık</string>
     <string name="parity_message_confirm">Bu mesaj gönderilsin mi?</string>
     <string name="parity_message_sent">Gönderildi. Teslimat doğrulanmadı.</string>

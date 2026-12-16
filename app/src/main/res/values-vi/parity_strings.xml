@@ -11,6 +11,7 @@
     <string name="parity_unknown">Không rõ</string>
     <string name="parity_ok">Bình thường</string>
     <string name="parity_message">Tin nhắn cho người dùng máy tính</string>
+    <string name="parity_message_permission">Bạn cần có quyền Chat/Notify để gửi tin nhắn đến thiết bị này.</string>
     <string name="parity_message_title">Tiêu đề</string>
     <string name="parity_message_confirm">Gửi tin nhắn này?</string>
     <string name="parity_message_sent">Đã gửi. Chưa xác nhận đã nhận.</string>

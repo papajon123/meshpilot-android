@@ -11,6 +11,7 @@
     <string name="parity_unknown">不明</string>
     <string name="parity_ok">正常</string>
     <string name="parity_message">コンピューターのユーザーへのメッセージ</string>
+    <string name="parity_message_permission">このデバイスにメッセージを送信するには、Chat/Notify 権限が必要です。</string>
     <string name="parity_message_title">タイトル</string>
     <string name="parity_message_confirm">このメッセージを送信しますか？</string>
     <string name="parity_message_sent">送信しました。到達は確認されていません。</string>
