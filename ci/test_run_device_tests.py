@@ -112,6 +112,35 @@ class RunDeviceTestsTest(unittest.TestCase):
         self.assertNotEqual(0, status)
         self.assertEqual(2, len([call for call in gradle if "connectedPlayDebugAndroidTest" in call]))
 
+    def test_store_retry_stops_at_play_without_reusing_first_rustore_report(self):
+        self.stub("gradlew", """
+            case "$*" in *connectedDirectDebugAndroidTest*) exit 0;; esac
+            for root in app/build/outputs/androidTest-results app/build/reports/androidTests; do
+                flavors="$root/connected/debug/flavors"
+                mkdir -p "$flavors/play"
+                if [ -e "$CALL_LOG.retry" ]; then
+                    echo failed > "$flavors/play/result"
+                else
+                    mkdir -p "$flavors/rustore"
+                    echo passed > "$flavors/play/result"
+                    echo failed > "$flavors/rustore/result"
+                fi
+            done
+            if [ -e "$CALL_LOG.retry" ]; then exit 7; fi
+            touch "$CALL_LOG.retry"
+            exit 1
+        """, directory=self.tmp)
+        status, _, _ = self.run_script()
+        self.assertEqual(7, status)
+        for folder in ("outputs/androidTest-results", "reports/androidTests"):
+            root = self.tmp / "app/build" / folder
+            first = root / "first-attempt/connected/debug/flavors"
+            retry = root / "connected/debug/flavors"
+            self.assertEqual("passed", (first / "play/result").read_text().strip())
+            self.assertEqual("failed", (first / "rustore/result").read_text().strip())
+            self.assertEqual("failed", (retry / "play/result").read_text().strip())
+            self.assertFalse((retry / "rustore").exists())
+
     def test_error_dialogs_are_hidden_before_tests(self):
         self.stub("adb", 'echo "adb $*" >> "$CALL_LOG"')
         self.run_script()

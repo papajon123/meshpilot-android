@@ -48,6 +48,16 @@ if [ "$test_status" -eq 0 ] && [ "$shard_index" -eq $((num_shards - 1)) ]; then
   # Gradle invocation; on failure rerun it completely once, never a subset.
   store_tasks=(connectedPlayDebugAndroidTest connectedRustoreDebugAndroidTest)
   if ! ./gradlew --no-daemon --max-workers=2 --stacktrace "${store_tasks[@]}" "$play_classes"; then
+    # Gradle stops at the first failed flavor. Keep only the retry at the usual paths,
+    # even when it stops at Play and never replaces the previous RuStore reports.
+    for root in "$results" app/build/reports/androidTests; do
+      for flavor in play rustore; do
+        path="connected/debug/flavors/$flavor"
+        if [ -d "$root/$path" ]; then
+          mkdir -p "$root/first-attempt/${path%/*}" && mv "$root/$path" "$root/first-attempt/$path"
+        fi
+      done
+    done
     echo "Retrying the store distribution suite once"
     ./gradlew --no-daemon --max-workers=2 --stacktrace "${store_tasks[@]}" "$play_classes" || test_status=$?
   fi
