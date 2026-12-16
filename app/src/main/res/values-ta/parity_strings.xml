@@ -11,6 +11,7 @@
     <string name="parity_unknown">தெரியவில்லை</string>
     <string name="parity_ok">சரி</string>
     <string name="parity_message">கணினிப் பயனருக்கான செய்தி</string>
+    <string name="parity_message_permission">இந்தச் சாதனத்திற்குச் செய்தி அனுப்ப Chat/Notify அனுமதி தேவை.</string>
     <string name="parity_message_title">தலைப்பு</string>
     <string name="parity_message_confirm">இந்தச் செய்தியை அனுப்பவா?</string>
     <string name="parity_message_sent">அனுப்பப்பட்டது. சென்றடைந்தது உறுதிப்படுத்தப்படவில்லை.</string>

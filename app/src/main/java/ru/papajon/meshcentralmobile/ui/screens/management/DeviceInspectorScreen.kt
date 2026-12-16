@@ -78,6 +78,9 @@ import ru.papajon.meshcentralmobile.management.DeviceSystemSnapshot
 import ru.papajon.meshcentralmobile.management.ManagedProcess
 import ru.papajon.meshcentralmobile.management.ManagedService
 import ru.papajon.meshcentralmobile.management.ServiceAction
+import ru.papajon.meshcentralmobile.management.ToastCommand
+import ru.papajon.meshcentralmobile.mesh.MeshDevice
+import ru.papajon.meshcentralmobile.mesh.MeshRights
 import ru.papajon.meshcentralmobile.ui.components.EmptyState
 import ru.papajon.meshcentralmobile.ui.components.IconBadge
 import ru.papajon.meshcentralmobile.ui.components.MeshCard
@@ -85,6 +88,13 @@ import ru.papajon.meshcentralmobile.ui.components.MeshLoadingIndicator
 import ru.papajon.meshcentralmobile.ui.theme.MeshTheme
 
 enum class DeviceInspectorTab { Details, Services, Processes, History, Software, Command }
+
+private fun MeshDevice.onlyMissingMessagePermission(current: Boolean): Boolean {
+    val knownRights = rights ?: return false
+    if (knownRights < 0 || knownRights and MeshRights.CHAT_NOTIFY != 0) return false
+    // Reuse every non-permission prerequisite without changing the device used for sending.
+    return ToastCommand.allowed(copy(rights = knownRights or MeshRights.CHAT_NOTIFY), current)
+}
 
 /** Stable semantics tags shared with the instrumentation tests for this screen. */
 object DeviceInspectorTestTags {
@@ -283,6 +293,13 @@ fun DeviceInspectorScreen(
                         }
                         if (canSendToast) TextButton(enabled = !busy, onClick = { composingToast = true }, modifier = Modifier.testTag("parity_toast_open")) {
                             Text(stringResource(R.string.parity_message))
+                        } else if (!busy && device?.onlyMissingMessagePermission(devicesCurrent) == true) {
+                            Text(
+                                stringResource(R.string.parity_message_permission),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         if (device != null && !device.isAndroidAgent) androidx.compose.runtime.key(device.nodeId) {
                             RemovalActions(device.name,

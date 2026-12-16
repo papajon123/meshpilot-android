@@ -12,6 +12,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -68,14 +70,15 @@ class ParityUiTest {
     }
 
     @Composable private fun Inspector(
-        canSend: Boolean = true, onToast: (String, String) -> Unit = { _, _ -> },
+        onToast: (String, String) -> Unit = { _, _ -> },
         onPower: (DevicePowerAction) -> Unit = {}, onHistory: () -> Unit = {},
-        target: MeshDevice = device,
+        target: MeshDevice = device, current: Boolean = true, busy: Boolean = false,
     ) {
         DeviceInspectorScreen(snapshot = null, services = emptyList(), processes = emptyList(), loading = false,
             error = null, availablePowerActions = setOf(DevicePowerAction.Sleep), canManageServices = false,
             onRefresh = {}, onLoadServices = {}, onLoadProcesses = {}, onPower = onPower,
-            onServiceAction = { _, _ -> }, onBack = {}, device = target, canSendToast = canSend,
+            onServiceAction = { _, _ -> }, onBack = {}, device = target, devicesCurrent = current,
+            pendingAction = if (busy) "pending" else null, canSendToast = ToastCommand.allowed(target, current),
             onSendToast = onToast, onLoadHistory = onHistory, events = emptyList(), timelineError = true)
     }
 
@@ -109,17 +112,59 @@ class ParityUiTest {
         compose.runOnIdle { assertEquals(listOf("Scheduled maintenance" to "Please save your work."), sent) }
     }
 
-    @Test fun toastPermissionRevocationDisablesConfirmation() {
-        var allowed by mutableStateOf(true)
-        var sent = false
-        show { Inspector(canSend = allowed, onToast = { _, _ -> sent = true }) }
-        compose.onNodeWithTag("parity_toast_open").performScrollTo().performClick()
+    @Test fun messagePermissionChangesWhileInspectorIsOpen() {
+        val viewOnly = device.copy(rights = MeshRights.REMOTE_VIEW)
+        var target by mutableStateOf(viewOnly)
+        var sent = 0
+        show { Inspector(target = target, onToast = { _, _ -> sent++ }) }
+        val hint = compose.onNodeWithText(text(R.string.parity_message_permission))
+        val action = compose.onNodeWithTag("parity_toast_open")
+        hint.performScrollTo().assertIsDisplayed().assertHasNoClickAction()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        action.assertDoesNotExist()
+        capture("message-restricted")
+
+        compose.runOnIdle { target = viewOnly.copy(rights = MeshRights.REMOTE_VIEW or MeshRights.CHAT_NOTIFY) }
+        hint.assertDoesNotExist()
+        action.performScrollTo().assertIsDisplayed().assertIsEnabled()
+        capture("message-allowed")
+        action.performClick()
         compose.onNodeWithTag("parity_toast_title").performTextInput("Title")
         compose.onNodeWithTag("parity_toast_body").performTextInput("Message")
         compose.onNodeWithTag("parity_toast_review").performClick()
-        compose.runOnIdle { allowed = false }
-        compose.onNodeWithTag("parity_toast_confirm").assertIsNotEnabled()
-        compose.runOnIdle { assertFalse(sent) }
+        val confirm = compose.onNodeWithTag("parity_toast_confirm")
+        compose.waitUntil(5000) {
+            compose.onAllNodes(hasTestTag("parity_toast_confirm") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle { target = viewOnly }
+        confirm.assertIsNotEnabled().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(0, sent) }
+        action.assertDoesNotExist()
+        hint.assertExists()
+    }
+
+    @Test fun unavailableMessageDoesNotImplyMissingPermission() {
+        val viewOnly = device.copy(rights = MeshRights.REMOTE_VIEW)
+        var target by mutableStateOf(viewOnly)
+        var current by mutableStateOf(false)
+        var busy by mutableStateOf(false)
+        show { Inspector(target = target, current = current, busy = busy) }
+        val hint = compose.onNodeWithText(text(R.string.parity_message_permission))
+        val action = compose.onNodeWithTag("parity_toast_open")
+        compose.onNodeWithTag("parity_security").performScrollTo()
+        hint.assertDoesNotExist()
+        compose.runOnIdle { current = true; busy = true }
+        hint.assertDoesNotExist()
+        for (unavailable in listOf(
+            viewOnly.copy(rights = null), viewOnly.copy(conn = 0), viewOnly.copy(connectivityKnown = false),
+            viewOnly.copy(agentId = null), viewOnly.copy(agentId = 14),
+        )) {
+            compose.runOnIdle { target = unavailable; busy = false }
+            hint.assertDoesNotExist()
+            action.assertDoesNotExist()
+        }
+        compose.runOnIdle { target = viewOnly }
+        hint.performScrollTo().assertIsDisplayed()
     }
 
     @Test fun doubleTapReviewDoesNotSendTheMessage() {

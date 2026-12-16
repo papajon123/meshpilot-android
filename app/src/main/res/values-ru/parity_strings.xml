@@ -11,6 +11,7 @@
     <string name="parity_unknown">Неизвестно</string>
     <string name="parity_ok">В порядке</string>
     <string name="parity_message">Сообщение пользователю компьютера</string>
+    <string name="parity_message_permission">Чтобы отправить сообщение на это устройство, нужно право Chat/Notify.</string>
     <string name="parity_message_title">Заголовок</string>
     <string name="parity_message_confirm">Отправить это сообщение?</string>
     <string name="parity_message_sent">Отправлено. Доставка не подтверждена.</string>

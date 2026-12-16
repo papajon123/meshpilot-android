@@ -11,6 +11,7 @@
     <string name="parity_unknown">غير معروف</string>
     <string name="parity_ok">سليم</string>
     <string name="parity_message">رسالة إلى مستخدم الكمبيوتر</string>
+    <string name="parity_message_permission">تحتاج إلى إذن Chat/Notify لإرسال رسالة إلى هذا الجهاز.</string>
     <string name="parity_message_title">العنوان</string>
     <string name="parity_message_confirm">هل تريد إرسال هذه الرسالة؟</string>
     <string name="parity_message_sent">تم الإرسال. لم يتم تأكيد التسليم.</string>

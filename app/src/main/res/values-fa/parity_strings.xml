@@ -11,6 +11,7 @@
     <string name="parity_unknown">نامشخص</string>
     <string name="parity_ok">سالم</string>
     <string name="parity_message">پیام به کاربر رایانه</string>
+    <string name="parity_message_permission">برای ارسال پیام به این دستگاه به مجوز Chat/Notify نیاز دارید.</string>
     <string name="parity_message_title">عنوان</string>
     <string name="parity_message_confirm">این پیام ارسال شود؟</string>
     <string name="parity_message_sent">ارسال شد. دریافت تأیید نشده است.</string>
