@@ -26,6 +26,9 @@
     <string name="terminal_recorded">서버가 이 세션을 녹화하고 있습니다.</string>
     <string name="terminal_reopen_hint">뒤로 돌아가 새 터미널을 열어 다시 연결하세요. 이전 입력은 다시 전송되지 않습니다.</string>
     <string name="terminal_keyboard">키보드</string>
+    <string name="terminal_extra_keys">터미널 키 더보기</string>
+    <string name="terminal_page_up">페이지 위로</string>
+    <string name="terminal_page_down">페이지 아래로</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

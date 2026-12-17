@@ -26,6 +26,9 @@
     <string name="terminal_recorded">Server merekam sesi ini.</string>
     <string name="terminal_reopen_hint">Kembali dan buka terminal baru untuk menyambung lagi. Input sebelumnya tidak pernah dikirim ulang.</string>
     <string name="terminal_keyboard">Keyboard</string>
+    <string name="terminal_extra_keys">Tombol terminal lainnya</string>
+    <string name="terminal_page_up">Halaman atas</string>
+    <string name="terminal_page_down">Halaman bawah</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

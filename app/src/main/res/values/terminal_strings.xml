@@ -14,6 +14,9 @@
     <string name="terminal_recorded">The server is recording this session.</string>
     <string name="terminal_reopen_hint">Go back and open a new terminal to reconnect. Previous input is never resent.</string>
     <string name="terminal_keyboard">Keyboard</string>
+    <string name="terminal_extra_keys">More terminal keys</string>
+    <string name="terminal_page_up">Page up</string>
+    <string name="terminal_page_down">Page down</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

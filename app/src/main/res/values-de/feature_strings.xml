@@ -26,6 +26,9 @@
     <string name="terminal_recorded">Der Server zeichnet diese Sitzung auf.</string>
     <string name="terminal_reopen_hint">Gehen Sie zurück und öffnen Sie ein neues Terminal, um die Verbindung wiederherzustellen. Frühere Eingaben werden nie erneut gesendet.</string>
     <string name="terminal_keyboard">Tastatur</string>
+    <string name="terminal_extra_keys">Weitere Terminaltasten</string>
+    <string name="terminal_page_up">Bild auf</string>
+    <string name="terminal_page_down">Bild ab</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

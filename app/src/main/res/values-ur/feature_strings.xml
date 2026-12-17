@@ -26,6 +26,9 @@
     <string name="terminal_recorded">سرور اس سیشن کو ریکارڈ کر رہا ہے۔</string>
     <string name="terminal_reopen_hint">واپس جا کر دوبارہ رابطے کے لیے نیا ٹرمینل کھولیں۔ پچھلا ان پٹ کبھی دوبارہ نہیں بھیجا جاتا۔</string>
     <string name="terminal_keyboard">کی بورڈ</string>
+    <string name="terminal_extra_keys">ٹرمینل کی مزید کلیدیں</string>
+    <string name="terminal_page_up">صفحہ اوپر</string>
+    <string name="terminal_page_down">صفحہ نیچے</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

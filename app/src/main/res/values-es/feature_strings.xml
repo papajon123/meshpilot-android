@@ -26,6 +26,9 @@
     <string name="terminal_recorded">El servidor está grabando esta sesión.</string>
     <string name="terminal_reopen_hint">Vuelve atrás y abre un terminal nuevo para reconectar. La entrada anterior nunca se reenvía.</string>
     <string name="terminal_keyboard">Teclado</string>
+    <string name="terminal_extra_keys">Más teclas del terminal</string>
+    <string name="terminal_page_up">Re Pág</string>
+    <string name="terminal_page_down">Av Pág</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

@@ -26,6 +26,9 @@
     <string name="terminal_recorded">சேவையகம் இந்த அமர்வைப் பதிவு செய்கிறது.</string>
     <string name="terminal_reopen_hint">மீண்டும் இணைய பின்சென்று புதிய முனையத்தைத் திறக்கவும். முந்தைய உள்ளீடு ஒருபோதும் மீண்டும் அனுப்பப்படாது.</string>
     <string name="terminal_keyboard">விசைப்பலகை</string>
+    <string name="terminal_extra_keys">கூடுதல் முனைய விசைகள்</string>
+    <string name="terminal_page_up">பக்கம் மேலே</string>
+    <string name="terminal_page_down">பக்கம் கீழே</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

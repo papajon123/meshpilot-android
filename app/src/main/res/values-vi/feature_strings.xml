@@ -26,6 +26,9 @@
     <string name="terminal_recorded">Máy chủ đang ghi lại phiên này.</string>
     <string name="terminal_reopen_hint">Quay lại và mở terminal mới để kết nối lại. Đầu vào trước đó không bao giờ được gửi lại.</string>
     <string name="terminal_keyboard">Bàn phím</string>
+    <string name="terminal_extra_keys">Các phím khác của thiết bị đầu cuối</string>
+    <string name="terminal_page_up">Lên một trang</string>
+    <string name="terminal_page_down">Xuống một trang</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

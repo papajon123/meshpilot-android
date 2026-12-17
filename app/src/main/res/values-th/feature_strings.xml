@@ -26,6 +26,9 @@
     <string name="terminal_recorded">เซิร์ฟเวอร์กำลังบันทึกเซสชันนี้</string>
     <string name="terminal_reopen_hint">กลับไปแล้วเปิดเทอร์มินัลใหม่เพื่อเชื่อมต่ออีกครั้ง ข้อมูลที่ป้อนก่อนหน้าจะไม่ถูกส่งซ้ำ</string>
     <string name="terminal_keyboard">แป้นพิมพ์</string>
+    <string name="terminal_extra_keys">ปุ่มเทอร์มินัลเพิ่มเติม</string>
+    <string name="terminal_page_up">เลื่อนขึ้นหนึ่งหน้า</string>
+    <string name="terminal_page_down">เลื่อนลงหนึ่งหน้า</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

@@ -26,6 +26,9 @@
     <string name="terminal_recorded">सर्व्हर हे सत्र रेकॉर्ड करत आहे.</string>
     <string name="terminal_reopen_hint">पुन्हा कनेक्ट होण्यासाठी मागे जा आणि नवीन टर्मिनल उघडा. मागील इनपुट कधीही पुन्हा पाठवले जात नाही.</string>
     <string name="terminal_keyboard">कीबोर्ड</string>
+    <string name="terminal_extra_keys">टर्मिनलच्या आणखी कळा</string>
+    <string name="terminal_page_up">पृष्ठ वर</string>
+    <string name="terminal_page_down">पृष्ठ खाली</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

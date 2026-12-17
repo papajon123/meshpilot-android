@@ -26,6 +26,9 @@
     <string name="terminal_recorded">Sunucu bu oturumu kaydediyor.</string>
     <string name="terminal_reopen_hint">Geri dönün ve yeniden bağlanmak için yeni bir terminal açın. Önceki giriş hiçbir zaman yeniden gönderilmez.</string>
     <string name="terminal_keyboard">Klavye</string>
+    <string name="terminal_extra_keys">Diğer terminal tuşları</string>
+    <string name="terminal_page_up">Sayfa yukarı</string>
+    <string name="terminal_page_down">Sayfa aşağı</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

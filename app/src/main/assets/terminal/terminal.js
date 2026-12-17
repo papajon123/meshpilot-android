@@ -138,7 +138,7 @@
     inputDialog: value => { inputDialog = value; if (!value) resize(); },
     key: (value, epoch = inputEpoch) => {
       if (epoch !== inputEpoch) return;
-      if (terminal.modes.applicationCursorKeysMode && /^\x1b\[[ABCD]$/.test(value)) value = '\x1bO' + value.slice(-1);
+      if (terminal.modes.applicationCursorKeysMode && /^\x1b\[[ABCDFH]$/.test(value)) value = '\x1bO' + value.slice(-1);
       if (enabled) terminal.input(value, true);
     },
     focus: () => terminal.focus(), selectAll: () => terminal.selectAll(),

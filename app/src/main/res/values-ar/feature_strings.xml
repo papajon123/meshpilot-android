@@ -26,6 +26,9 @@
     <string name="terminal_recorded">يسجّل الخادم هذه الجلسة.</string>
     <string name="terminal_reopen_hint">عُد وافتح طرفية جديدة لإعادة الاتصال. لا يُعاد إرسال الإدخال السابق أبدًا.</string>
     <string name="terminal_keyboard">لوحة المفاتيح</string>
+    <string name="terminal_extra_keys">مفاتيح طرفية إضافية</string>
+    <string name="terminal_page_up">صفحة لأعلى</string>
+    <string name="terminal_page_down">صفحة لأسفل</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>
