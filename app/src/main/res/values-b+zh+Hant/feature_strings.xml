@@ -26,6 +26,9 @@
     <string name="terminal_recorded">伺服器正在錄製此工作階段。</string>
     <string name="terminal_reopen_hint">返回並開啟新的終端機以重新連線。先前的輸入絕不會重新傳送。</string>
     <string name="terminal_keyboard">鍵盤</string>
+    <string name="terminal_extra_keys">更多終端機按鍵</string>
+    <string name="terminal_page_up">向上翻頁</string>
+    <string name="terminal_page_down">向下翻頁</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

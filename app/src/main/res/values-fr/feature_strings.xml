@@ -26,6 +26,9 @@
     <string name="terminal_recorded">Le serveur enregistre cette session.</string>
     <string name="terminal_reopen_hint">Revenez en arrière et ouvrez un nouveau terminal pour vous reconnecter. La saisie précédente n’est jamais renvoyée.</string>
     <string name="terminal_keyboard">Clavier</string>
+    <string name="terminal_extra_keys">Autres touches du terminal</string>
+    <string name="terminal_page_up">Page précédente</string>
+    <string name="terminal_page_down">Page suivante</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

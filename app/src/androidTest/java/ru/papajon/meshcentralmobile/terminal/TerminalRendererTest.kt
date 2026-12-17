@@ -25,6 +25,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.ViewCompat
@@ -337,6 +341,50 @@ class TerminalRendererTest {
         compose.waitUntil(5000) { relay.texts.size > sizes }
         assertEquals("Resizing must resume after the dialog; input must not be replayed", "echo fixture\r",
             relay.binary.flatMap { it.toList() }.toByteArray().toString(Charsets.UTF_8))
+    }
+
+    @Test fun extraKeysSendOnceToDisplayedTerminalAndKeepControlAndFocus() {
+        requireHappyPathProvider()
+        compose.runOnIdle {
+            controller = TerminalController(relay, scope)
+            renderer = requireNotNull(controller.renderer(compose.activity))
+        }
+        compose.setContent { MeshCentralMobileTheme { TerminalScreen(controller, onBack = {}) } }
+        awaitTerminalPage()
+        fun button(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
+        fun more() = compose.onNodeWithContentDescription(compose.activity.getString(R.string.terminal_extra_keys))
+        val expected = mutableListOf<String>()
+        fun sent(sequence: String) {
+            expected.add(sequence)
+            compose.waitUntil(5000) { relay.binary.size >= expected.size }
+            assertEquals(expected, relay.binary.map { it.decodeToString() })
+        }
+        button(R.string.terminal_ctrl).performScrollTo().performClick()
+        val keys = listOf("Home", "End", compose.activity.getString(R.string.terminal_page_up),
+            compose.activity.getString(R.string.terminal_page_down), "Delete") + (1..12).map { "F$it" }
+        val codes = listOf("[H", "[F", "[5~", "[6~", "[3~", "OP", "OQ", "OR", "OS",
+            "[15~", "[17~", "[18~", "[19~", "[20~", "[21~", "[23~", "[24~")
+        for ((key, code) in keys.zip(codes)) {
+            more().performScrollTo().assertIsDisplayed().performClick()
+            compose.onNodeWithContentDescription(key).performScrollTo().assertIsDisplayed().performClick()
+            sent("\u001b$code")
+        }
+        compose.waitUntil(5000) { evaluate("document.activeElement.tagName") == "TEXTAREA" }
+        compose.runOnIdle { renderer.key("c") }
+        sent("\u0003")
+        button(R.string.terminal_ctrl).performScrollTo().performClick()
+        compose.runOnIdle { renderer.key("c") }
+        sent("c")
+        relay.frames.trySend(RelayFrame.Binary("\u001b[?1hREADY".toByteArray()))
+        compose.waitUntil(5000) { evaluate("window.meshTerminal.selectAll();window.meshTerminal.selection()").contains("READY") }
+        more().performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Home").performClick()
+        sent("\u001bOH")
+        more().performClick()
+        button(R.string.terminal_cancel).performScrollTo().performClick()
+        compose.runOnIdle { relay.close() }
+        more().assertIsNotEnabled()
+        assertEquals(expected, relay.binary.map { it.decodeToString() })
     }
 
     @Test fun actualInputConnectionCommitsCjkOnceAndDisconnectBlocksKeys() {

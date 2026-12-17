@@ -14,6 +14,9 @@
     <string name="terminal_recorded">Сервер записывает этот сеанс.</string>
     <string name="terminal_reopen_hint">Вернитесь назад и откройте новый терминал. Предыдущий ввод не отправляется повторно.</string>
     <string name="terminal_keyboard">Клавиатура</string>
+    <string name="terminal_extra_keys">Дополнительные клавиши терминала</string>
+    <string name="terminal_page_up">На страницу вверх</string>
+    <string name="terminal_page_down">На страницу вниз</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

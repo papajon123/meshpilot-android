@@ -26,6 +26,9 @@
     <string name="terminal_recorded">सर्वर इस सेशन को रिकॉर्ड कर रहा है।</string>
     <string name="terminal_reopen_hint">फिर से कनेक्ट करने के लिए वापस जाएँ और नया टर्मिनल खोलें। पिछला इनपुट कभी दोबारा नहीं भेजा जाता।</string>
     <string name="terminal_keyboard">कीबोर्ड</string>
+    <string name="terminal_extra_keys">टर्मिनल की अन्य कुंजियाँ</string>
+    <string name="terminal_page_up">पेज ऊपर</string>
+    <string name="terminal_page_down">पेज नीचे</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

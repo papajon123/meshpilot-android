@@ -26,6 +26,9 @@
     <string name="terminal_recorded">服务器正在录制此会话。</string>
     <string name="terminal_reopen_hint">请返回并打开新终端以重新连接。之前的输入绝不会重新发送。</string>
     <string name="terminal_keyboard">键盘</string>
+    <string name="terminal_extra_keys">更多终端按键</string>
+    <string name="terminal_page_up">向上翻页</string>
+    <string name="terminal_page_down">向下翻页</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>

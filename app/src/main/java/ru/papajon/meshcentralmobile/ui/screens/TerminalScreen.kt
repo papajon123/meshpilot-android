@@ -1,5 +1,17 @@
 package ru.papajon.meshcentralmobile.ui.screens
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -69,6 +81,24 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
     val context = LocalContext.current
     val renderer = remember(controller) { controller.renderer(context) }
     var control by remember(controller) { mutableStateOf(false) }
+    val epoch = controller.rendererEpoch
+    var extraKeysOpen by remember(controller, profileId, epoch, state.ready) { mutableStateOf(false) }
+    if (extraKeysOpen && renderer != null) {
+        DisposableEffect(renderer, epoch) {
+            renderer.inputDialog(true)
+            onDispose { renderer.inputDialog(false) }
+        }
+        fun dismissKeys() {
+            extraKeysOpen = false
+            if (controller.state.value.ready && controller.rendererEpoch == epoch) renderer.focus()
+        }
+        TerminalExtraKeys(onDismiss = ::dismissKeys) { sequence ->
+            if (extraKeysOpen && controller.state.value.ready && controller.rendererEpoch == epoch) {
+                renderer.key(sequence)
+            }
+            dismissKeys()
+        }
+    }
     var favoritesOpen by remember(controller, profileId) { mutableStateOf(false) }
     DisposableEffect(renderer, profileId) { onDispose { renderer?.inputDialog(false) } }
     if (favoritesOpen) androidx.compose.runtime.key(controller, profileId) {
@@ -246,6 +276,12 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(
+                    onClick = { extraKeysOpen = true },
+                    enabled = state.ready && renderer != null,
+                ) {
+                    Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.terminal_extra_keys))
+                }
                 TextButton(
                     onClick = { renderer?.focus() },
                     enabled = state.ready,
@@ -390,4 +426,47 @@ internal fun terminalShellLabel(shell: ru.papajon.meshcentralmobile.mesh.Termina
     ru.papajon.meshcentralmobile.mesh.TerminalShell.PowerShell -> "PowerShell"
     ru.papajon.meshcentralmobile.mesh.TerminalShell.User -> stringResource(R.string.terminal_shell_user)
     ru.papajon.meshcentralmobile.mesh.TerminalShell.UserPowerShell -> stringResource(R.string.terminal_shell_user_powershell)
+}
+
+// Standard keycap names and unmodified xterm sequences. F1–F4 use SS3, F5–F12 use CSI.
+private val extraKeys = listOf(
+    "Home" to "\u001b[H", "End" to "\u001b[F", "PgUp" to "\u001b[5~",
+    "PgDn" to "\u001b[6~", "Delete" to "\u001b[3~",
+    "F1" to "\u001bOP", "F2" to "\u001bOQ", "F3" to "\u001bOR", "F4" to "\u001bOS",
+    "F5" to "\u001b[15~", "F6" to "\u001b[17~", "F7" to "\u001b[18~", "F8" to "\u001b[19~",
+    "F9" to "\u001b[20~", "F10" to "\u001b[21~", "F11" to "\u001b[23~", "F12" to "\u001b[24~",
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TerminalExtraKeys(onDismiss: () -> Unit, onKey: (String) -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.padding(8.dp).widthIn(max = 640.dp),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
+                    for ((label, sequence) in extraKeys) {
+                        val description = when (label) {
+                            "PgUp" -> stringResource(R.string.terminal_page_up)
+                            "PgDn" -> stringResource(R.string.terminal_page_down)
+                            else -> label
+                        }
+                        TextButton(
+                            onClick = { onKey(sequence) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(4.dp),
+                        ) {
+                            Text(label, Modifier.clearAndSetSemantics { contentDescription = description })
+                        }
+                    }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
+                    Text(stringResource(R.string.terminal_cancel))
+                }
+            }
+        }
+    }
 }

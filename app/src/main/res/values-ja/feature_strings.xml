@@ -26,6 +26,9 @@
     <string name="terminal_recorded">サーバーはこのセッションを記録しています。</string>
     <string name="terminal_reopen_hint">戻って新しいターミナルを開き、再接続してください。以前の入力が再送されることはありません。</string>
     <string name="terminal_keyboard">キーボード</string>
+    <string name="terminal_extra_keys">その他の端末キー</string>
+    <string name="terminal_page_up">ページアップ</string>
+    <string name="terminal_page_down">ページダウン</string>
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_esc">Esc</string>
     <string name="terminal_tab">Tab</string>
