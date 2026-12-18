@@ -88,6 +88,7 @@ class ChatRelayFixture(
     @Volatile var issuedAdminCookie = ADMIN_COOKIE
     @Volatile var cookieRejection = CookieRejection.Http
     @Volatile var holdAuthCookies = false
+    @Volatile var holdUserInfo = false
     @Volatile var answerControlChecks = true
     @Volatile var requiredControlCode: String? = null
     @Volatile private var nodeConn = 1
@@ -181,6 +182,10 @@ class ChatRelayFixture(
         return chat
     }
 
+    fun publishUserInfo() {
+        check(control?.send(userInfoFrame()) == true)
+    }
+
     fun publishNodes(conn: Int) {
         synchronized(lock) { nodeConn = conn }
         control?.send(nodesFrame())
@@ -244,7 +249,7 @@ class ChatRelayFixture(
             liveControls += webSocket
             synchronized(lock) { control = webSocket }
             // MeshCentral pushes the identity and initial snapshots; the app also asks for them.
-            webSocket.send(userInfoFrame())
+            if (!holdUserInfo) webSocket.send(userInfoFrame())
             webSocket.send(meshesFrame(MeshRights.FULL))
             webSocket.send(nodesFrame())
             if (!holdAuthCookies) webSocket.send(authCookieFrame())
@@ -253,7 +258,7 @@ class ChatRelayFixture(
         override fun onMessage(webSocket: WebSocket, text: String) {
             val json = runCatching { JSONObject(text) }.getOrNull() ?: return
             when (json.optString("action")) {
-                "userinfo" -> webSocket.send(userInfoFrame())
+                "userinfo" -> if (!holdUserInfo) webSocket.send(userInfoFrame())
                 "serverinfo" -> webSocket.send("""{"action":"serverinfo","serverinfo":{"name":"Fixture","domain":"test"}}""")
                 "meshes" -> {
                     val tag = json.optString("tag")
