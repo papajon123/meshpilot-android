@@ -1355,10 +1355,18 @@ class MeshCentralClient(
         relay.onNetworkLost()
         amtControlDisconnected()
         amtDesktop.onNetworkLost()
-        if (signInPreparation != null || !canResumeControl() || manualClose || authRejected || certificateRejected ||
+        if (signInPreparation != null || manualClose || authRejected || certificateRejected ||
             controlRetry.exhausted || sessionUsername == null) return
+        // A dispatched chat code may already have been consumed. Only an unsent explicit
+        // attempt can still use its code when the network returns.
+        val interruptedChatSignIn = chatSignInRejection != null && sessionToken != null && !explicitAttemptPending
+        if (!interruptedChatSignIn && !canResumeControl()) return
         disconnectControl(manual = false, cancelSocket = true)
-        waitForNetwork()
+        if (interruptedChatSignIn) {
+            sessionToken = null
+            rememberDeviceRequested = false
+            waitForChatVerification()
+        } else waitForNetwork()
     }
 
     private fun waitForNetwork() {

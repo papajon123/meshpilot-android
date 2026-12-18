@@ -26,6 +26,7 @@ import ru.papajon.meshcentralmobile.ui.theme.MeshCentralMobileTheme
 import ru.papajon.meshcentralmobile.update.UpdatePreferences
 import ru.papajon.meshcentralmobile.update.UpdatePreferencesStore
 import ru.papajon.meshcentralmobile.workspace.ConnectionWorkspace
+import ru.papajon.meshcentralmobile.workspace.DefaultNetworkChanges
 
 /** The normal workspace, device list and sign-in form against a synthetic MeshCentral server. */
 class ChatVerificationRecoveryUiTest {
@@ -136,6 +137,93 @@ class ChatVerificationRecoveryUiTest {
         submitVerificationCode()
     }
 
+    @Test fun interruptedChatCodeAllowsFreshManualSignInAfterNetworkReturns() {
+        openChatCodeForm()
+        val client = workspace.client
+        assertTrue(settings.allowsAutomaticSignIn(testProfile))
+        fixture.holdUserInfo = true
+        enterCode(code)
+        awaitCodeDispatch()
+
+        val network = requireNotNull(ui.activity.getSystemService(ConnectivityManager::class.java).activeNetwork)
+        val changes = DefaultNetworkChanges(network, workspace.scope,
+            client::onDefaultNetworkLossPending, client::onNetworkAvailable,
+            client::onNetworkLost, client::onDefaultNetworkChanged)
+        ui.runOnIdle {
+            client.onAppBackground()
+            changes.onLost(network)
+        }
+        until { fixture.liveControls.isEmpty() }
+        ui.runOnIdle {
+            client.onAppForeground()
+            changes.onAvailable(network)
+            client.onAppForeground()
+        }
+        ui.runOnIdle {
+            assertEquals(ConnectionState.Failed, client.clientState.value.connectionState)
+            assertTrue(client.clientState.value.controlVerificationRequired)
+            assertEquals(4, fixture.controlRequests.size)
+        }
+        text(R.string.login_action_sign_in_with_code).performScrollTo().assertIsNotEnabled()
+        fixture.holdUserInfo = false
+        val freshCode = "823914"
+        fixture.requiredControlCode = freshCode
+        submitVerificationCode(freshCode, expectedRequests = 5)
+    }
+
+    @Test fun offlineSubmissionDispatchesOnceAndAcceptsDelayedReplyAcrossBriefHandoff() {
+        openChatCodeForm()
+        val client = workspace.client
+        fixture.holdUserInfo = true
+        ui.runOnIdle { client.onNetworkLost() }
+        enterCode(code)
+        until { client.clientState.value.connectionState == ConnectionState.Reconnecting }
+        assertEquals(3, fixture.controlRequests.size)
+        ui.runOnIdle { client.onNetworkAvailable() }
+        awaitCodeDispatch()
+        val socket = fixture.liveControls.single()
+        ui.runOnIdle {
+            client.onDefaultNetworkLossPending()
+            client.onDefaultNetworkChanged()
+        }
+        fixture.publishUserInfo()
+        until { client.clientState.value.devicesCurrent && !client.clientState.value.chatVerificationPending }
+        assertEquals(setOf(socket), fixture.liveControls)
+        assertEquals(4, fixture.controlRequests.size)
+    }
+
+    @Test fun cancellingDispatchedCodeCannotResumeOnNetworkReturn() {
+        openChatCodeForm()
+        fixture.holdUserInfo = true
+        enterCode(code)
+        awaitCodeDispatch()
+        cancelVerification(expectedRequests = 4)
+        until { fixture.liveControls.isEmpty() }
+        ui.runOnIdle {
+            workspace.client.onNetworkLost()
+            workspace.client.onNetworkAvailable()
+            workspace.client.onAppForeground()
+        }
+        text(R.string.login_two_factor_title).assertDoesNotExist()
+        assertTrue(workspace.client.clientState.value.controlVerificationRequired)
+        assertEquals(4, fixture.controlRequests.size)
+    }
+
+    private fun openChatCodeForm() {
+        challengeChat()
+        disconnectAndRestoreNetwork()
+        ui.onNodeWithTag("chat-sign-in").assertIsEnabled().performClick()
+        assertVerificationForm()
+    }
+
+    private fun awaitCodeDispatch() {
+        until { fixture.controlRequests.size == 4 && fixture.liveControls.size == 1 &&
+            workspace.client.clientState.value.socketConnected }
+        assertTrue(workspace.client.clientState.value.chatVerificationPending)
+        assertEquals(MeshAuth.headerValue("fixture-admin", "synthetic-password", code),
+            fixture.controlRequests.last().getHeader(MeshCentralClient.HEADER_MESH_AUTH))
+    }
+
     @Test fun verificationAfterSilentHandoffDoesNotFollowAProfileSwitch() {
         challengeChat()
         fixture.answerControlChecks = false
@@ -230,19 +318,23 @@ class ChatVerificationRecoveryUiTest {
         assertEquals(3, fixture.controlRequests.size)
     }
 
-    private fun cancelVerification() {
+    private fun cancelVerification(expectedRequests: Int = 3) {
         text(R.string.login_continue_without).performScrollTo().performClick()
         text(R.string.login_two_factor_title).assertDoesNotExist()
         assertTrue(workspace.client.clientState.value.controlVerificationRequired)
-        assertEquals(3, fixture.controlRequests.size)
+        assertEquals(expectedRequests, fixture.controlRequests.size)
     }
 
-    private fun submitVerificationCode() {
-        ui.onNode(hasSetTextAction()).performTextInput(code)
+    private fun enterCode(value: String) {
+        ui.onNode(hasSetTextAction()).performTextInput(value)
         text(R.string.login_action_sign_in_with_code).performScrollTo().assertIsEnabled().performClick()
+    }
+
+    private fun submitVerificationCode(value: String = code, expectedRequests: Int = 4) {
+        enterCode(value)
         until { workspace.client.clientState.value.devicesCurrent && !workspace.client.clientState.value.chatVerificationPending }
-        assertEquals(4, fixture.controlRequests.size)
-        assertEquals(MeshAuth.headerValue("fixture-admin", "synthetic-password", code),
+        assertEquals(expectedRequests, fixture.controlRequests.size)
+        assertEquals(MeshAuth.headerValue("fixture-admin", "synthetic-password", value),
             fixture.controlRequests.last().getHeader(MeshCentralClient.HEADER_MESH_AUTH))
         assertNull(workspace.client.clientState.value.twoFactorChallenge)
         assertEquals(1, outgoingCount())
