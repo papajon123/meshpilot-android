@@ -1,3 +1,30 @@
+# 0.15.0
+
+- Tap the first button on the terminal key strip to access Home, End, PgUp, PgDn, Delete and F1–F12. The panel
+  scrolls on small screens and returns focus to the terminal when closed.
+  ([#165](https://github.com/papajon123/meshpilot-android/pull/165))
+- When Android switches networks, MeshPilot checks the control connection to the server. If the server
+  does not reply within five seconds, MeshPilot tries to restore the connection. You may need to sign in
+  again. A responsive connection stays open. Automatic desktop recovery waits until the desktop is
+  visible. Chat can reconnect without resending messages.
+  ([#152](https://github.com/papajon123/meshpilot-android/pull/152))
+- After the device list refreshes, you can reconnect if your permissions allow it. Terminal keeps the
+  scrollback but starts a new shell. Files keeps the previous directory read-only until a fresh listing
+  arrives. Retry paused transfers manually. A late file selection from a cancelled upload cannot start another
+  upload.
+  ([#151](https://github.com/papajon123/meshpilot-android/pull/151))
+- If the Agent closes a desktop session before the first frame, MeshPilot shows the reason and frees the
+  session slot. MeshPilot can still retry if the relay fails to open. A desktop that already displayed a
+  frame keeps its slot during recovery. This change applies only to Agent desktops.
+  ([#158](https://github.com/papajon123/meshpilot-android/pull/158))
+- MeshPilot distinguishes a missing clipboard value from an empty string or a timeout. An Agent
+  acknowledgement does not confirm that the remote clipboard changed. In an isolated MeshCentral 1.3.2 Linux
+  test, reads timed out and the clipboard stayed unchanged even after an acknowledged write.
+  ([#162](https://github.com/papajon123/meshpilot-android/pull/162))
+- The device inspector explains when missing Chat/Notify permission is the only reason you cannot send a
+  message. Offline devices and unknown permissions do not trigger this explanation.
+  ([#163](https://github.com/papajon123/meshpilot-android/pull/163))
+
 # 0.14.3
 
 - During an open Intel AMT desktop session, MeshPilot rechecks access when permissions or the connection change.
