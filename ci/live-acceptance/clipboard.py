@@ -89,46 +89,57 @@ def statuses(output, key):
 
 
 def comparison_events(output, row):
-    # Each status code closes one bundle. An interrupted bundle cannot supply evidence.
+    """Return closed observations and a test code only if the runner also finished in order."""
     display, role = row.split("-")
     identity = {"class": CLASS, "test": display + role.title()}
     events = []
     offset = 0
-    ended = False
     for match in re.finditer(r"^INSTRUMENTATION_STATUS_CODE: (.*)\n", output, re.M):
         bundle = output[offset:match.start()]
         code = match[1]
-        if ended or re.search(r"^INSTRUMENTATION_(CODE|FAILED|RESULT):", bundle, re.M):
-            return []
+        if re.search(r"^INSTRUMENTATION_(?!STATUS: )", bundle, re.M):
+            return events, None
         values = statuses(bundle, "comparison")
+        matching = all(statuses(bundle, k) == [v] for k, v in identity.items())
         if offset == 0:
-            if code != "1" or values or any(statuses(bundle, k) != [v] for k, v in identity.items()):
-                return []
+            if code != "1" or values or not matching:
+                return [], None
         elif code == "2":
             if any(statuses(bundle, key) for key in identity):
-                return []
-            if len(values) == 1:
-                events.append(values[0])
+                return (events if matching else []), None
+            events.append(values[0] if len(values) == 1 else None)
         elif code in {"0", "-1", "-2", "-3", "-4"}:
-            ended = True
+            tail = output[match.end():]
+            if any(value != v for k, v in identity.items() for value in statuses(bundle + tail, k)):
+                return [], None
+            if (not matching or values or not runner_finished(tail)
+                    or "INSTRUMENTATION_FAILED:" in output or "INSTRUMENTATION_RESULT: shortMsg=" in output):
+                return events, None
+            return events, code
         else:
-            return []
+            return [], None
         offset = match.end()
 
     # ADB can cut off the repeated test/class at the end of the final bundle.
     # Ignore only a trailing prefix of this case, never a conflicting identity.
-    if not ended:
-        before, _, last = output.removesuffix("\n").rpartition("\n")
-        if last and any(f"INSTRUMENTATION_STATUS: {k}={v}".startswith(last) for k, v in identity.items()):
-            output = before
+    before, _, last = output.removesuffix("\n").rpartition("\n")
+    if last and any(f"INSTRUMENTATION_STATUS: {k}={v}".startswith(last) for k, v in identity.items()):
+        output = before
     if any(statuses(output, k) not in ([v], [v, v]) for k, v in identity.items()):
-        return []
-    return events
+        return [], None
+    return events, None
+
+
+def runner_finished(tail):
+    # Android may print a multiline result stream between test and runner completion.
+    markers = re.findall(r"^INSTRUMENTATION_.*$", tail, re.M)
+    return (bool(markers) and markers[-1] == "INSTRUMENTATION_CODE: -1"
+            and all(line.startswith("INSTRUMENTATION_RESULT: ") for line in markers[:-1]))
 
 
 def observations(output, row):
     # Partial stdout is evidence only. Never copy arbitrary adb text into the summary.
-    events = comparison_events(output, row)
+    events, _ = comparison_events(output, row)
     values = statuses(output, "comparison")
 
     def outcome(operation, allowed):
@@ -143,21 +154,15 @@ def observations(output, row):
 
 
 def finished(output, row):
-    display, role = row.split("-")
-    codes = re.findall(r"^INSTRUMENTATION_STATUS_CODE: (.*)$", output, re.M)
-    return (len(codes) >= 2 and codes[0] == "1" and codes[-1] in {"0", "-1", "-2", "-3", "-4"}
-            and all(code == "2" for code in codes[1:-1])
-            and statuses(output, "class") == [CLASS] * 2
-            and statuses(output, "test") == [display + role.title()] * 2
-            and re.findall(r"^INSTRUMENTATION_CODE: (.*)$", output, re.M) == ["-1"]
-            and "INSTRUMENTATION_FAILED:" not in output and "INSTRUMENTATION_RESULT: shortMsg=" not in output)
+    _, terminal = comparison_events(output, row)
+    return terminal is not None
 
 
 def parse(output, row):
     read, write = observations(output, row)
-    require(finished(output, row) and "unknown" not in (read, write)
-            and re.findall(r"^INSTRUMENTATION_STATUS_CODE: (.*)$", output, re.M) == ["1", "2", "2", "0"]
-            and statuses(output, "comparison") == [f"{row} read {read}", f"{row} write {write}"],
+    events, terminal = comparison_events(output, row)
+    require(terminal == "0" and "unknown" not in (read, write)
+            and events == [f"{row} read {read}", f"{row} write {write}"],
             "incomplete instrumentation")
     return [read, write]
 

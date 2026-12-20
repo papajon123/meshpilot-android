@@ -28,6 +28,10 @@ class ClipboardComparisonTest(unittest.TestCase):
                        "INSTRUMENTATION_STATUS: comparison=x11-owner write acknowledged\n"
                        "INSTRUMENTATION_STATUS_CODE: 2\n" + case + "INSTRUMENTATION_STATUS_CODE: 0\n"
                        "INSTRUMENTATION_CODE: -1\n")
+        viewer = self.output.replace("Owner", "Viewer").replace("owner", "viewer").replace("acknowledged", "denied")
+        owner_control = self.output.replace("x11", "headless").replace("exact", "timeout")
+        viewer_control = owner_control.replace("Owner", "Viewer").replace("owner", "viewer")
+        self.cases = [viewer_control, owner_control, viewer, self.output]
 
     def test_require_complete_comparison(self):
         self.assertTrue(clip.accepted(self.rows))
@@ -76,10 +80,7 @@ class ClipboardComparisonTest(unittest.TestCase):
         channel.__enter__.return_value = channel
         channel.recv.side_effect = replies or [b"R", b"S", b"R", b"W"]
         channel.getsockopt.return_value = clip.struct.pack("3i", 1, 123, 123)
-        viewer = self.output.replace("Owner", "Viewer").replace("owner", "viewer").replace("acknowledged", "denied")
-        owner_control = self.output.replace("x11", "headless").replace("exact", "timeout")
-        viewer_control = owner_control.replace("Owner", "Viewer").replace("owner", "viewer")
-        cases = [viewer_control, owner_control, viewer, self.output]
+        cases = self.cases.copy()
         for index, value in (outputs or {}).items():
             cases[index] = value(cases[index]) if callable(value) else value
         with (patch.dict(clip.os.environ, RUNNER_ENVIRONMENT="github-hosted", LIVE_SUITE="clipboard-x11"),
@@ -106,6 +107,52 @@ class ClipboardComparisonTest(unittest.TestCase):
 
     def test_synthetic_complete_comparison(self):
         self.assertEqual(self.exercise(passes=True)[1], 4)
+
+    def test_runner_code_cannot_precede_the_end_of_the_test(self):
+        end = "INSTRUMENTATION_CODE: -1\n"
+        for marker, expected in (("CODE: 1\n", "unknown | unknown"),
+                                 ("CODE: 2\n", "timeout | unknown")):
+            with self.subTest(marker=marker):
+                early_end = self.cases[0].removesuffix(end).replace(marker, marker + end, 1)
+                rows, calls = self.exercise({0: early_end})
+                self.assertEqual(calls, 1)
+                self.assertIn(expected + " | unavailable | invalid instrumentation envelope", rows[0])
+                self.assertTrue(all("skipped" in row for row in rows[1:]))
+
+    def test_terminal_fields_must_belong_to_one_matching_bundle(self):
+        *events, name, test, status, end = self.cases[0].splitlines(keepends=True)
+        for invalid in (status + end + name + test, status + name + test + end,
+                        status.replace("CODE: 0", "CODE: -2") + end + name + test,
+                        name + status + test + end, name + test + status + end + end,
+                        name + name + test + status + end, name + test + test + status + end,
+                        name + test + "INSTRUMENTATION_STATUS: comparison=untrusted\n" + status + end,
+                        name + test + "INSTRUMENTATION_RESULT: stream=untrusted\n" + status + end):
+            with self.subTest(invalid=invalid):
+                rows, calls = self.exercise({0: "".join(events) + invalid})
+                self.assertEqual(calls, 1)
+                self.assertIn("timeout | acknowledged | unavailable | invalid instrumentation envelope", rows[0])
+                self.assertIn("skipped", rows[1])
+        for foreign in (name.replace(clip.CLASS, "untrusted") + test, name + test.replace("Viewer", "Owner")):
+            rows, calls = self.exercise({0: "".join(events) + foreign + status + end})
+            self.assertEqual(calls, 1)
+            self.assertNotIn("complete", rows[0])
+
+    def test_comparison_cannot_supply_the_terminal_identity(self):
+        *events, name, test, status, end = self.cases[0].splitlines(keepends=True)
+        output = "".join(events[:-1]) + name + test + events[-1] + status + end
+        rows, calls = self.exercise({0: output})
+        self.assertEqual(calls, 1)
+        self.assertIn("timeout | unknown | unavailable | invalid instrumentation envelope", rows[0])
+
+    def test_android_stream_and_unordered_bundle_fields_are_valid(self):
+        def android(output):
+            *events, name, test, status, end = output.splitlines(keepends=True)
+            return ("".join(events) + test + "INSTRUMENTATION_STATUS: current=1\n" + name
+                    + "INSTRUMENTATION_STATUS: stream=.\n" + status
+                    + "INSTRUMENTATION_RESULT: stream=\nTime: 0.1\n\nOK (1 test)\n\n" + end)
+        rows, calls = self.exercise(dict.fromkeys(range(4), android), passes=True)
+        self.assertEqual(calls, 4)
+        self.assertTrue(all("complete" in row for row in rows))
 
     def test_completed_write_failure_retains_read_and_independent_result(self):
         def failed_write(output):
