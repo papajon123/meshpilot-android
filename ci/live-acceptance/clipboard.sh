@@ -8,6 +8,8 @@ test "${MESH_VERSION:-}" = 1.3.2
 base=/opt/meshpilot-live-agent
 runtime=/run/meshpilot-clipboard
 namespace=/run/netns/mpclip
+xorg=/etc/X11/meshpilot.conf
+entry=/usr/share/xsessions/meshpilot.desktop
 
 prepare_network() {
   test ! -e "$namespace" && test ! -e "$base" && test ! -e "$runtime" || return 1
@@ -61,27 +63,51 @@ access["node"] = json.loads((root / "agent.json").read_text())["agentNodeId"]
   sudo install -d -o "$(id -un)" -g mpagent -m 2750 "$runtime"
 }
 
+# Keep a sibling hard link as proof of ownership across workflow steps. ln -T
+# publishes atomically without replacing a file or following a directory link.
+publish_file() {
+  local source=$1 target=$2 marker="$LIVE_STATE/${2##*/}.link" link
+  sudo mktemp "$target.XXXXXXXX" > "$marker"
+  read -r link < "$marker"
+  sudo install -m 644 "$source" "$link"
+  sudo ln -T -- "$link" "$target"
+}
+
+remove_file() {
+  local target=$1 marker="$LIVE_STATE/${1##*/}.link" link
+  [[ -s "$marker" ]] || return 0
+  read -r link < "$marker"
+  [[ ${link%.*} == "$target" && ${link##*.} =~ ^[[:alnum:]]{8}$ && ! -L "$link" ]] || return 1
+  if [[ ! -L "$target" && "$target" -ef "$link" ]]; then
+    sudo rm -f -- "$target"
+  fi
+  sudo rm -f -- "$link"
+  rm -f -- "$marker"
+}
+
 desktop() {
   sudo systemctl stop mpclip-control
-  test ! -e /etc/X11/meshpilot.conf
-  test ! -e /usr/share/xsessions/meshpilot.desktop
+  [[ ! -e "$xorg" && ! -L "$xorg" && ! -e "$entry" && ! -L "$entry" ]]
   if systemctl is-active --quiet display-manager; then return 1; fi
   sudo DEBIAN_FRONTEND=noninteractive apt-get -qy install --no-install-recommends \
     lightdm xserver-xorg-core xserver-xorg-video-dummy xclip openbox xauth dbus-x11 fonts-dejavu-core
   sudo systemctl stop lightdm
-  sudo install -m 644 ci/live-acceptance/xorg.conf /etc/X11/meshpilot.conf
+  publish_file ci/live-acceptance/xorg.conf "$xorg"
   sudo install -m 644 ci/live-acceptance/clipboard.py "$runtime/session.py"
   printf '%s\n' '[Desktop Entry]' 'Name=MeshPilot' 'Type=Application' \
-    "Exec=/usr/bin/python3 -I $runtime/session.py --session" | sudo tee /usr/share/xsessions/meshpilot.desktop >/dev/null
+    "Exec=/usr/bin/python3 -I $runtime/session.py --session" > "$LIVE_STATE/session.desktop"
+  publish_file "$LIVE_STATE/session.desktop" "$entry"
   isolated desktop root / /usr/sbin/lightdm --config="$PWD/ci/live-acceptance/lightdm.conf"
 }
 
 cleanup() {
   if [[ -f "$LIVE_STATE/mpclip-created" && -e "$namespace" ]]; then
     sudo systemctl stop mpclip-desktop mpclip-control mpclip-server mpclip-bridge mpclip-local mpclip-fixture 2>/dev/null || true
+    remove_file "$entry"
+    remove_file "$xorg"
     if [[ -d "$runtime" ]]; then
       sudo loginctl terminate-user mpagent 2>/dev/null || true
-      sudo rm -rf -- "$runtime" /etc/X11/meshpilot.conf /usr/share/xsessions/meshpilot.desktop
+      sudo rm -rf -- "$runtime"
     fi
     if [[ -d "$base" ]]; then
       sudo rm -rf -- "$base"

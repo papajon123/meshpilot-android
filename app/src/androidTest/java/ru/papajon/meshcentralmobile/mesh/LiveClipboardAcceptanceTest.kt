@@ -29,15 +29,22 @@ class LiveClipboardAcceptanceTest : IsolatedControlTest() {
                     check(transfer.nodeId == device.nodeId && transfer.kind == kind)
                     return transfer
                 }
+                fun publish(operation: String, outcome: String) {
+                    InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
+                        putString("comparison", "$row $operation $outcome")
+                    })
+                }
                 stage = "read clipboard"
-                check(client.fetchClipboardFromRemote(device))
+                val fetching = client.fetchClipboardFromRemote(device)
                 val read = result(ClipboardKind.Fetch).outcome("seed-$row")
+                publish("read", read)
+                check(fetching && read != "failed")
+                stage = "verify node and rights"
+                val current = online(client, role)
                 stage = "write clipboard"
-                check(client.sendClipboardToRemote(device, "write-$row"))
-                val write = result(ClipboardKind.Send).outcome("")
-                InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
-                    putString("comparison", "$row $read $write")
-                })
+                val sending = client.sendClipboardToRemote(current, "write-$row")
+                publish("write", result(ClipboardKind.Send).outcome(""))
+                check(sending)
             }
         }
     }

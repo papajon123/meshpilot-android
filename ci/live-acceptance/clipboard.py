@@ -1,4 +1,5 @@
 """One disposable comparison. The LightDM session owns both the Agent and xclip."""
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import pwd
@@ -13,6 +14,9 @@ BASE = "/opt/meshpilot-live-agent"
 SCRIPT = "ci/live-acceptance/clipboard.sh"
 CLASS = "ru.papajon.meshcentralmobile.mesh.LiveClipboardAcceptanceTest"
 FAILURES = {"denied", "rejected", "failed"}
+READS = FAILURES | {"timeout", "exact", "empty", "missing", "different"}
+WRITES = FAILURES | {"unconfirmed", "acknowledged"}
+CASES = ("headless-viewer", "headless-owner", "x11-viewer", "x11-owner")
 
 
 def require(condition, reason):
@@ -80,27 +84,51 @@ def failure_stage(output):
     return "no observation"
 
 
-def parse(output, row):
-    matches = re.findall(r"^INSTRUMENTATION_STATUS: comparison=(.*)$", output, re.M)
+def statuses(output, key):
+    return re.findall(rf"^INSTRUMENTATION_STATUS: {key}=(.*)$", output, re.M)
+
+
+def observations(output, row):
+    # Partial stdout is evidence only. Never copy arbitrary adb text into the summary.
     display, role = row.split("-")
-    require(len(matches) == 1 and
-            re.findall(r"^INSTRUMENTATION_STATUS_CODE: (.*)$", output, re.M) == ["1", "2", "0"] and
-            re.findall(r"^INSTRUMENTATION_STATUS: class=(.*)$", output, re.M) == [CLASS] * 2 and
-            re.findall(r"^INSTRUMENTATION_STATUS: test=(.*)$", output, re.M) == [display + role.title()] * 2 and
-            re.findall(r"^INSTRUMENTATION_CODE: (.*)$", output, re.M) == ["-1"] and
-            "INSTRUMENTATION_FAILED:" not in output and "INSTRUMENTATION_RESULT: shortMsg=" not in output,
+    if (set(statuses(output, "class")) != {CLASS}
+            or set(statuses(output, "test")) != {display + role.title()}):
+        return ["unknown", "unknown"]
+    values = statuses(output, "comparison")
+
+    def outcome(operation, allowed):
+        prefix = f"{row} {operation} "
+        matches = [line[len(prefix):] for line in values if line.startswith(prefix)]
+        return matches[0] if len(matches) == 1 and matches[0] in allowed else "unknown"
+
+    return [outcome("read", READS), outcome("write", WRITES)]
+
+
+def finished(output, row):
+    display, role = row.split("-")
+    codes = re.findall(r"^INSTRUMENTATION_STATUS_CODE: (.*)$", output, re.M)
+    return (len(codes) >= 2 and codes[0] == "1" and codes[-1] in {"0", "-1", "-2", "-3", "-4"}
+            and all(code == "2" for code in codes[1:-1])
+            and statuses(output, "class") == [CLASS] * 2
+            and statuses(output, "test") == [display + role.title()] * 2
+            and re.findall(r"^INSTRUMENTATION_CODE: (.*)$", output, re.M) == ["-1"]
+            and "INSTRUMENTATION_FAILED:" not in output and "INSTRUMENTATION_RESULT: shortMsg=" not in output)
+
+
+def parse(output, row):
+    read, write = observations(output, row)
+    require(finished(output, row) and "unknown" not in (read, write)
+            and re.findall(r"^INSTRUMENTATION_STATUS_CODE: (.*)$", output, re.M) == ["1", "2", "2", "0"]
+            and statuses(output, "comparison") == [f"{row} read {read}", f"{row} write {write}"],
             "incomplete instrumentation")
-    parts = matches[0].split()
-    require(len(parts) == 3 and parts[0] == row and
-            parts[1] in FAILURES | {"timeout", "exact", "empty", "missing", "different"} and
-            parts[2] in FAILURES | {"unconfirmed", "acknowledged"}, "invalid observation")
-    return parts[1:]
+    return [read, write]
 
 
 def accepted(rows):
     # The control has no independent clipboard. Only the exact live pair verifies the owner.
-    return (set(rows) == {"headless-viewer", "headless-owner", "x11-viewer", "x11-owner"}
-            and all(rows[case][0] != "exact" and rows[case][2] == "unavailable"
+    return (set(rows) == set(CASES)
+            and all(rows[case][0] in READS - {"failed", "exact"}
+                    and rows[case][1] in WRITES - {"failed"} and rows[case][2] == "unavailable"
                     for case in ("headless-viewer", "headless-owner"))
             and rows.get("x11-owner") == ["exact", "acknowledged", "written"]
             and rows.get("x11-viewer") == ["exact", "denied", "original"])
@@ -113,56 +141,83 @@ def report(message):
 
 
 def control():
-    pid = int(sp.check_output(["systemctl", "show", "mpclip-control", "-p", "MainPID", "--value"]))
+    pid = int(sp.check_output(["systemctl", "show", "mpclip-control", "-p", "MainPID", "--value"], timeout=5))
     require(pid > 0, "control agent stopped")
-    keys = sp.check_output(["sudo", "cat", f"/proc/{pid}/environ"]).split(b"\0")
+    keys = sp.check_output(["sudo", "cat", f"/proc/{pid}/environ"], timeout=5).split(b"\0")
     require(not any(k.startswith((b"DISPLAY=", b"WAYLAND_DISPLAY=", b"XDG_SESSION_ID=")) for k in keys)
             and not list(Path("/tmp/.X11-unix").glob("X*")), "control has display")
-    sessions = sp.check_output(["loginctl", "list-sessions", "--no-legend"], text=True)
+    sessions = sp.check_output(["loginctl", "list-sessions", "--no-legend"], text=True, timeout=5)
     require(not any("mpagent" in line.split() for line in sessions.splitlines()), "control has login")
 
 
-def compare(runner):
-    require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and
-            os.environ.get("LIVE_SUITE") == "clipboard-x11", "unexpected runner")
-    require(sp.check_output(["adb", "shell", "getprop", "ro.build.version.sdk"]).strip() == b"35",
+@dataclass
+class Observation:
+    seed: str = "skipped"
+    read: str = "skipped"
+    write: str = "skipped"
+    after: str = "skipped"
+    status: str = "skipped"
+
+    def publish(self, row):
+        report(f"| {row} | {self.seed} | {self.read} | {self.write} | {self.after} | {self.status} |")
+
+
+def measure(runner, row, result, channel=None):
+    display, role = row.split("-")
+    print(f"Starting {row}", flush=True)
+    result.seed = "unavailable"
+    result.status = "control unavailable" if channel is None else "X11 seed unavailable"
+    if channel is None:
+        control()
+    else:
+        require(channel.recv(1) == b"R", "active X11 session or seed not verified")
+        result.seed = "verified"
+
+    cmd = ["adb", "shell", "am", "instrument", "-w", "-r", "-e", "class",
+           f"{CLASS}#{display}{role.title()}", "-e", "liveAccess", "isolated",
+           "-e", "clipboardComparison", "isolated", runner]
+    result.read = result.write = "unknown"
+    result.after = "unavailable"
+    result.status = "adb unavailable"
+    try:
+        output = sp.check_output(cmd, timeout=100, text=True, errors="replace", stderr=sp.STDOUT)
+    except (sp.CalledProcessError, sp.TimeoutExpired) as error:
+        output = error.output or ""
+        if isinstance(output, bytes):
+            output = output.decode(errors="replace").replace("\r\n", "\n")
+        result.read, result.write = observations(output, row)
+        result.status = "adb timeout" if isinstance(error, sp.TimeoutExpired) else "adb error"
+        raise RuntimeError(result.status) from None
+
+    try:
+        result.read, result.write = parse(output, row)
+        status = "complete"
+    except RuntimeError:
+        result.read, result.write = observations(output, row)
+        status = result.status = failure_stage(output)
+        # A missing terminal event may mean the previous test is still running.
+        require(finished(output, row), "instrumentation completion not verified")
+    if channel is None:
+        result.status = "control lost"
+        control()
+    else:
+        result.status = "X11 readback unavailable"
+        channel.sendall(b"D")
+        result.after = {b"W": "written", b"S": "original", b"O": "different"}.get(channel.recv(1), "unavailable")
+        require(result.after != "unavailable", "X11 readback unavailable")
+    result.status = status
+
+
+def run_cases(record, pending):
+    pending["headless-viewer"].status = "Android API 35 unavailable"
+    require(sp.check_output(["adb", "shell", "getprop", "ro.build.version.sdk"], timeout=10).strip() == b"35",
             "expected Android API 35")
+    pending["headless-viewer"].status = "fixture unavailable"
     sp.run(["bash", SCRIPT, "bootstrap"], check=True, timeout=60)
-    rows = {}
-    report("### Clipboard comparison · Android API 35 · MeshCentral 1.3.2\n\n"
-           "| Session and rights | Seed | Android read | Android write | xclip after |\n"
-           "| --- | --- | --- | --- | --- |")
-
-    def measure(display, role, channel=None):
-        row = f"{display}-{role}"
-        print(f"Starting {row}", flush=True)
-        if channel is None:
-            control()
-        else:
-            require(channel.recv(1) == b"R", "active X11 session or seed not verified")
-        cmd = ["adb", "shell", "am", "instrument", "-w", "-r", "-e", "class",
-               f"{CLASS}#{display}{role.title()}", "-e", "liveAccess", "isolated",
-               "-e", "clipboardComparison", "isolated", runner]
-        output = sp.check_output(cmd, timeout=100, text=True, stderr=sp.STDOUT)
-        after = "unavailable"
-        if channel is not None:
-            channel.sendall(b"D")
-            after = {b"W": "written", b"S": "original", b"O": "different"}[channel.recv(1)]
-        else:
-            control()
-        seed = "verified" if channel is not None else "unavailable"
-        try:
-            read, write = parse(output, row)
-        except RuntimeError:
-            # A finished but invalid Android case cannot satisfy acceptance. Keep the
-            # independent observation and attempt the other distinct cases once each.
-            report(f"| {row} | {seed} | incomplete ({failure_stage(output)}) | unknown | {after} |")
-            return
-        rows[row] = [read, write, after]
-        report(f"| {row} | {seed} | {read} | {write} | {after} |")
-
-    measure("headless", "viewer")
-    measure("headless", "owner")
+    for row in CASES[:2]:
+        record(row)
+    pending["x11-viewer"].seed = "unavailable"
+    pending["x11-viewer"].status = "desktop unavailable"
     with socket.socket(socket.AF_UNIX) as listener:
         listener.bind(SOCKET)
         os.chmod(SOCKET, 0o660)
@@ -173,14 +228,39 @@ def compare(runner):
         try:
             channel, _ = listener.accept()
         except TimeoutError:
-            active = sp.run(["systemctl", "is-active", "--quiet", "mpclip-desktop"]).returncode == 0
+            active = sp.run(["systemctl", "is-active", "--quiet", "mpclip-desktop"], timeout=5).returncode == 0
             raise RuntimeError("LightDM did not launch the test session" if active else "LightDM exited")
         with channel:
             channel.settimeout(25)
             _, uid, _ = struct.unpack("3i", channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
             require(uid == pwd.getpwnam("mpagent").pw_uid, "unexpected session user")
-            measure("x11", "viewer", channel)
-            measure("x11", "owner", channel)
+            for row in CASES[2:]:
+                record(row, channel)
+
+
+def compare(runner):
+    require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and
+            os.environ.get("LIVE_SUITE") == "clipboard-x11", "unexpected runner")
+    pending = {row: Observation() for row in CASES}
+    rows = {}
+
+    def record(row, channel=None):
+        result = pending.pop(row)
+        try:
+            measure(runner, row, result, channel)
+        finally:
+            result.publish(row)
+        if result.status == "complete":
+            rows[row] = [result.read, result.write, result.after]
+
+    report("### Clipboard comparison · Android API 35 · MeshCentral 1.3.2\n\n"
+           "| Session and rights | Seed | Android read | Android write | xclip after | Evidence |\n"
+           "| --- | --- | --- | --- | --- | --- |")
+    try:
+        run_cases(record, pending)
+    finally:
+        for row, result in pending.items():
+            result.publish(row)
     report("\nLightDM · local X11 · active logind user session and Agent in its scope "
            "verified before and after each graphical case. Control without login or display.")
     require(len(rows) == 4, "incomplete Android observations")

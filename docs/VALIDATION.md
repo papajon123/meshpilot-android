@@ -64,14 +64,26 @@ The job requires both graphical reads to match, an acknowledged owner write
 with exact independent readback, and an explicit permission denial with the
 original value intact for the viewer. A generic rejection, silence, missing
 data, an empty reply or an unchanged acknowledged write cannot satisfy those
-conditions. Headless results have no independent readback.
+conditions. The current clipboard client does not emit an explicit denial.
+The viewer gate therefore stays unmet until the client can distinguish one.
+Headless results have no independent readback. A generic `failed` result for
+either control operation fails the comparison.
+
+Android reports the read before checking readiness for the write, then reports
+the write separately. The summary retains each known outcome even on adb
+failure or loss of the X11 session. `unknown` means no valid result arrived,
+`unavailable` marks a missing prerequisite or independent observation, and
+`skipped` marks an operation or case that was never started. An incomplete
+case cannot pass. The next case requires a confirmed end to instrumentation
+and a fresh control or X11 readiness check. An adb error, timeout or lost
+session stops further requests. Cleanup removes only X11 entries still
+linked to the files created by this run.
 
 The [first API 35 attempt](https://github.com/papajon123/meshpilot-android/actions/runs/50558473093)
 at `221de1f` reached the online Agent but stopped on incomplete Android
 instrumentation for the headless viewer. No clipboard outcome or graphical
-login was verified. The harness now retains a fixed failure category and
-continues with the other distinct cases after a completed but invalid Android
-result. Missing observations still fail the job.
+login was verified. The subsequent harness changes have synthetic coverage
+only. No further live comparison has been run.
 
 #### Earlier Xvfb comparison
 

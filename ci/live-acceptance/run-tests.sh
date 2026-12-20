@@ -46,7 +46,7 @@ run_class() {
 
 : > "$out/classes.txt"
 if [[ ${LIVE_SUITE:-ordinary} == clipboard-x11 ]]; then
-  exec timeout 10m python3 ci/live-acceptance/clipboard.py "$runner"
+  exec timeout 18m python3 ci/live-acceptance/clipboard.py "$runner"
 fi
 if [[ ${LIVE_SUITE:-ordinary} == access ]]; then
   deadline=10m run_class access ru.papajon.meshcentralmobile.mesh.LiveAccessAcceptanceTest -e liveAccess isolated
