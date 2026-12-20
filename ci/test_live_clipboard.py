@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import MagicMock, patch
 
 path = Path(__file__).parent / "live-acceptance" / "clipboard.py"
 spec = importlib.util.spec_from_file_location("clipboard", path)
@@ -51,3 +52,32 @@ class ClipboardComparisonTest(unittest.TestCase):
                     self.output + "INSTRUMENTATION_RESULT: shortMsg=crash"]:
             with self.assertRaises(RuntimeError):
                 clip.parse(bad, "x11-owner")
+
+    def test_only_fixed_failure_stages_leave_the_runner(self):
+        prefix = "INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: Live fixture step failed: "
+        self.assertEqual(clip.failure_stage(prefix + "open pinned client (untrusted)"), "open pinned client")
+        self.assertEqual(clip.failure_stage(prefix + "untrusted"), "no observation")
+        self.assertEqual(clip.failure_stage("INSTRUMENTATION_RESULT: shortMsg=untrusted"), "runner failure")
+        self.assertEqual(clip.failure_stage("INSTRUMENTATION_STATUS_CODE: -4"), "skipped")
+        self.assertEqual(clip.failure_stage(self.output), "invalid instrumentation envelope")
+
+    def test_incomplete_control_keeps_other_cases_and_fails_comparison(self):
+        channel = MagicMock()
+        channel.__enter__.return_value = channel
+        channel.recv.side_effect = [b"R", b"S", b"R", b"W"]
+        channel.getsockopt.return_value = clip.struct.pack("3i", 1, 123, 123)
+        viewer = self.output.replace("Owner", "Viewer").replace("owner", "viewer").replace("acknowledged", "denied")
+        control = self.output.replace("x11", "headless").replace("exact", "timeout")
+        with (patch.dict(clip.os.environ, RUNNER_ENVIRONMENT="github-hosted", LIVE_SUITE="clipboard-x11"),
+              patch.object(clip.socket, "socket") as listener, patch.object(clip.pwd, "getpwnam") as user,
+              patch.object(clip.os, "chmod"), patch.object(clip, "control"), patch.object(clip.sp, "run"),
+              patch.object(clip.sp, "check_output", side_effect=[b"35", "untrusted", control, viewer, self.output]) as adb,
+              patch.object(clip, "report") as report, patch("builtins.print")):
+            user.return_value.pw_uid = 123
+            listener.return_value.__enter__.return_value.accept.return_value = (channel, None)
+            with self.assertRaisesRegex(RuntimeError, "incomplete Android observations"):
+                clip.compare("runner")
+        methods = [call.args[0][call.args[0].index("class") + 1] for call in adb.call_args_list[1:]]
+        self.assertEqual(methods, [clip.CLASS + "#" + method for method in
+                                   ("headlessViewer", "headlessOwner", "x11Viewer", "x11Owner")])
+        self.assertNotIn("untrusted", str(report.call_args_list))

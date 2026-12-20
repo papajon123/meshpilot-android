@@ -66,6 +66,13 @@ original value intact for the viewer. A generic rejection, silence, missing
 data, an empty reply or an unchanged acknowledged write cannot satisfy those
 conditions. Headless results have no independent readback.
 
+The [first API 35 attempt](https://github.com/papajon123/meshpilot-android/actions/runs/50558473093)
+at `221de1f` reached the online Agent but stopped on incomplete Android
+instrumentation for the headless viewer. No clipboard outcome or graphical
+login was verified. The harness now retains a fixed failure category and
+continues with the other distinct cases after a completed but invalid Android
+result. Missing observations still fail the job.
+
 #### Earlier Xvfb comparison
 
 A single isolated [#160](https://github.com/papajon123/meshpilot-android/issues/160)

@@ -63,6 +63,23 @@ def session():
             desktop.terminate()
 
 
+def failure_stage(output):
+    # Never include Android's stack trace or an arbitrary exception message.
+    if "INSTRUMENTATION_RESULT: shortMsg=" in output:
+        return "runner failure"
+    if "INSTRUMENTATION_STATUS_CODE: -4" in output or "INSTRUMENTATION_STATUS_CODE: -3" in output:
+        return "skipped"
+    if "java.lang.AssertionError: Unexpected device rights" in output:
+        return "rights mismatch"
+    for stage in ("load isolated access fixture", "open pinned client", "verify node and rights",
+                  "read clipboard", "write clipboard"):
+        if f"java.lang.AssertionError: Live fixture step failed: {stage} (" in output:
+            return stage
+    if "INSTRUMENTATION_STATUS: comparison=" in output:
+        return "invalid instrumentation envelope"
+    return "no observation"
+
+
 def parse(output, row):
     matches = re.findall(r"^INSTRUMENTATION_STATUS: comparison=(.*)$", output, re.M)
     display, role = row.split("-")
@@ -133,9 +150,15 @@ def compare(runner):
             after = {b"W": "written", b"S": "original", b"O": "different"}[channel.recv(1)]
         else:
             control()
-        read, write = parse(output, row)
-        rows[row] = [read, write, after]
         seed = "verified" if channel is not None else "unavailable"
+        try:
+            read, write = parse(output, row)
+        except RuntimeError:
+            # A finished but invalid Android case cannot satisfy acceptance. Keep the
+            # independent observation and attempt the other distinct cases once each.
+            report(f"| {row} | {seed} | incomplete ({failure_stage(output)}) | unknown | {after} |")
+            return
+        rows[row] = [read, write, after]
         report(f"| {row} | {seed} | {read} | {write} | {after} |")
 
     measure("headless", "viewer")
@@ -160,6 +183,7 @@ def compare(runner):
             measure("x11", "owner", channel)
     report("\nLightDM · local X11 · active logind user session and Agent in its scope "
            "verified before and after each graphical case. Control without login or display.")
+    require(len(rows) == 4, "incomplete Android observations")
     require(accepted(rows), "full readback or explicit view-only denial not verified")
 
 
