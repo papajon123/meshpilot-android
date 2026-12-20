@@ -1,0 +1,174 @@
+"""One disposable comparison. The LightDM session owns both the Agent and xclip."""
+import os
+from pathlib import Path
+import pwd
+import re
+import socket
+import struct
+import subprocess as sp
+import sys
+
+SOCKET = "/run/meshpilot-clipboard/control"
+BASE = "/opt/meshpilot-live-agent"
+SCRIPT = "ci/live-acceptance/clipboard.sh"
+CLASS = "ru.papajon.meshcentralmobile.mesh.LiveClipboardAcceptanceTest"
+FAILURES = {"denied", "rejected", "failed"}
+
+
+def require(condition, reason):
+    if not condition:
+        raise RuntimeError(reason)
+
+
+def verify_session(agent, desktop):
+    sid = os.environ["XDG_SESSION_ID"]
+    props = sp.check_output(["loginctl", "show-session", sid], text=True).splitlines()
+    require({"Active=yes", "Remote=no", "Type=x11", "Class=user", "Service=lightdm-autologin",
+             "Name=mpagent"} <= set(props), "inactive or unexpected login")
+    require(agent.poll() is None and desktop.poll() is None, "desktop or agent exited")
+    require(f"/session-{sid}.scope" in Path(f"/proc/{agent.pid}/cgroup").read_text(),
+            "agent outside login")
+    require(os.environ["DISPLAY"].startswith(":"), "nonlocal display")
+
+
+def xclip(value=None):
+    cmd = ["xclip", "-selection", "clipboard"]
+    if value is None:
+        return sp.check_output(cmd + ["-out"], timeout=5)
+    sp.run(cmd + ["-in"], input=value, check=True, timeout=5)
+
+
+def session():
+    # This process is the X session, launched by LightDM as the locked synthetic user.
+    with socket.socket(socket.AF_UNIX) as channel:
+        channel.connect(SOCKET)
+        channel.settimeout(150)
+        desktop = sp.Popen(["openbox", "--sm-disable"])
+        agent = sp.Popen(["./meshagent", "run"], cwd=BASE)
+        try:
+            for role in ("viewer", "owner"):
+                seed = f"seed-x11-{role}".encode()
+                target = f"write-x11-{role}".encode()
+                xclip(seed)
+                require(xclip() == seed, "seed mismatch")
+                verify_session(agent, desktop)
+                channel.sendall(b"R")
+                require(channel.recv(1) == b"D", "missing Android result")
+                actual = xclip()
+                verify_session(agent, desktop)
+                channel.sendall(b"W" if actual == target else b"S" if actual == seed else b"O")
+            channel.recv(1)  # Keep the session alive until the host has the last result.
+        finally:
+            agent.terminate()
+            desktop.terminate()
+
+
+def parse(output, row):
+    matches = re.findall(r"^INSTRUMENTATION_STATUS: comparison=(.*)$", output, re.M)
+    display, role = row.split("-")
+    require(len(matches) == 1 and
+            re.findall(r"^INSTRUMENTATION_STATUS_CODE: (.*)$", output, re.M) == ["1", "2", "0"] and
+            re.findall(r"^INSTRUMENTATION_STATUS: class=(.*)$", output, re.M) == [CLASS] * 2 and
+            re.findall(r"^INSTRUMENTATION_STATUS: test=(.*)$", output, re.M) == [display + role.title()] * 2 and
+            re.findall(r"^INSTRUMENTATION_CODE: (.*)$", output, re.M) == ["-1"] and
+            "INSTRUMENTATION_FAILED:" not in output and "INSTRUMENTATION_RESULT: shortMsg=" not in output,
+            "incomplete instrumentation")
+    parts = matches[0].split()
+    require(len(parts) == 3 and parts[0] == row and
+            parts[1] in FAILURES | {"timeout", "exact", "empty", "missing", "different"} and
+            parts[2] in FAILURES | {"unconfirmed", "acknowledged"}, "invalid observation")
+    return parts[1:]
+
+
+def accepted(rows):
+    # The control has no independent clipboard. Only the exact live pair verifies the owner.
+    return (set(rows) == {"headless-viewer", "headless-owner", "x11-viewer", "x11-owner"}
+            and all(rows[case][0] != "exact" and rows[case][2] == "unavailable"
+                    for case in ("headless-viewer", "headless-owner"))
+            and rows.get("x11-owner") == ["exact", "acknowledged", "written"]
+            and rows.get("x11-viewer") == ["exact", "denied", "original"])
+
+
+def report(message):
+    print(message, flush=True)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        print(message, file=summary)
+
+
+def control():
+    pid = int(sp.check_output(["systemctl", "show", "mpclip-control", "-p", "MainPID", "--value"]))
+    require(pid > 0, "control agent stopped")
+    keys = sp.check_output(["sudo", "cat", f"/proc/{pid}/environ"]).split(b"\0")
+    require(not any(k.startswith((b"DISPLAY=", b"WAYLAND_DISPLAY=", b"XDG_SESSION_ID=")) for k in keys)
+            and not list(Path("/tmp/.X11-unix").glob("X*")), "control has display")
+    sessions = sp.check_output(["loginctl", "list-sessions", "--no-legend"], text=True)
+    require(not any("mpagent" in line.split() for line in sessions.splitlines()), "control has login")
+
+
+def compare(runner):
+    require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and
+            os.environ.get("LIVE_SUITE") == "clipboard-x11", "unexpected runner")
+    require(sp.check_output(["adb", "shell", "getprop", "ro.build.version.sdk"]).strip() == b"35",
+            "expected Android API 35")
+    sp.run(["bash", SCRIPT, "bootstrap"], check=True, timeout=60)
+    rows = {}
+    report("### Clipboard comparison · Android API 35 · MeshCentral 1.3.2\n\n"
+           "| Session and rights | Seed | Android read | Android write | xclip after |\n"
+           "| --- | --- | --- | --- | --- |")
+
+    def measure(display, role, channel=None):
+        row = f"{display}-{role}"
+        print(f"Starting {row}", flush=True)
+        if channel is None:
+            control()
+        else:
+            require(channel.recv(1) == b"R", "active X11 session or seed not verified")
+        cmd = ["adb", "shell", "am", "instrument", "-w", "-r", "-e", "class",
+               f"{CLASS}#{display}{role.title()}", "-e", "liveAccess", "isolated",
+               "-e", "clipboardComparison", "isolated", runner]
+        output = sp.check_output(cmd, timeout=100, text=True, stderr=sp.STDOUT)
+        after = "unavailable"
+        if channel is not None:
+            channel.sendall(b"D")
+            after = {b"W": "written", b"S": "original", b"O": "different"}[channel.recv(1)]
+        else:
+            control()
+        read, write = parse(output, row)
+        rows[row] = [read, write, after]
+        seed = "verified" if channel is not None else "unavailable"
+        report(f"| {row} | {seed} | {read} | {write} | {after} |")
+
+    measure("headless", "viewer")
+    measure("headless", "owner")
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(SOCKET)
+        os.chmod(SOCKET, 0o660)
+        listener.listen(1)
+        listener.settimeout(60)
+        print("Starting LightDM", flush=True)
+        sp.run(["bash", SCRIPT, "desktop"], check=True, timeout=240, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        try:
+            channel, _ = listener.accept()
+        except TimeoutError:
+            active = sp.run(["systemctl", "is-active", "--quiet", "mpclip-desktop"]).returncode == 0
+            raise RuntimeError("LightDM did not launch the test session" if active else "LightDM exited")
+        with channel:
+            channel.settimeout(25)
+            _, uid, _ = struct.unpack("3i", channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            require(uid == pwd.getpwnam("mpagent").pw_uid, "unexpected session user")
+            measure("x11", "viewer", channel)
+            measure("x11", "owner", channel)
+    report("\nLightDM · local X11 · active logind user session and Agent in its scope "
+           "verified before and after each graphical case. Control without login or display.")
+    require(accepted(rows), "full readback or explicit view-only denial not verified")
+
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[1] == "--session":
+            session()
+        else:
+            compare(sys.argv[1])
+    except Exception as error:
+        # Never echo instrumentation, shell output, environment or session identifiers.
+        sys.exit(str(error) if isinstance(error, RuntimeError) else type(error).__name__)

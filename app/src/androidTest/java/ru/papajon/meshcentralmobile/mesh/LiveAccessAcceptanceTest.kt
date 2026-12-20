@@ -28,20 +28,20 @@ internal fun ClipboardTransfer.isUsableRead(): Boolean =
     kind == ClipboardKind.Fetch && status == ClipboardStatus.Success && text != null
 
 /** Opt-in only. Exercise the same control client and action gates as the screens, without UI automation. */
-class LiveAccessAcceptanceTest {
+abstract class IsolatedControlTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val namespace = UUID.randomUUID().toString()
     private val http = OkHttpClient.Builder().followRedirects(false).build()
     private lateinit var fixture: JSONObject
-    private var stage = "load isolated access fixture"
+    protected var stage = "load isolated access fixture"
 
-    private fun read(path: String): JSONObject =
+    protected fun read(path: String): JSONObject =
         http.newCall(Request.Builder().url("http://10.0.2.2:19857/$path").build()).execute().use {
             check(it.isSuccessful)
             JSONObject(requireNotNull(it.body).string())
         }
 
-    private fun scenario(block: suspend () -> Unit) {
+    protected fun scenario(block: suspend () -> Unit) {
         assumeTrue(BuildConfig.DEBUG && InstrumentationRegistry.getArguments().getString("liveAccess") == "isolated")
         try {
             fixture = read("access")
@@ -54,7 +54,7 @@ class LiveAccessAcceptanceTest {
         }
     }
 
-    private suspend fun client(account: String, block: suspend (MeshCentralClient, CoroutineScope) -> Unit) {
+    protected suspend fun client(account: String, block: suspend (MeshCentralClient, CoroutineScope) -> Unit) {
         stage = "open pinned client"
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val vault = SecureVault(context, namespace, namespace)
@@ -72,7 +72,7 @@ class LiveAccessAcceptanceTest {
         }
     }
 
-    private suspend fun online(client: MeshCentralClient, account: String): MeshDevice {
+    protected suspend fun online(client: MeshCentralClient, account: String): MeshDevice {
         val id = fixture.getString("node")
         val state = withTimeout(25_000) {
             client.clientState.first { state ->
@@ -82,11 +82,18 @@ class LiveAccessAcceptanceTest {
         }
         check(state.userId == "user//" + fixture.getJSONObject(account).getString("username"))
         val device = state.devices.single { it.nodeId == id }
-        val expected = if (account == "notify") MeshRights.REMOTE_VIEW or MeshRights.CHAT_NOTIFY else MeshRights.REMOTE_VIEW
+        val expected = when (account) {
+            "owner" -> MeshRights.FULL
+            "notify" -> MeshRights.REMOTE_VIEW or MeshRights.CHAT_NOTIFY
+            else -> MeshRights.REMOTE_VIEW
+        }
         assertTrue("Unexpected device rights", device.rights == expected)
         return device
     }
 
+}
+
+class LiveAccessAcceptanceTest : IsolatedControlTest() {
     private fun tasks(services: Boolean) = scenario {
         client("viewer") { client, scope ->
             stage = "load limited device"
