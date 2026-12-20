@@ -13,6 +13,7 @@ const SERVER = 'wss://127.0.0.1:19856/control.ashx';
 const AGENT_GROUP = 'Live acceptance agents';
 const SSH_GROUP = 'Live acceptance SSH';
 const SSH_SHELL = 'ssh-shell';
+const clipboard = process.env.LIVE_SUITE === 'clipboard-x11';
 const pkg = path.join(mcDir, 'node_modules', 'meshcentral');
 const WebSocket = require(require.resolve('ws', { paths: [pkg] }));
 
@@ -77,9 +78,16 @@ async function groups() {
   const s = session();
   try {
     await s.ready;
-    for (const [name, type] of [[AGENT_GROUP, 2], [SSH_GROUP, 3]]) {
+    const groups = clipboard ? [[AGENT_GROUP, 2]] : [[AGENT_GROUP, 2], [SSH_GROUP, 3]];
+    for (const [name, type] of groups) {
       const reply = await s.call({ action: 'createmesh', meshname: name, meshtype: type, desc: 'Synthetic live acceptance stand' });
       if (reply.result !== 'ok') throw Error('createmesh failed: ' + reply.result);
+    }
+    if (clipboard) {
+      const meshes = await meshesByName(s);
+      writeJson('groups.json', { agentMeshId: meshes[AGENT_GROUP]._id });
+      enroll(meshes);
+      return;
     }
     let meshes = {};
     for (let attempt = 0; attempt < 20 && !(meshes[AGENT_GROUP] && meshes[SSH_GROUP]); attempt++) {
@@ -108,6 +116,12 @@ async function groups() {
       sshShellNodeId: byName(SSH_SHELL),
     });
 
+    enroll(meshes);
+    console.log('Created the agent and SSH device groups and one local SSH device.');
+  } finally { s.close(); }
+}
+
+function enroll(meshes) {
     // Agent enrollment settings, built as MeshCentral's own meshsettings handler does: the agent
     // authenticates the server by the SHA-384 hash of its agent certificate's public key.
     const certOps = require(path.join(pkg, 'certoperations.js')).CertificateOperations();
@@ -118,8 +132,6 @@ async function groups() {
     fs.mkdirSync(path.join(stateDir, 'agent'), { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(stateDir, 'agent', 'meshagent.msh'),
       `MeshName=${AGENT_GROUP}\nMeshType=2\nMeshID=0x${meshHex}\nServerID=${serverId}\nMeshServer=wss://127.0.0.1:19856/agent.ashx\n`, { mode: 0o600 });
-    console.log('Created the agent and SSH device groups and one local SSH device.');
-  } finally { s.close(); }
 }
 
 async function agent() {
@@ -143,6 +155,7 @@ async function agent() {
         return;
       }
       if (online.length > 1) throw Error('More than one agent joined the agent group');
+      if (clipboard) throw Error('Expected the control agent online after the Android build');
       await sleep(2000);
     }
     throw Error('The Linux agent did not come online within 3 minutes');
@@ -187,7 +200,7 @@ async function sshCheck() {
 }
 
 // Separate users keep the two authenticator scenarios independent, including their first challenge.
-const roles = ['viewer', 'notify', 'ordinary', 'trusted'];
+const roles = clipboard ? ['viewer'] : ['viewer', 'notify', 'ordinary', 'trusted'];
 
 // The group owner is not a site administrator. Create test accounts with the stock offline CLI.
 async function accounts() {
@@ -230,6 +243,7 @@ async function access() {
         } finally { user.close(); }
       }
     }
+    if (clipboard) fixture.owner = readJson('secrets.json');
     writeJson('access.json', fixture);
   } finally { owner.close(); }
 }

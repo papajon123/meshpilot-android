@@ -23,6 +23,13 @@ test "${RUNNER_OS:-}" = Linux
 install -d -m 700 "$state"
 install -d -m 700 "$logs"
 umask 077
+clipboard=false
+if [[ ${LIVE_SUITE:-ordinary} == clipboard-x11 ]]; then
+  test "$version" = 1.3.2
+  clipboard=true
+  source ci/live-acceptance/clipboard.sh
+  prepare_network
+fi
 
 secret() { python3 -c 'import secrets; print(secrets.token_urlsafe(24))'; }
 server_password=$(secret)
@@ -86,28 +93,32 @@ MESHCENTRAL_PASS=$server_password timeout 600 node node_modules/meshcentral --cr
 grep -q '^Done' "$logs/meshcentral-createaccount.log" || { echo "MeshCentral account creation failed"; exit 1; }
 echo "::endgroup::"
 
-if [[ ${LIVE_SUITE:-ordinary} == access ]]; then
+if [[ ${LIVE_SUITE:-ordinary} == access ]] || $clipboard; then
   node "$repo/ci/live-acceptance/provision.cjs" accounts "$mc" "$state"
 fi
 echo "::group::Start MeshCentral"
-nohup node node_modules/meshcentral > "$logs/meshcentral.log" 2>&1 &
-echo $! > "$state/meshcentral.pid"
-for _ in $(seq 1 150); do
-  if curl -ksf -o /dev/null https://127.0.0.1:19856/ && [ -f meshcentral-data/agentserver-cert-public.crt ]; then break; fi
-  kill -0 "$(cat "$state/meshcentral.pid")" || { echo "MeshCentral startup or plugin check failed"; exit 1; }
-  sleep 2
-done
+if $clipboard; then
+  start_isolated_server
+else
+  nohup node node_modules/meshcentral > "$logs/meshcentral.log" 2>&1 &
+  echo $! > "$state/meshcentral.pid"
+  for _ in $(seq 1 150); do
+    if curl -ksf -o /dev/null https://127.0.0.1:19856/ && [ -f meshcentral-data/agentserver-cert-public.crt ]; then break; fi
+    kill -0 "$(cat "$state/meshcentral.pid")" || { echo "MeshCentral startup or plugin check failed"; exit 1; }
+    sleep 2
+  done
+fi
 curl -ksf -o /dev/null https://127.0.0.1:19856/ || { echo "MeshCentral startup or plugin check failed"; exit 1; }
 # Fail closed before enrolling any fixture if the listener is not strictly local.
 listeners=$(ss -H -ltn 'sport = :19856' | awk '{print $4}')
 test "$listeners" = '127.0.0.1:19856' || { echo "Unexpected MeshCentral bind address"; exit 1; }
-if grep -q 'Error loading plugin' "$logs/meshcentral.log"; then echo "Mobile Companion did not load" >&2; echo "MeshCentral startup or plugin check failed"; exit 1; fi
+if ! $clipboard && grep -q 'Error loading plugin' "$logs/meshcentral.log"; then echo "Mobile Companion did not load" >&2; echo "MeshCentral startup or plugin check failed"; exit 1; fi
 echo "::endgroup::"
 cd "$repo"
 
 echo "::group::Device groups and SSH devices"
 node ci/live-acceptance/provision.cjs groups "$mc" "$state"
-if [[ ${LIVE_SUITE:-ordinary} == access ]]; then
+if [[ ${LIVE_SUITE:-ordinary} == access ]] || $clipboard; then
   node ci/live-acceptance/provision.cjs access "$mc" "$state"
 fi
 echo "::endgroup::"
@@ -138,6 +149,12 @@ sudo install -d -o mpagent -g mpagent -m 700 /opt/meshpilot-live-agent
 sudo install -o mpagent -g mpagent -m 700 "$agent_download/meshagent" /opt/meshpilot-live-agent/meshagent
 sudo install -o mpagent -g mpagent -m 600 "$state/agent/meshagent.msh" /opt/meshpilot-live-agent/meshagent.msh
 rm -rf "$agent_download"
+if $clipboard; then
+  start_control
+  echo "MeshCentral $installed, Linux Agent $agent_tag (manifest verified)"
+  echo "::endgroup::"
+  exit 0
+fi
 sudo -H -u mpagent bash -c 'cd /opt/meshpilot-live-agent && nohup ./meshagent run' > "$logs/meshagent.log" 2>&1 &
 node ci/live-acceptance/provision.cjs agent "$mc" "$state"
 echo "::endgroup::"
