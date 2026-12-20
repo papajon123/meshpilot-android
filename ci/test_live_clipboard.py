@@ -1,6 +1,8 @@
 """Only fixed labels enter the summary. Only complete observations count for acceptance."""
 import importlib.util
+import os
 import subprocess
+import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import MagicMock, patch
@@ -132,6 +134,56 @@ class ClipboardComparisonTest(unittest.TestCase):
             self.assertIn("skipped", rows[2])
             self.assertIn("skipped", rows[3])
 
+    def test_interrupted_final_identity_keeps_both_closed_events(self):
+        events = self.output.rsplit("INSTRUMENTATION_STATUS: class=", 1)[0]
+        for field in ("test=x11O", "class=ru.p", "test=x11O\n",
+                      f"class={clip.CLASS}\nINSTRUMENTATION_STATUS: test=x11O"):
+            partial = events + "INSTRUMENTATION_STATUS: " + field
+            for error, status in (
+                    (subprocess.CalledProcessError(1, "adb", output=partial), "adb error"),
+                    (subprocess.TimeoutExpired("adb", 100, output=partial.replace("\n", "\r\n").encode()),
+                     "adb timeout")):
+                with self.subTest(field=field, status=status):
+                    rows, calls = self.exercise({3: error})
+                    self.assertEqual(calls, 4)
+                    self.assertIn(f"exact | acknowledged | unavailable | {status}", rows[3])
+                    self.assertFalse(clip.finished(partial, "x11-owner"))
+                    with self.assertRaises(RuntimeError):
+                        clip.parse(partial, "x11-owner")
+
+    def test_zero_exit_with_interrupted_identity_still_stops_requests(self):
+        def partial(output):
+            return output.rsplit("INSTRUMENTATION_STATUS: class=", 1)[0] + "INSTRUMENTATION_STATUS: test=x11V"
+        rows, calls = self.exercise({2: partial})
+        self.assertEqual(calls, 3)
+        self.assertIn("exact | denied | unavailable | invalid instrumentation envelope", rows[2])
+        self.assertIn("skipped", rows[3])
+
+    def test_unclosed_or_ambiguous_event_is_not_evidence(self):
+        events = self.output.rsplit("INSTRUMENTATION_STATUS: class=", 1)[0]
+        write = "INSTRUMENTATION_STATUS: comparison=x11-owner write acknowledged\n"
+        for partial in (events.removesuffix("INSTRUMENTATION_STATUS_CODE: 2\n"),
+                        events.rstrip("\n"), events + write + "INSTRUMENTATION_STATUS_CODE: 2\n",
+                        events.replace(write, write + "INSTRUMENTATION_STATUS: comparison=untrusted\n")):
+            with self.subTest(partial=partial):
+                rows, _ = self.exercise({3: subprocess.CalledProcessError(1, "adb", output=partial)})
+                self.assertIn("exact | unknown | unavailable | adb error", rows[3])
+
+    def test_missing_start_or_conflicting_identity_invalidates_observations(self):
+        events = self.output.rsplit("INSTRUMENTATION_STATUS: class=", 1)[0]
+        for partial in (events.replace("INSTRUMENTATION_STATUS_CODE: 1\n", ""),
+                        events.replace("x11Owner", "x11Viewer"), events + events,
+                        events + "INSTRUMENTATION_STATUS_CODE: 1\n",
+                        events.replace("comparison=x11-owner read",
+                                       "test=x11Viewer\nINSTRUMENTATION_STATUS: comparison=x11-owner read"),
+                        events.replace("CODE: 1\n", "CODE: 1\nINSTRUMENTATION_CODE: -1\n"),
+                        events + "INSTRUMENTATION_STATUS: test=x11Viewer\n",
+                        events + "INSTRUMENTATION_STATUS: class=untrusted",
+                        events + "INSTRUMENTATION_STATUS: test=x11O\nINSTRUMENTATION_STATUS_CODE: 0\n"):
+            with self.subTest(partial=partial):
+                rows, _ = self.exercise({3: subprocess.TimeoutExpired("adb", 100, output=partial.encode())})
+                self.assertIn("unknown | unknown | unavailable | adb timeout", rows[3])
+
     def test_xclip_loss_before_or_after_android(self):
         rows, calls = self.exercise(replies=[b""])
         self.assertEqual(calls, 2)
@@ -162,3 +214,49 @@ class ClipboardComparisonTest(unittest.TestCase):
             self.assertEqual(clip.observations(bad, "x11-owner"), ["unknown", "acknowledged"])
             with self.assertRaises(RuntimeError):
                 clip.parse(bad, "x11-owner")
+
+
+class AdbSetupTest(unittest.TestCase):
+    def run_setup(self, suite, failure):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            summary = root / "summary"
+            adb = root / "adb"
+            adb.write_text("""#!/bin/bash
+echo "$1" >> "$CALLS"
+if [[ $(wc -l < "$CALLS") == "$FAIL_AT" ]]; then
+    if [[ $1 == shell ]]; then
+        echo 'instrumentation:fake/runner (target=io.github.papajon123.meshcentral.debug)'
+    fi
+    echo untrusted >&2
+    exit 1
+fi
+""")
+            adb.chmod(0o700)
+            result = subprocess.run(
+                ["bash", "ci/live-acceptance/run-tests.sh", str(root / "out")],
+                cwd=path.resolve().parents[2], timeout=10, capture_output=True, text=True,
+                env=dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"],
+                         RUNNER_ENVIRONMENT="github-hosted", LIVE_SUITE=suite,
+                         GITHUB_STEP_SUMMARY=str(summary), CALLS=str(root / "calls"), FAIL_AT=str(failure)))
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual((root / "calls").read_text().splitlines(),
+                             ["wait-for-device", "install", "install", "shell"][:failure])
+            if suite != "clipboard-x11":
+                self.assertFalse(summary.exists())
+                return
+            self.assertTrue(summary.exists())
+            self.assertNotIn("untrusted", summary.read_text() + result.stdout + result.stderr)
+            rows = [line for line in summary.read_text().splitlines() if "| skipped |" in line]
+            self.assertEqual(rows, [f"| {row} | skipped | skipped | skipped | skipped | adb setup failed |"
+                                    for row in clip.CASES])
+
+    def test_setup_failure_skips_all_cases_without_retry(self):
+        for failure in range(1, 5):
+            with self.subTest(failure=failure):
+                self.run_setup("clipboard-x11", failure)
+
+    def test_other_suites_do_not_publish_clipboard_summary(self):
+        for suite in ("ordinary", "access"):
+            with self.subTest(suite=suite):
+                self.run_setup(suite, 1)

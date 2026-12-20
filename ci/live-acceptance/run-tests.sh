@@ -11,11 +11,23 @@ test_apk=app/build/outputs/apk/androidTest/direct/debug/app-direct-debug-android
 live_fixture=http://10.0.2.2:19857/fixture
 mkdir -p "$out"
 
-timeout 60s adb wait-for-device || exit 1
-adb install -r -t "$apk" || exit 1
-adb install -r -t "$test_apk" || exit 1
-runner=$(adb shell pm list instrumentation | tr -d '\r' | sed -n "s/^instrumentation:\(.*\) (target=$pkg)$/\1/p" | head -n 1)
-[ -n "$runner" ] || { echo "No instrumentation targets $pkg" >&2; exit 1; }
+prepare_device() {
+  timeout 60s adb wait-for-device || return 1
+  adb install -r -t "$apk" || return 1
+  adb install -r -t "$test_apk" || return 1
+  runner=$(adb shell pm list instrumentation | tr -d '\r' | sed -n "s/^instrumentation:\(.*\) (target=$pkg)$/\1/p" | head -n 1) ||
+    [[ ${LIVE_SUITE:-ordinary} != clipboard-x11 ]] || return 1
+  [ -n "$runner" ] || { echo "No instrumentation targets $pkg" >&2; return 1; }
+}
+
+if [[ ${LIVE_SUITE:-ordinary} == clipboard-x11 ]]; then
+  prepare_device >/dev/null 2>&1 || {
+    python3 ci/live-acceptance/clipboard.py --setup-failed
+    exit 1
+  }
+else
+  prepare_device || exit 1
+fi
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell settings put global hide_error_dialogs 1 || true
 

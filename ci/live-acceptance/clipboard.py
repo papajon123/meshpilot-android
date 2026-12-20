@@ -88,18 +88,56 @@ def statuses(output, key):
     return re.findall(rf"^INSTRUMENTATION_STATUS: {key}=(.*)$", output, re.M)
 
 
+def comparison_events(output, row):
+    # Each status code closes one bundle. An interrupted bundle cannot supply evidence.
+    display, role = row.split("-")
+    identity = {"class": CLASS, "test": display + role.title()}
+    events = []
+    offset = 0
+    ended = False
+    for match in re.finditer(r"^INSTRUMENTATION_STATUS_CODE: (.*)\n", output, re.M):
+        bundle = output[offset:match.start()]
+        code = match[1]
+        if ended or re.search(r"^INSTRUMENTATION_(CODE|FAILED|RESULT):", bundle, re.M):
+            return []
+        values = statuses(bundle, "comparison")
+        if offset == 0:
+            if code != "1" or values or any(statuses(bundle, k) != [v] for k, v in identity.items()):
+                return []
+        elif code == "2":
+            if any(statuses(bundle, key) for key in identity):
+                return []
+            if len(values) == 1:
+                events.append(values[0])
+        elif code in {"0", "-1", "-2", "-3", "-4"}:
+            ended = True
+        else:
+            return []
+        offset = match.end()
+
+    # ADB can cut off the repeated test/class at the end of the final bundle.
+    # Ignore only a trailing prefix of this case, never a conflicting identity.
+    if not ended:
+        before, _, last = output.removesuffix("\n").rpartition("\n")
+        if last and any(f"INSTRUMENTATION_STATUS: {k}={v}".startswith(last) for k, v in identity.items()):
+            output = before
+    if any(statuses(output, k) not in ([v], [v, v]) for k, v in identity.items()):
+        return []
+    return events
+
+
 def observations(output, row):
     # Partial stdout is evidence only. Never copy arbitrary adb text into the summary.
-    display, role = row.split("-")
-    if (set(statuses(output, "class")) != {CLASS}
-            or set(statuses(output, "test")) != {display + role.title()}):
-        return ["unknown", "unknown"]
+    events = comparison_events(output, row)
     values = statuses(output, "comparison")
 
     def outcome(operation, allowed):
         prefix = f"{row} {operation} "
-        matches = [line[len(prefix):] for line in values if line.startswith(prefix)]
-        return matches[0] if len(matches) == 1 and matches[0] in allowed else "unknown"
+        matches = [line for line in values if line.startswith(prefix)]
+        if len(matches) != 1 or matches[0] not in events:
+            return "unknown"
+        value = matches[0][len(prefix):]
+        return value if value in allowed else "unknown"
 
     return [outcome("read", READS), outcome("write", WRITES)]
 
@@ -257,6 +295,10 @@ def compare(runner):
            "| Session and rights | Seed | Android read | Android write | xclip after | Evidence |\n"
            "| --- | --- | --- | --- | --- | --- |")
     try:
+        if runner == "--setup-failed":
+            for result in pending.values():
+                result.status = "adb setup failed"
+            raise RuntimeError("adb setup failed")
         run_cases(record, pending)
     finally:
         for row, result in pending.items():
