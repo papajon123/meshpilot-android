@@ -64,8 +64,9 @@ The job requires both graphical reads to match, an acknowledged owner write
 with exact independent readback, and an explicit permission denial with the
 original value intact for the viewer. A generic rejection, silence, missing
 data, an empty reply or an unchanged acknowledged write cannot satisfy those
-conditions. The current clipboard client does not emit an explicit denial.
-The viewer gate therefore stays unmet until the client can distinguish one.
+conditions. The [local write restriction](PROTOCOL.md#local-clipboard-write-restriction)
+can stop a viewer write before transmission. It is not a remote denial and cannot
+satisfy this gate. The comparison still requires a sent request and an explicit denial.
 Headless results have no independent readback. A generic `failed` result for
 either control operation fails the comparison.
 

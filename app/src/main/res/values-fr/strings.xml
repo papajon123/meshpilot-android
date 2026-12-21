@@ -179,6 +179,7 @@
     <string name="session_clipboard_get_hint">Copier le presse-papiers de l’ordinateur vers Android</string>
     <string name="session_clipboard_send">Envoyer vers l’ordinateur</string>
     <string name="session_clipboard_send_hint">Transférer le presse-papiers Android vers l’ordinateur</string>
+    <string name="session_clipboard_write_restricted">Vous ne pouvez pas écrire dans le presse-papiers de cet ordinateur avec vos droits actuels.</string>
     <string name="session_clipboard_status_pending">en cours</string>
     <string name="session_clipboard_status_success">terminé</string>
     <string name="session_clipboard_status_failed">échec</string>

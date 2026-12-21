@@ -179,6 +179,7 @@
     <string name="session_clipboard_get_hint">கணினி கிளிப்போர்டை Android-க்கு நகலெடு</string>
     <string name="session_clipboard_send">கணினிக்கு அனுப்பு</string>
     <string name="session_clipboard_send_hint">Android கிளிப்போர்டை கணினிக்கு அனுப்பு</string>
+    <string name="session_clipboard_write_restricted">இந்தக் கணினியின் கிளிப்போர்டில் எழுத உங்களுக்கு அனுமதி இல்லை.</string>
     <string name="session_clipboard_status_pending">நடைபெறுகிறது</string>
     <string name="session_clipboard_status_success">முடிந்தது</string>
     <string name="session_clipboard_status_failed">தோல்வி</string>

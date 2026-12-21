@@ -36,7 +36,8 @@ class ClipboardResponseTest {
             server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     webSocket.send("""{"action":"userinfo","userinfo":{"_id":"user//fixture"}}""")
-                    webSocket.send("""{"action":"meshes","meshes":[{"_id":"mesh//test","links":{"user//fixture":{"rights":256}}}]}""")
+                    val rights = if (kind == ClipboardKind.Fetch) MeshRights.REMOTE_VIEW else MeshRights.REMOTE_CONTROL
+                    webSocket.send("""{"action":"meshes","meshes":[{"_id":"mesh//test","links":{"user//fixture":{"rights":$rights}}}]}""")
                     webSocket.send("""{"action":"nodes","nodes":{"mesh//test":[{"_id":"node//test","name":"Fixture","conn":1}]}}""")
                 }
 
@@ -95,6 +96,10 @@ class ClipboardResponseTest {
         assertTrue(result.isUsableRead())
         assertEquals(text, result.text)
         assertEquals(UiText.resource(R.string.runtime_clipboard_received_chars, text.length), result.detail)
+    }
+
+    @Test fun negativeWriteReplyDoesNotIdentifyAPermissionDenial() {
+        failed(transfer(ClipboardKind.Send, JSONObject().put("success", false)), R.string.runtime_clipboard_rejected)
     }
 
     @Test fun writeAcknowledgementIsNotAReadback() {

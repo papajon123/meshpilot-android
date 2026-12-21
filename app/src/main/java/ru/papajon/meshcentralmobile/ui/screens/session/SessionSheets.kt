@@ -71,6 +71,7 @@ import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.localization.asString
 import ru.papajon.meshcentralmobile.mesh.ClipboardKind
 import ru.papajon.meshcentralmobile.mesh.ClipboardStatus
+import ru.papajon.meshcentralmobile.mesh.clipboardWriteRestricted
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
 import ru.papajon.meshcentralmobile.mesh.MeshDevice
 import ru.papajon.meshcentralmobile.mesh.RemoteDesktopState
@@ -464,6 +465,8 @@ fun ClipboardSheet(
     val context = LocalContext.current
     val clipboardCopyLabel = stringResource(R.string.session_clipboard_copy_label)
     val transfer by meshClient.clipboardState.collectAsState()
+    val client by meshClient.clientState.collectAsState()
+    val restricted = device != null && client.clipboardWriteRestricted(device.nodeId)
 
     MeshSheet(onDismissRequest = onClose) {
         Column(
@@ -491,21 +494,24 @@ fun ClipboardSheet(
                 BigAction(
                     icon = Icons.Outlined.SwapHoriz,
                     title = stringResource(R.string.session_clipboard_send),
-                    subtitle = stringResource(R.string.session_clipboard_send_hint),
-                    enabled = device != null,
+                    subtitle = stringResource(
+                        if (restricted) R.string.session_clipboard_write_restricted else R.string.session_clipboard_send_hint
+                    ),
+                    enabled = device != null && !restricted,
                     modifier = Modifier.weight(1f),
                 ) {
                     val target = device ?: return@BigAction
-                    val text = RemoteInputBridge.readFromAndroidClipboard(context)
-                    if (text.isBlank()) {
-                        meshClient.sendClipboardToRemote(target, "")
-                    } else {
-                        meshClient.sendClipboardToRemote(target, text)
+                    if (meshClient.desktopState.value.device?.nodeId != target.nodeId) return@BigAction
+                    meshClient.sendClipboardToRemote(target) {
+                        RemoteInputBridge.readFromAndroidClipboard(context).ifBlank { "" }
                     }
                 }
             }
 
-            transfer?.let { current ->
+            // The live action hint already explains a local restriction and clears on a grant.
+            transfer?.takeIf {
+                it.nodeId == device?.nodeId && it.detail != UiText.Resource(R.string.session_clipboard_write_restricted)
+            }?.let { current ->
                 val (label, color) = when (current.status) {
                     ClipboardStatus.Pending ->
                         stringResource(R.string.session_clipboard_status_pending) to MeshTheme.colors.warning

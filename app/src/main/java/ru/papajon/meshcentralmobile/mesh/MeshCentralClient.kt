@@ -2301,7 +2301,9 @@ class MeshCentralClient(
     }
 
     /** "Send this text to the PC clipboard". */
-    fun sendClipboardToRemote(device: MeshDevice, text: String): Boolean {
+    fun sendClipboardToRemote(device: MeshDevice, text: String): Boolean = sendClipboardToRemote(device) { text }
+
+    internal fun sendClipboardToRemote(device: MeshDevice, readText: () -> String): Boolean {
         if (!controlConnected) {
             _clipboardState.value = ClipboardTransfer(
                 kind = ClipboardKind.Send,
@@ -2311,6 +2313,16 @@ class MeshCentralClient(
             )
             return false
         }
+        if (_clientState.value.clipboardWriteRestricted(device.nodeId)) {
+            _clipboardState.value = ClipboardTransfer(
+                kind = ClipboardKind.Send,
+                nodeId = device.nodeId,
+                status = ClipboardStatus.Failed,
+                detail = UiText.Resource(R.string.session_clipboard_write_restricted),
+            )
+            return false
+        }
+        val text = readText()
         if (text.isEmpty()) {
             _clipboardState.value = ClipboardTransfer(
                 kind = ClipboardKind.Send,
@@ -2717,7 +2729,7 @@ class MeshCentralClient(
         )
     }
 
-    private fun applyGroups(groups: List<MeshGroup>) {
+    private fun applyGroups(groups: List<MeshGroup>, fresh: Boolean = false) {
         val state = _clientState.value
         val groupGrants = MeshControlParser.resolveRights(
             groups.map { MeshDevice("", it.id, "") }, groups, state.userId, isSiteAdmin,
@@ -2736,7 +2748,11 @@ class MeshCentralClient(
         ).map { device ->
             device.copy(meshName = namesById[device.meshId]?.name ?: device.meshName)
         }.sortedWith(DeviceListUpdates.comparator)
-        _clientState.update { it.copy(groups = named, devices = devices) }
+        _clientState.update {
+            it.copy(groups = named, devices = devices,
+                clipboardRights = if (fresh) it.clipboardRights.copy(meshesCurrent = true, uncertainMeshes = emptySet())
+                    else it.clipboardRights)
+        }
         syncPhoneDesktop()
     }
 
@@ -2871,6 +2887,7 @@ class MeshCentralClient(
                     connectionState = ConnectionState.Authenticated,
                     message = UiText.Resource(R.string.runtime_control_authorized),
                     socketConnected = true,
+                    clipboardRights = ClipboardRights(),
                     lastError = null,
                 )
             }
@@ -2906,7 +2923,10 @@ class MeshCentralClient(
                         }
                     }
                     nodesPager.configureLimit(event.capabilities.maxDeviceView)
-                    _clientState.update { it.copy(serverName = event.name ?: it.serverName, serverCapabilities = event.capabilities) }
+                    _clientState.update {
+                        it.copy(serverName = event.name ?: it.serverName, serverCapabilities = event.capabilities,
+                            clipboardRights = it.clipboardRights.copy(serverKnown = event.capabilities.amtGlobalPolicyKnown))
+                    }
                     applyGroups(_clientState.value.groups)
                 }
 
@@ -2988,6 +3008,7 @@ class MeshCentralClient(
                     _clientState.update { state ->
                         state.copy(
                             userId = event.userId ?: state.userId,
+                            clipboardRights = state.clipboardRights.copy(account = event),
                             requiresSignIn = false,
                             twoFactorChallenge = state.twoFactorChallenge.takeUnless { completedChatSignIn },
                             chatVerificationPending = chatSignInRejection != null,
@@ -3008,7 +3029,7 @@ class MeshCentralClient(
 
                 is Meshes -> {
                     synchronized(phoneInfoLock) { observeAmtMeshes(amtMeshReads.remove(frame.optText("tag")), frame) }
-                    applyGroups(event.groups)
+                    applyGroups(event.groups, fresh = true)
                 }
 
                 is Nodes -> synchronized(phoneInfoLock) {
@@ -3056,6 +3077,7 @@ class MeshCentralClient(
                             devices = devices,
                             devicePage = result.page ?: it.devicePage.copy(loading = false),
                             devicesCurrent = true,
+                            clipboardRights = it.clipboardRights.copy(uncertainNodes = emptySet()),
                             lastError = null,
                             message = UiText.resource(
                                 R.string.runtime_devices_loaded,
@@ -3118,6 +3140,7 @@ class MeshCentralClient(
 
                 is NodeUpdated -> {
                     synchronized(phoneInfoLock) { handleAmtEvent(event.event, event.amtRights) }
+                    _clientState.update { it.copy(clipboardRights = it.clipboardRights.changed(event)) }
                     handleNodeEvent(event.event)
                 }
 

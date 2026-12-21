@@ -179,6 +179,7 @@
     <string name="session_clipboard_get_hint">Copiar a área de transferência do computador para o Android</string>
     <string name="session_clipboard_send">Enviar para o computador</string>
     <string name="session_clipboard_send_hint">Transferir a área de transferência do Android para o computador</string>
+    <string name="session_clipboard_write_restricted">Você não tem permissão para escrever na área de transferência deste computador.</string>
     <string name="session_clipboard_status_pending">em andamento</string>
     <string name="session_clipboard_status_success">concluído</string>
     <string name="session_clipboard_status_failed">erro</string>

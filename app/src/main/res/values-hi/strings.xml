@@ -179,6 +179,7 @@
     <string name="session_clipboard_get_hint">कंप्यूटर का क्लिपबोर्ड Android में कॉपी करें</string>
     <string name="session_clipboard_send">कंप्यूटर पर भेजें</string>
     <string name="session_clipboard_send_hint">Android का क्लिपबोर्ड कंप्यूटर पर भेजें</string>
+    <string name="session_clipboard_write_restricted">आपको इस कंप्यूटर के क्लिपबोर्ड पर लिखने की अनुमति नहीं है।</string>
     <string name="session_clipboard_status_pending">प्रगति पर</string>
     <string name="session_clipboard_status_success">पूर्ण</string>
     <string name="session_clipboard_status_failed">विफल</string>

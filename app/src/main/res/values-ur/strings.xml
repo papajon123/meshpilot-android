@@ -179,6 +179,7 @@
     <string name="session_clipboard_get_hint">کمپیوٹر کا کلپ بورڈ Android میں نقل کریں</string>
     <string name="session_clipboard_send">کمپیوٹر پر بھیجیں</string>
     <string name="session_clipboard_send_hint">Android کا کلپ بورڈ کمپیوٹر پر منتقل کریں</string>
+    <string name="session_clipboard_write_restricted">آپ کو اس کمپیوٹر کے کلپ بورڈ میں لکھنے کی اجازت نہیں ہے۔</string>
     <string name="session_clipboard_status_pending">جاری ہے</string>
     <string name="session_clipboard_status_success">مکمل</string>
     <string name="session_clipboard_status_failed">خرابی</string>

@@ -177,6 +177,7 @@
     <string name="session_clipboard_get_hint">將電腦剪貼簿複製到 Android</string>
     <string name="session_clipboard_send">傳送到電腦</string>
     <string name="session_clipboard_send_hint">將 Android 剪貼簿傳送到電腦</string>
+    <string name="session_clipboard_write_restricted">你沒有將內容寫入這部電腦剪貼簿的權限。</string>
     <string name="session_clipboard_status_pending">處理中</string>
     <string name="session_clipboard_status_success">完成</string>
     <string name="session_clipboard_status_failed">錯誤</string>

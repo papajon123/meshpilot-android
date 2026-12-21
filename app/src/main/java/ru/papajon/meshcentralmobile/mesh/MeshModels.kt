@@ -278,6 +278,7 @@ data class MeshClientState(
     val requiresSignIn: Boolean = true,
     /** False until a fresh nodes snapshot arrives after reconnecting. */
     val devicesCurrent: Boolean = false,
+    val clipboardRights: ClipboardRights = ClipboardRights(),
     val resolvingDeviceIds: Set<String> = emptySet(),
     val deviceBrowserSearch: String? = null,
     val serverCapabilities: MeshServerCapabilities = MeshServerCapabilities(),
