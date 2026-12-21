@@ -66,6 +66,7 @@ import ru.papajon.meshcentralmobile.ui.screens.TerminalScreen
 import ru.papajon.meshcentralmobile.ui.theme.MeshCentralMobileTheme
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
 /** Real bundled WebView, with a synthetic in-memory relay. No live server or account. */
@@ -546,7 +547,21 @@ class TerminalRendererTest {
     @Test fun sshDiscardsUnfinishedCompositionOnReconnect() =
         checkCompositionReconnect(RelayProtocol.SshTerminal)
 
-    private fun checkCompositionReconnect(protocol: RelayProtocol) {
+    @Test fun agentKeepsCommittedCompositionOnlyOnOldRelay() =
+        checkCompositionReconnect(RelayProtocol.AgentTerminal, commitBeforeDisconnect = true)
+
+    @Test fun sshKeepsCommittedCompositionOnlyOnOldRelay() =
+        checkCompositionReconnect(RelayProtocol.SshTerminal, commitBeforeDisconnect = true)
+
+    // WebView can serve the editor on a dedicated IME thread. Run the batch there, leaving
+    // the UI thread free to process WebView callbacks (including endBatchEdit's state query).
+    private fun InputConnection.onEditorThread(action: InputConnection.() -> Unit) {
+        val task = FutureTask<Unit> { action() }
+        assertTrue((handler ?: renderer.view.handler).post(task))
+        task.get(5, TimeUnit.SECONDS)
+    }
+
+    private fun checkCompositionReconnect(protocol: RelayProtocol, commitBeforeDisconnect: Boolean = false) {
         relay = FakeRelay(protocol)
         val fresh = FakeRelay(protocol)
         setup { fresh }
@@ -554,18 +569,58 @@ class TerminalRendererTest {
         compose.waitUntil(5000) { controller.state.value.ready }
         val oldEditor = readyInputConnection("before-disconnect")
         installImeEventProbe()
-        compose.runOnIdle { assertTrue(oldEditor.setComposingText("中", 1)) }
-        compose.waitUntil(5000) {
-            evaluate("document.activeElement.value.endsWith('中') && terminalTestImeEvents.some(e => e.type === 'compositionstart')") == "true"
+        // Observe the actual disable boundary. A snapshot before runOnIdle alone leaves a
+        // window in which the keyboard can finish the composition while the relay is live.
+        evaluate("""
+            (() => {
+              const disable = meshTerminal.enable;
+              meshTerminal.enable = (enabled, epoch) => {
+                if (!enabled) {
+                  meshTerminal.enable = disable;
+                  terminalTestImeEvents.push({type:'disable',targetIsTextarea:document.activeElement.tagName==='TEXTAREA'});
+                }
+                disable(enabled, epoch);
+              };
+            })()
+        """.trimIndent())
+        val expectedOld = if (commitBeforeDisconnect) "中".toByteArray().map { it.toInt() and 0xff } else emptyList()
+        // The test acts as an IME alongside the visible system keyboard. Keep selection
+        // updates private to this edit until disconnect so the keyboard cannot react to
+        // an unfamiliar composing range by finishing it. DOM events still run normally.
+        oldEditor.onEditorThread { assertTrue(beginBatchEdit()) }
+        try {
+            oldEditor.onEditorThread { assertTrue(setComposingText("中", 1)) }
+            compose.waitUntil(5000) {
+                evaluate("document.activeElement.value.endsWith('中') && terminalTestImeEvents.some(e => e.type === 'compositionstart')") == "true"
+            }
+            assertEquals("false", evaluate("terminalTestImeEvents.some(e => e.type === 'compositionend')"))
+            if (commitBeforeDisconnect) {
+                oldEditor.onEditorThread { assertTrue(finishComposingText()) }
+                compose.waitUntil(5000) { relay.inputBytes().isNotEmpty() }
+            }
+            // In the unfinished cases neither commitText nor finishComposingText is called.
+            compose.runOnIdle {
+                assertEquals(expectedOld, relay.inputBytes())
+                controller.disconnect()
+                assertTrue(controller.reconnect("fresh shell"))
+            }
+            fresh.startShell("history-new")
+            compose.waitUntil(10000) { controller.state.value.ready && evaluate("window.meshTerminal.sessionSerial") == "1" }
+            val order = evaluate("terminalTestImeEvents.map(e => e.type).join(',')")
+            Log.i("TerminalImeEvent", "${testName.methodName}: $order")
+            assertEquals(order, "true", evaluate("""
+                (() => {
+                  const events = terminalTestImeEvents;
+                  const boundary = events.findIndex(e => e.type === 'disable');
+                  return boundary > 0 && events[boundary].targetIsTextarea &&
+                    events.slice(0,boundary).some(e => e.type === 'input' && e.composing) &&
+                    events.slice(0,boundary).some(e => e.type === 'compositionend') === $commitBeforeDisconnect &&
+                    events.findIndex(e => e.type === 'focusout') > boundary;
+                })()
+            """.trimIndent()))
+        } finally {
+            oldEditor.onEditorThread { endBatchEdit() }
         }
-        assertEquals("false", evaluate("terminalTestImeEvents.some(e => e.type === 'compositionend')"))
-        // Disconnect mid-composition, without committing or calling finishComposingText.
-        compose.runOnIdle {
-            controller.disconnect()
-            assertTrue(controller.reconnect("fresh shell"))
-        }
-        fresh.startShell("history-new")
-        compose.waitUntil(10000) { controller.state.value.ready && evaluate("window.meshTerminal.sessionSerial") == "1" }
         val editor = readyInputConnection("after-disconnect")
         assertEquals("", evaluate("document.activeElement.value"))
         compose.runOnIdle {
@@ -584,7 +639,7 @@ class TerminalRendererTest {
         compose.waitUntil(5000) { fresh.inputBytes().size >= expected.size }
         evaluate("true")
         compose.runOnIdle {
-            assertEquals(emptyList<Int>(), relay.inputBytes())
+            assertEquals(expectedOld, relay.inputBytes())
             assertEquals(expected, fresh.inputBytes())
         }
     }
