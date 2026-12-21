@@ -14,7 +14,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,7 +82,6 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
     val state by controller.state.collectAsState()
     val context = LocalContext.current
     val renderer = remember(controller) { controller.renderer(context) }
-    var control by remember(controller) { mutableStateOf(false) }
     val epoch = controller.rendererEpoch
     var extraKeysOpen by remember(controller, profileId, epoch, state.ready) { mutableStateOf(false) }
     if (extraKeysOpen && renderer != null) {
@@ -117,7 +118,6 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
     LaunchedEffect(renderer, background, foreground, fontSize, inputLabel, outputLabel) {
         renderer?.configure(background, foreground, fontSize, inputLabel, outputLabel)
     }
-    LaunchedEffect(state.ready) { if (!state.ready) { control = false; renderer?.setControl(false) } }
 
     val showShellPicker = !controller.isSsh && shells.size > 1
     val narrowHeader = LocalConfiguration.current.screenWidthDp < 360
@@ -139,7 +139,7 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
         else -> R.string.terminal_connecting
     })
 
-    Column(modifier.fillMaxSize().imePadding()) {
+    TerminalLayout(modifier, header = {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxWidth()) {
                 Row(
@@ -252,6 +252,7 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
             }
         }
         TextButton(onClick = { renderer?.inputDialog(true); favoritesOpen = true }) { Text(stringResource(R.string.parity2_favorites)) }
+    }) {
         if (renderer != null) {
             AndroidView(
                 factory = renderer::createHost,
@@ -290,10 +291,9 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
                     Text(stringResource(R.string.terminal_keyboard))
                 }
                 FilterChip(
-                    selected = control,
+                    selected = renderer?.controlActive == true,
                     onClick = {
-                        control = !control
-                        renderer?.setControl(control)
+                        renderer?.setControl(!renderer.controlActive)
                         renderer?.focus()
                     },
                     enabled = state.ready,
@@ -342,6 +342,24 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
         }
     }
     if (state.auth != TerminalAuth.None) SshAuthentication(controller, state.auth)
+}
+
+@Composable
+private fun TerminalLayout(
+    modifier: Modifier,
+    header: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    BoxWithConstraints(modifier.fillMaxSize().imePadding()) {
+        // A zero-height WebView loses editor focus when the landscape IME opens.
+        // Leave room for the key strip (56 dp) and at least one terminal row.
+        val headerLimit = (maxHeight - 96.dp).coerceAtLeast(0.dp)
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxWidth().heightIn(max = headerLimit).verticalScroll(rememberScrollState()),
+                content = header)
+            content()
+        }
+    }
 }
 
 @Composable

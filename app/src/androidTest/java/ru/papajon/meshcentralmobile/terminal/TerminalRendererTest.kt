@@ -3,6 +3,8 @@ package ru.papajon.meshcentralmobile.terminal
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
@@ -15,7 +17,11 @@ import android.view.KeyCharacterMap
 import android.view.InputDevice
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.dp
@@ -24,6 +30,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -65,7 +73,7 @@ class TerminalRendererTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val testName = TestName()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val relay = FakeRelay()
+    private var relay = FakeRelay()
     private lateinit var controller: TerminalController
     private lateinit var renderer: TerminalWebRenderer
     private var providerMajor: Int? = null
@@ -122,10 +130,10 @@ class TerminalRendererTest {
         compose.runOnIdle { if (::controller.isInitialized) controller.close(); scope.cancel() }
     }
 
-    private fun setup() {
+    private fun setup(connectionFactory: (() -> RelayConnection?)? = null) {
         requireHappyPathProvider()
         compose.runOnIdle {
-            controller = TerminalController(relay, scope)
+            controller = TerminalController(relay, scope, connectionFactory = connectionFactory)
             renderer = requireNotNull(controller.renderer(compose.activity))
             controller.connect()
         }
@@ -176,6 +184,8 @@ class TerminalRendererTest {
             val view = renderer.view
             val imm = compose.activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             result = JSONObject().put("attached", view.isAttachedToWindow).put("nativeFocus", view.hasFocus())
+                .put("viewHeight", view.height).put("rootHeight", view.rootView.height)
+                .put("imeHeight", ViewCompat.getRootWindowInsets(view)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom)
                 .put("windowFocus", view.hasWindowFocus()).put("activityFocusMatches", compose.activity.currentFocus === view)
                 .put("nativeTextEditor", view.onCheckIsTextEditor()).put("immActiveForView", imm.isActive(view))
                 .put("imeVisible", ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true)
@@ -244,9 +254,9 @@ class TerminalRendererTest {
     }
 
     /** Waits for Android's native editor/served view, not just Chromium's earlier DOM focus event. */
-    private fun readyInputConnection(stage: String): InputConnection {
+    private fun readyInputConnection(stage: String, requestFocus: Boolean = true): InputConnection {
         var ready: InputConnection? = null
-        compose.runOnIdle { renderer.focus() } // One focus request; no input or keyboard retry.
+        if (requestFocus) compose.runOnIdle { renderer.focus() } // One focus request; no input or keyboard retry.
         try {
             compose.waitUntil(5000) {
                 if (evaluate("document.hasFocus() && document.activeElement.tagName==='TEXTAREA' && !document.activeElement.disabled && !document.activeElement.readOnly") != "true") {
@@ -530,6 +540,174 @@ class TerminalRendererTest {
         verifySingleKeyAfterComposition("after-single-virtual-system-key-a")
     }
 
+    @Test fun agentDiscardsUnfinishedCompositionOnReconnect() =
+        checkCompositionReconnect(RelayProtocol.AgentTerminal)
+
+    @Test fun sshDiscardsUnfinishedCompositionOnReconnect() =
+        checkCompositionReconnect(RelayProtocol.SshTerminal)
+
+    private fun checkCompositionReconnect(protocol: RelayProtocol) {
+        relay = FakeRelay(protocol)
+        val fresh = FakeRelay(protocol)
+        setup { fresh }
+        relay.startShell("history-old")
+        compose.waitUntil(5000) { controller.state.value.ready }
+        val oldEditor = readyInputConnection("before-disconnect")
+        installImeEventProbe()
+        compose.runOnIdle { assertTrue(oldEditor.setComposingText("中", 1)) }
+        compose.waitUntil(5000) {
+            evaluate("document.activeElement.value.endsWith('中') && terminalTestImeEvents.some(e => e.type === 'compositionstart')") == "true"
+        }
+        assertEquals("false", evaluate("terminalTestImeEvents.some(e => e.type === 'compositionend')"))
+        // Disconnect mid-composition, without committing or calling finishComposingText.
+        compose.runOnIdle {
+            controller.disconnect()
+            assertTrue(controller.reconnect("fresh shell"))
+        }
+        fresh.startShell("history-new")
+        compose.waitUntil(10000) { controller.state.value.ready && evaluate("window.meshTerminal.sessionSerial") == "1" }
+        val editor = readyInputConnection("after-disconnect")
+        assertEquals("", evaluate("document.activeElement.value"))
+        compose.runOnIdle {
+            assertTrue(editor.commitText("c", 1))
+            assertTrue(editor.commitText("d", 1))
+        }
+        compose.waitUntil(5000) { fresh.inputBytes().size >= 2 }
+        assertEquals(listOf(0x63, 0x64), fresh.inputBytes())
+
+        // A new composition must still commit exactly once, on both transports.
+        compose.runOnIdle {
+            assertTrue(editor.setComposingText("中", 1))
+            assertTrue(editor.commitText("中文", 1))
+        }
+        val expected = "cd中文".toByteArray().map { it.toInt() and 0xff }
+        compose.waitUntil(5000) { fresh.inputBytes().size >= expected.size }
+        evaluate("true")
+        compose.runOnIdle {
+            assertEquals(emptyList<Int>(), relay.inputBytes())
+            assertEquals(expected, fresh.inputBytes())
+        }
+    }
+
+    @Test fun agentControlFollowsTheVisibleTerminal() = checkControlTransitions(RelayProtocol.AgentTerminal)
+
+    @Test fun sshControlFollowsTheVisibleTerminal() = checkControlTransitions(RelayProtocol.SshTerminal)
+
+    private fun checkControlTransitions(protocol: RelayProtocol) {
+        requireHappyPathProvider()
+        relay = FakeRelay(protocol)
+        val other = FakeRelay(protocol)
+        val fresh = FakeRelay(protocol)
+        val tabB = TerminalController(other, scope)
+        controller = TerminalController(relay, scope, connectionFactory = { fresh })
+        var visible by mutableStateOf<TerminalController?>(controller)
+        fun showScreen() = compose.activityRule.scenario.onActivity { activity ->
+            activity.enableEdgeToEdge()
+            @Suppress("DEPRECATION") // Match MainActivity in the manifest.
+            activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            activity.setContent {
+                MeshCentralMobileTheme {
+                    visible?.let { tab ->
+                        key(tab) { TerminalScreen(tab, onBack = { visible = null }, modifier = Modifier.safeDrawingPadding()) }
+                    }
+                }
+            }
+        }
+        fun button(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
+        fun ctrl() = button(R.string.terminal_ctrl)
+        fun arm() {
+            ctrl().assertIsNotSelected().performScrollTo().performClick().assertIsSelected()
+            compose.waitUntil(5000) { evaluate("document.activeElement.tagName") == "TEXTAREA" }
+        }
+        fun checkInput(stage: String, target: FakeRelay, expected: List<Int>) {
+            // Semantics clicks can otherwise run before the rotated window can accept touches.
+            compose.waitUntil(5000) { compose.runOnUiThread { renderer.view.isShown && renderer.view.hasWindowFocus() } }
+            ctrl().assertIsNotSelected()
+            button(R.string.terminal_keyboard).performScrollTo().performClick()
+            val editor = readyInputConnection(stage, requestFocus = false)
+            compose.runOnIdle { assertTrue(editor.commitText("c", 1)) }
+            compose.waitUntil(5000) { target.inputBytes().size >= expected.size }
+            evaluate("true") // Drain the submitted input before checking both relays.
+            compose.runOnIdle {
+                assertTrue("Editor must remain visible after $stage", renderer.view.height > 0)
+                assertSame(renderer, controller.renderer(compose.activity))
+                assertEquals(stage, expected, target.inputBytes())
+                assertEquals(stage, emptyList<Int>(), other.inputBytes())
+                assertEquals(1, target.connects)
+                assertEquals(1, other.connects)
+                assertTrue(controller.state.value.ready && tabB.state.value.ready)
+            }
+            assertTrue(stage, evaluate("window.meshTerminal.selectAll();window.meshTerminal.selection()").contains("history-A"))
+            evaluate("window.meshTerminal.clearSelection()")
+        }
+        try {
+            compose.runOnIdle {
+                renderer = requireNotNull(controller.renderer(compose.activity))
+                tabB.connect()
+            }
+            showScreen()
+            awaitTerminalPage()
+            relay.startShell("history-A")
+            other.startShell("history-B")
+            compose.waitUntil(5000) { controller.state.value.ready && tabB.state.value.ready }
+            compose.waitUntil(5000) {
+                evaluate("window.meshTerminal.selectAll();window.meshTerminal.selection()").contains("history-A")
+            }
+            evaluate("window.meshTerminal.clearSelection()")
+
+            arm()
+            compose.runOnIdle { renderer.key("c") }
+            compose.waitUntil(5000) { relay.inputBytes().isNotEmpty() }
+            assertEquals(listOf(0x03), relay.inputBytes())
+            button(R.string.terminal_back).performClick()
+            compose.runOnIdle { assertFalse(renderer.view.isAttachedToWindow); visible = controller }
+            checkInput("overview", relay, listOf(0x03, 0x63))
+
+            arm()
+            compose.runOnIdle { visible = tabB }
+            ctrl().assertIsNotSelected()
+            compose.runOnIdle {
+                assertFalse(renderer.view.isAttachedToWindow)
+                assertTrue(requireNotNull(tabB.renderer(compose.activity)).view.isAttachedToWindow)
+                visible = controller
+            }
+            checkInput("A-B-A", relay, listOf(0x03, 0x63, 0x63))
+
+            arm()
+            val old = compose.activity
+            val portrait = old.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val monitor = instrumentation.addMonitor(ComponentActivity::class.java.name, null, false)
+            try {
+                compose.runOnUiThread {
+                    old.requestedOrientation = if (portrait) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+                val rotated = requireNotNull(monitor.waitForActivityWithTimeout(10000))
+                assertNotSame(old, rotated)
+                assertEquals(!portrait, rotated.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
+            } finally {
+                instrumentation.removeMonitor(monitor)
+            }
+            showScreen()
+            checkInput("rotation", relay, listOf(0x03, 0x63, 0x63, 0x63))
+
+            arm()
+            val previousEpoch = controller.rendererEpoch
+            compose.runOnIdle {
+                controller.disconnect()
+                assertTrue(controller.reconnect("fresh shell"))
+            }
+            fresh.startShell("history-new")
+            compose.waitUntil(10000) { controller.state.value.ready && evaluate("window.meshTerminal.sessionSerial") == "1" }
+            evaluate("window.meshTerminal.key('x',$previousEpoch);TerminalBridge.input('y',$previousEpoch)")
+            checkInput("reconnect", fresh, listOf(0x63))
+            assertEquals(listOf(0x03, 0x63, 0x63, 0x63), relay.inputBytes())
+        } finally {
+            compose.runOnIdle { tabB.close() }
+        }
+    }
+
     @Test fun detachReattachKeepsTheSameTerminalAndNeverResendsInput() {
         requireHappyPathProvider()
         var visible by mutableStateOf(true)
@@ -578,8 +756,20 @@ class TerminalRendererTest {
         assertTrue("Legacy provider must show the exact update instruction within 20 seconds (elapsed=$elapsed)", elapsed <= 20_000)
     }
 
-    private class FakeRelay : RelayConnection {
-        override val protocol = RelayProtocol.AgentTerminal
+    private class FakeRelay(override val protocol: RelayProtocol = RelayProtocol.AgentTerminal) : RelayConnection {
+        fun startShell(history: String) {
+            if (protocol == RelayProtocol.SshTerminal) {
+                check(frames.trySend(RelayFrame.Text("c")).isSuccess)
+                check(frames.trySend(RelayFrame.Text("~$history")).isSuccess)
+            } else check(frames.trySend(RelayFrame.Binary(history.toByteArray())).isSuccess)
+        }
+
+        fun inputBytes(): List<Int> {
+            val payloads = texts.filter { it.startsWith("~") }.map { it.substring(1).toByteArray() }
+            if (protocol == RelayProtocol.SshTerminal) assertTrue(binary.isEmpty()) else assertTrue(payloads.isEmpty())
+            return (binary + payloads).flatMap { bytes -> bytes.map { it.toInt() and 0xff } }
+        }
+
         override val state = MutableStateFlow(RelayStatus())
         val frames = Channel<RelayFrame>(1024)
         override val incoming = frames.receiveAsFlow()
