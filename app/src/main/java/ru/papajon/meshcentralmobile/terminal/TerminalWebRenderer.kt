@@ -22,6 +22,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayInputStream
@@ -142,7 +145,17 @@ class TerminalWebRenderer internal constructor(context: Context, private val con
 
     internal fun userInput() = evaluate("window.meshTerminal?.userInput()")
 
-    internal fun setInputEnabled(enabled: Boolean) = evaluate("window.meshTerminal?.enable($enabled,${controller.rendererEpoch})")
+    var controlActive by mutableStateOf(false)
+        private set
+
+    // Relay events can arrive off the UI thread. Keep each modifier update and its
+    // queued script in the same order as host changes and taps on the main thread.
+    @Synchronized internal fun setInputEnabled(enabled: Boolean) {
+        if (!enabled) controlActive = false
+        val epoch = controller.rendererEpoch
+        // Replay the current toggle if the page finished loading after the first tap.
+        evaluate("window.meshTerminal?.enable($enabled,$epoch);window.meshTerminal?.control($controlActive,$epoch)")
+    }
 
     fun configure(background: String, foreground: String, fontSize: Int, inputLabel: String, tooMuchLabel: String) {
         val configuration = JSONObject().put("background", background).put("foreground", foreground)
@@ -198,7 +211,11 @@ class TerminalWebRenderer internal constructor(context: Context, private val con
             }
         }.also { main.postDelayed(it, 250) }
     }
-    fun setControl(enabled: Boolean) = evaluate("window.meshTerminal?.control($enabled)")
+    @Synchronized fun setControl(enabled: Boolean) {
+        if (!controller.state.value.ready) return
+        controlActive = enabled
+        evaluate("window.meshTerminal?.control($enabled,${controller.rendererEpoch})")
+    }
     fun key(value: String) = evaluate("window.meshTerminal?.key(${JSONObject.quote(value)},${controller.rendererEpoch})")
 
     /** Clipboard is populated only by this explicit user action, never by terminal escape sequences. */
@@ -246,7 +263,14 @@ class TerminalWebRenderer internal constructor(context: Context, private val con
             }
         })
         detach()
+        // Only a new host resets input. A dialog or an old host's late release must not.
+        resetHostInput()
         addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    @Synchronized private fun resetHostInput() {
+        controlActive = false
+        evaluate("window.meshTerminal?.resetHostInput()")
     }
 
     /** A late release of the old composition must never detach the new Activity's child. */

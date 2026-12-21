@@ -103,7 +103,17 @@
     if (terminal.textarea) terminal.textarea.setAttribute('aria-label', config.inputLabel);
     resize();
   };
+  // A retained textarea may still be the active DOM element after Android dropped its editor.
+  // Blur before the new host requests focus so Chromium creates a fresh input connection.
+  const resetHostInput = () => {
+    control = false;
+    input.blur();
+    imeValue = null;
+    keyDown = false;
+    keyPress = false;
+  };
   window.meshTerminal = {
+    resetHostInput,
     write: encoded => {
       const raw = atob(encoded);
       const bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
@@ -131,10 +141,10 @@
     },
     enable: (value, epoch) => {
       enabled = value; inputEpoch = epoch; terminal.options.disableStdin = !value;
-      if (!value) { control = false; input.value = ''; input.blur(); imeValue = null; keyDown = false; keyPress = false; }
+      if (!value) { input.value = ''; resetHostInput(); }
     },
     userInput: () => { retainedHistory = false; },
-    control: value => { control = value; },
+    control: (value, epoch) => { if (enabled && epoch === inputEpoch) control = value; },
     inputDialog: value => { inputDialog = value; if (!value) resize(); },
     key: (value, epoch = inputEpoch) => {
       if (epoch !== inputEpoch) return;
