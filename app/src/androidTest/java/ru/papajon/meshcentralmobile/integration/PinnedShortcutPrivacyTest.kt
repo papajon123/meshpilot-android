@@ -1,9 +1,12 @@
 package ru.papajon.meshcentralmobile.integration
 
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Application
-import android.content.Intent
+import android.app.UiAutomation
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
@@ -43,6 +46,8 @@ class PinnedShortcutPrivacyTest {
         val workspace = withContext(Dispatchers.Main) { ConnectionWorkspace.get(context.applicationContext as Application) }
         val host = ActivityScenario.launch(ComponentActivity::class.java)
         var opened: android.app.Activity? = null
+        val automation = instrumentation.uiAutomation
+        val originalFlags = automation.serviceInfo.flags
         val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
         try {
             withContext(Dispatchers.Main) { settings.activateProfile(profile.id); workspace.switchProfile(profile.id) }
@@ -52,41 +57,49 @@ class PinnedShortcutPrivacyTest {
                 LauncherStore.scope(profile.id, profile.serverUrl, "user//fixture"), listOf(device), setOf(device.nodeId), listOf(device.nodeId))
             val token = snapshot.devices.single().token
             val id = DeviceShortcuts.PREFIX + token
+            automation.serviceInfo = automation.serviceInfo.apply {
+                flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                    AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+            }
             host.onActivity {
-                assertTrue(manager.requestPinShortcut(ShortcutInfo.Builder(context, id)
-                    .setShortLabel(device.name).setIntent(DeviceShortcuts.intent(context, token)).build(), null))
+                val shortcut = ShortcutInfo.Builder(context, id)
+                    .setShortLabel(device.name).setLongLabel(device.name).setRank(0)
+                    .setIcon(Icon.createWithResource(context, R.drawable.ic_launcher))
+                    .setIntent(DeviceShortcuts.intent(context, token)).build()
+                assertTrue(manager.requestPinShortcut(shortcut, null))
             }
-            val launcherPackage = context.packageManager.resolveActivity(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)!!.activityInfo.packageName
-            val deadline = SystemClock.uptimeMillis() + 15_000
-            while (manager.pinnedShortcuts.none { it.id == id } && SystemClock.uptimeMillis() < deadline) {
-                val root = instrumentation.uiAutomation.rootInActiveWindow
-                if (root?.packageName?.toString() == launcherPackage) clickMatching(root) {
-                    it.viewIdResourceName == "android:id/button1" ||
-                        it.text?.toString()?.matches(Regex("add( automatically| to home screen)?", RegexOption.IGNORE_CASE)) == true
+            val launcherPackage = confirmPin(automation)
+            compose.waitUntil(15_000) { manager.pinnedShortcuts.any { it.id == id } }
+
+            // ShortcutManager can report a pin before Launcher3 has bound the workspace item.
+            // Wait for that item before changing its label, otherwise the queued add can win.
+            assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+            compose.waitUntil(10_000) {
+                val root = automation.launcherRoot(launcherPackage) ?: return@waitUntil false
+                val visible = root.findAccessibilityNodeInfosByText(device.name).any { it.isVisibleToUser }
+                if (!visible) {
+                    // New shortcuts can land on the second home page.
+                    root.findAccessibilityNodeInfosByViewId("$launcherPackage:id/workspace")
+                        .firstOrNull { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
                 }
-                SystemClock.sleep(100)
+                visible
             }
-            // Some emulator launchers never show (or never confirm) the pin dialog to UiAutomation; the hidden-label and
-            // lock-gate logic is also covered by ShortcutRevocationTest and LauncherLockTest, so skip rather than fail here.
-            org.junit.Assume.assumeTrue("Launcher did not confirm the pin request on this image",
-                manager.pinnedShortcuts.any { it.id == id })
             vault.savePin("1357")
             settings.updateHideDevicesWhenLocked(true)
-            LauncherPrivacy.update(context, locked = true, foreground = false)
+            withContext(Dispatchers.Main) { workspace.appLock.lockNow() }
             LauncherCoordinator.awaitIdle()
             val pinned = manager.pinnedShortcuts.single { it.id == id }
             val generic = context.getString(R.string.integration_private_device)
             assertTrue("A valid hidden pin must remain clickable", pinned.isEnabled)
             assertEquals(generic, pinned.shortLabel.toString())
+            assertEquals(generic, pinned.longLabel.toString())
             assertEquals(token, DeviceShortcuts.token(pinned.intent!!))
 
-            instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
             val clickDeadline = SystemClock.uptimeMillis() + 10_000
             var clicked = false
             while (!clicked && SystemClock.uptimeMillis() < clickDeadline) {
-                val root = instrumentation.uiAutomation.rootInActiveWindow
-                if (root?.packageName?.toString() == launcherPackage) {
+                val root = automation.launcherRoot(launcherPackage)
+                if (root != null) {
                     if (root.findAccessibilityNodeInfosByText(generic).isNotEmpty()) capture(context, "round2-pinned-home.png")
                     clicked = clickMatching(root) { it.text?.toString() == generic || it.contentDescription?.toString() == generic }
                 }
@@ -96,6 +109,7 @@ class PinnedShortcutPrivacyTest {
             opened = instrumentation.waitForMonitorWithTimeout(monitor, 10_000)
             assertNotNull("Pinned shortcut must open MainActivity", opened)
             compose.onNodeWithText(context.getString(R.string.app_name)).assertIsDisplayed()
+            compose.onNodeWithText(context.getString(R.string.lock_subtitle)).assertIsDisplayed()
             capture(context, "round2-pinned-lock.png")
             assertNull(workspace.selectedDeviceId)
             assertEquals(token, workspace.launcherDestination)
@@ -115,6 +129,7 @@ class PinnedShortcutPrivacyTest {
             vault.clearPin()
             withContext(Dispatchers.Main) {
                 workspace.cancelPendingDestinations()
+                workspace.appLock.refreshLockRequirement()
                 workspace.switchProfile(original)
                 settings.activateProfile(original)
                 settings.removeProfile(profile.id)
@@ -122,11 +137,34 @@ class PinnedShortcutPrivacyTest {
             }
             LauncherCoordinator.clear(context, profile.id).join()
             LauncherPrivacy.resetForTests()
+            automation.serviceInfo = automation.serviceInfo.apply { flags = originalFlags }
         }
     }
 
+    private fun confirmPin(automation: UiAutomation): String {
+        // On API 35 the app can resolve CATEGORY_HOME to Settings. Use the actual focused
+        // pin activity and only click its own window. Neither Launcher3 button has a view ID.
+        val oracle = SystemFocusOracle(automation)
+        val add = Regex("add (automatically|to home screen)", RegexOption.IGNORE_CASE)
+        val deadline = SystemClock.uptimeMillis() + 15_000
+        while (SystemClock.uptimeMillis() < deadline) {
+            val focus = oracle.readSnapshot().preferredComponent
+            if (focus?.activityName?.endsWith(".AddItemActivity") == true) {
+                val root = automation.launcherRoot(focus.packageName)
+                if (root != null && clickMatching(root) {
+                        it.className == "android.widget.Button" && it.text?.toString()?.trim()?.matches(add) == true
+                    }) return focus.packageName
+            }
+            SystemClock.sleep(100)
+        }
+        throw AssertionError("Launcher did not present a clickable pin confirmation")
+    }
+
+    private fun UiAutomation.launcherRoot(launcherPackage: String): AccessibilityNodeInfo? =
+        windows.firstOrNull { it.isFocused }?.root?.takeIf { it.packageName?.toString() == launcherPackage }
+
     private fun clickMatching(node: AccessibilityNodeInfo, matches: (AccessibilityNodeInfo) -> Boolean): Boolean {
-        if (matches(node)) {
+        if (node.isVisibleToUser && matches(node)) {
             var target: AccessibilityNodeInfo? = node
             repeat(3) {
                 if (target?.isClickable == true && target?.isEnabled == true)
