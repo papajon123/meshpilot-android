@@ -130,10 +130,10 @@ class TerminalRendererTest {
         compose.runOnIdle { if (::controller.isInitialized) controller.close(); scope.cancel() }
     }
 
-    private fun setup() {
+    private fun setup(connectionFactory: (() -> RelayConnection?)? = null) {
         requireHappyPathProvider()
         compose.runOnIdle {
-            controller = TerminalController(relay, scope)
+            controller = TerminalController(relay, scope, connectionFactory = connectionFactory)
             renderer = requireNotNull(controller.renderer(compose.activity))
             controller.connect()
         }
@@ -538,6 +538,55 @@ class TerminalRendererTest {
         // This verifies the synthetic system route, not a physical Bluetooth keyboard.
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_A)
         verifySingleKeyAfterComposition("after-single-virtual-system-key-a")
+    }
+
+    @Test fun agentDiscardsUnfinishedCompositionOnReconnect() =
+        checkCompositionReconnect(RelayProtocol.AgentTerminal)
+
+    @Test fun sshDiscardsUnfinishedCompositionOnReconnect() =
+        checkCompositionReconnect(RelayProtocol.SshTerminal)
+
+    private fun checkCompositionReconnect(protocol: RelayProtocol) {
+        relay = FakeRelay(protocol)
+        val fresh = FakeRelay(protocol)
+        setup { fresh }
+        relay.startShell("history-old")
+        compose.waitUntil(5000) { controller.state.value.ready }
+        val oldEditor = readyInputConnection("before-disconnect")
+        installImeEventProbe()
+        compose.runOnIdle { assertTrue(oldEditor.setComposingText("中", 1)) }
+        compose.waitUntil(5000) {
+            evaluate("document.activeElement.value.endsWith('中') && terminalTestImeEvents.some(e => e.type === 'compositionstart')") == "true"
+        }
+        assertEquals("false", evaluate("terminalTestImeEvents.some(e => e.type === 'compositionend')"))
+        // Disconnect mid-composition, without committing or calling finishComposingText.
+        compose.runOnIdle {
+            controller.disconnect()
+            assertTrue(controller.reconnect("fresh shell"))
+        }
+        fresh.startShell("history-new")
+        compose.waitUntil(10000) { controller.state.value.ready && evaluate("window.meshTerminal.sessionSerial") == "1" }
+        val editor = readyInputConnection("after-disconnect")
+        assertEquals("", evaluate("document.activeElement.value"))
+        compose.runOnIdle {
+            assertTrue(editor.commitText("c", 1))
+            assertTrue(editor.commitText("d", 1))
+        }
+        compose.waitUntil(5000) { fresh.inputBytes().size >= 2 }
+        assertEquals(listOf(0x63, 0x64), fresh.inputBytes())
+
+        // A new composition must still commit exactly once, on both transports.
+        compose.runOnIdle {
+            assertTrue(editor.setComposingText("中", 1))
+            assertTrue(editor.commitText("中文", 1))
+        }
+        val expected = "cd中文".toByteArray().map { it.toInt() and 0xff }
+        compose.waitUntil(5000) { fresh.inputBytes().size >= expected.size }
+        evaluate("true")
+        compose.runOnIdle {
+            assertEquals(emptyList<Int>(), relay.inputBytes())
+            assertEquals(expected, fresh.inputBytes())
+        }
     }
 
     @Test fun agentControlFollowsTheVisibleTerminal() = checkControlTransitions(RelayProtocol.AgentTerminal)

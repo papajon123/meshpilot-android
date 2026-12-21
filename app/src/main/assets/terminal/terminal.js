@@ -141,7 +141,17 @@
     },
     enable: (value, epoch) => {
       enabled = value; inputEpoch = epoch; terminal.options.disableStdin = !value;
-      if (!value) { input.value = ''; resetHostInput(); }
+      if (!value) {
+        // Blur before clearing: Chromium can otherwise omit compositionend. With stdin
+        // disabled, a neutral keydown makes xterm 5.5 finalize synchronously, cancelling
+        // its pending read of the textarea before it can pick up the next session's text.
+        resetHostInput();
+        input.value = '';
+        if (composing || finishingComposition) {
+          input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Unidentified'}));
+          composing = finishingComposition = keyDown = false;
+        }
+      }
     },
     userInput: () => { retainedHistory = false; },
     control: (value, epoch) => { if (enabled && epoch === inputEpoch) control = value; },
