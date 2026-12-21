@@ -183,6 +183,7 @@
     <string name="session_clipboard_get_hint">Скопировать буфер обмена компьютера в\u00A0Android</string>
     <string name="session_clipboard_send">Отправить на компьютер</string>
     <string name="session_clipboard_send_hint">Перенести буфер обмена Android на компьютер</string>
+    <string name="session_clipboard_write_restricted">У вас нет прав на запись в буфер обмена этого компьютера.</string>
     <string name="session_clipboard_status_pending">в\u00A0работе</string>
     <string name="session_clipboard_status_success">готово</string>
     <string name="session_clipboard_status_failed">ошибка</string>

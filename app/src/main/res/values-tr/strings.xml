@@ -179,6 +179,7 @@
     <string name="session_clipboard_get_hint">Bilgisayarın panosunu Android\'e kopyala</string>
     <string name="session_clipboard_send">Bilgisayara gönder</string>
     <string name="session_clipboard_send_hint">Android panosunu bilgisayara aktar</string>
+    <string name="session_clipboard_write_restricted">Bu bilgisayarın panosuna yazma izniniz yok.</string>
     <string name="session_clipboard_status_pending">işlemde</string>
     <string name="session_clipboard_status_success">tamam</string>
     <string name="session_clipboard_status_failed">hata</string>

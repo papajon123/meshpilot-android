@@ -179,6 +179,7 @@
     <string name="session_clipboard_get_hint">کپی کلیپ‌بورد رایانه در Android</string>
     <string name="session_clipboard_send">ارسال به رایانه</string>
     <string name="session_clipboard_send_hint">انتقال کلیپ‌بورد Android به رایانه</string>
+    <string name="session_clipboard_write_restricted">اجازهٔ نوشتن در کلیپ‌بورد این رایانه را ندارید.</string>
     <string name="session_clipboard_status_pending">در حال انجام</string>
     <string name="session_clipboard_status_success">انجام شد</string>
     <string name="session_clipboard_status_failed">خطا</string>

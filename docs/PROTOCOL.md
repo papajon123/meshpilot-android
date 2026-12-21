@@ -477,6 +477,27 @@ Routing and replies in the 1.3.2 npm package
   silence the client reports a read timeout or an unconfirmed write. Neither identifies
   the cause. See the [isolated comparison](VALIDATION.md#clipboard-comparison).
 
+### Local clipboard write restriction
+
+The sheet and the send action both resolve the selected node ID against the current
+control connection. The desktop can still hold an older device object. The client
+uses the same group, node, user-group, global administration and `removeRights`
+resolution as the device list (MeshCentral 1.3.2 `webserver.js` GetMeshRights and
+GetNodeRights). A missing grant is not evidence of zero rights. A direct-only node
+may have no entry in `meshes` (GetAllMeshWithRights).
+
+With current evidence, a missing control bit or a set view-only bit prevents a
+write locally, except for effective full rights. The sheet explains the restriction
+instead of offering Send. The action checks again before reading Android text or
+building a request. Get remains available. A device switch hides the previous
+device’s result. Stale snapshots, rows retained outside the current page, ambiguous
+updates and missing or contradictory grants do not establish a restriction. In
+those cases the server still decides whether to route the request.
+
+A local restriction produces no `setclip` message and is separate from an agent
+rejection or an unconfirmed write. It cannot satisfy a live check for a remote
+permission denial.
+
 ## 4. Terminal and file tools (0.5.1)
 
 These paths were additionally reviewed against upstream commit

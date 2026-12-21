@@ -179,6 +179,7 @@
     <string name="session_clipboard_get_hint">Zwischenablage des Computers in Android kopieren</string>
     <string name="session_clipboard_send">An Computer senden</string>
     <string name="session_clipboard_send_hint">Android-Zwischenablage auf den Computer übertragen</string>
+    <string name="session_clipboard_write_restricted">Sie dürfen nicht in die Zwischenablage dieses Computers schreiben.</string>
     <string name="session_clipboard_status_pending">in Arbeit</string>
     <string name="session_clipboard_status_success">fertig</string>
     <string name="session_clipboard_status_failed">Fehler</string>

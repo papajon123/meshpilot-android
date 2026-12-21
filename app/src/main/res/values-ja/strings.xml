@@ -177,6 +177,7 @@
     <string name="session_clipboard_get_hint">コンピューターのクリップボードを Android にコピー</string>
     <string name="session_clipboard_send">コンピューターに送信</string>
     <string name="session_clipboard_send_hint">Android のクリップボードをコンピューターに転送</string>
+    <string name="session_clipboard_write_restricted">このコンピューターのクリップボードに書き込む権限がありません。</string>
     <string name="session_clipboard_status_pending">処理中</string>
     <string name="session_clipboard_status_success">完了</string>
     <string name="session_clipboard_status_failed">エラー</string>

@@ -177,6 +177,7 @@
     <string name="session_clipboard_get_hint">คัดลอกคลิปบอร์ดของคอมพิวเตอร์ไปยัง Android</string>
     <string name="session_clipboard_send">ส่งไปยังคอมพิวเตอร์</string>
     <string name="session_clipboard_send_hint">ย้ายคลิปบอร์ด Android ไปยังคอมพิวเตอร์</string>
+    <string name="session_clipboard_write_restricted">คุณไม่มีสิทธิ์เขียนลงในคลิปบอร์ดของคอมพิวเตอร์เครื่องนี้</string>
     <string name="session_clipboard_status_pending">กำลังดำเนินการ</string>
     <string name="session_clipboard_status_success">เสร็จสิ้น</string>
     <string name="session_clipboard_status_failed">ข้อผิดพลาด</string>

@@ -179,6 +179,7 @@
     <string name="session_clipboard_get_hint">কম্পিউটারের ক্লিপবোর্ড Android-এ কপি করুন</string>
     <string name="session_clipboard_send">কম্পিউটারে পাঠান</string>
     <string name="session_clipboard_send_hint">Android-এর ক্লিপবোর্ড কম্পিউটারে পাঠান</string>
+    <string name="session_clipboard_write_restricted">এই কম্পিউটারের ক্লিপবোর্ডে লেখার অনুমতি আপনার নেই।</string>
     <string name="session_clipboard_status_pending">চলছে</string>
     <string name="session_clipboard_status_success">সম্পন্ন</string>
     <string name="session_clipboard_status_failed">ব্যর্থ</string>

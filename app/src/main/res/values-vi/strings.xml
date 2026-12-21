@@ -177,6 +177,7 @@
     <string name="session_clipboard_get_hint">Sao chép bộ nhớ tạm của máy tính vào Android</string>
     <string name="session_clipboard_send">Gửi đến máy tính</string>
     <string name="session_clipboard_send_hint">Chuyển bộ nhớ tạm của Android sang máy tính</string>
+    <string name="session_clipboard_write_restricted">Bạn không có quyền ghi vào bảng nhớ tạm của máy tính này.</string>
     <string name="session_clipboard_status_pending">đang xử lý</string>
     <string name="session_clipboard_status_success">xong</string>
     <string name="session_clipboard_status_failed">lỗi</string>

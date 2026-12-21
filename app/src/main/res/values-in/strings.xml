@@ -177,6 +177,7 @@
     <string name="session_clipboard_get_hint">Salin papan klip komputer ke Android</string>
     <string name="session_clipboard_send">Kirim ke komputer</string>
     <string name="session_clipboard_send_hint">Pindahkan papan klip Android ke komputer</string>
+    <string name="session_clipboard_write_restricted">Anda tidak memiliki izin untuk menulis ke papan klip komputer ini.</string>
     <string name="session_clipboard_status_pending">sedang diproses</string>
     <string name="session_clipboard_status_success">selesai</string>
     <string name="session_clipboard_status_failed">gagal</string>

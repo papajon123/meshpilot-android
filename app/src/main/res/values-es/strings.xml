@@ -179,6 +179,7 @@
     <string name="session_clipboard_get_hint">Copiar el portapapeles del equipo en Android</string>
     <string name="session_clipboard_send">Enviar al equipo</string>
     <string name="session_clipboard_send_hint">Transferir el portapapeles de Android al equipo</string>
+    <string name="session_clipboard_write_restricted">No tienes permiso para escribir en el portapapeles de este equipo.</string>
     <string name="session_clipboard_status_pending">en curso</string>
     <string name="session_clipboard_status_success">listo</string>
     <string name="session_clipboard_status_failed">error</string>

@@ -187,6 +187,7 @@
     <string name="session_clipboard_get_hint">نسخ حافظة جهاز الكمبيوتر إلى Android</string>
     <string name="session_clipboard_send">إرسال إلى جهاز الكمبيوتر</string>
     <string name="session_clipboard_send_hint">نقل حافظة Android إلى جهاز الكمبيوتر</string>
+    <string name="session_clipboard_write_restricted">ليس لديك إذن بالكتابة في حافظة هذا الكمبيوتر.</string>
     <string name="session_clipboard_status_pending">قيد التنفيذ</string>
     <string name="session_clipboard_status_success">تم</string>
     <string name="session_clipboard_status_failed">خطأ</string>

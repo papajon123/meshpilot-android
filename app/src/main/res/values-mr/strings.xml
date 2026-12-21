@@ -179,6 +179,7 @@
     <string name="session_clipboard_get_hint">संगणकाचा क्लिपबोर्ड Android मध्ये कॉपी करा</string>
     <string name="session_clipboard_send">संगणकावर पाठवा</string>
     <string name="session_clipboard_send_hint">Android चा क्लिपबोर्ड संगणकावर पाठवा</string>
+    <string name="session_clipboard_write_restricted">तुम्हाला या संगणकाच्या क्लिपबोर्डवर लिहिण्याची परवानगी नाही.</string>
     <string name="session_clipboard_status_pending">प्रगतीत</string>
     <string name="session_clipboard_status_success">पूर्ण</string>
     <string name="session_clipboard_status_failed">अयशस्वी</string>

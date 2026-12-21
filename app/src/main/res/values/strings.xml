@@ -180,6 +180,7 @@
     <string name="session_clipboard_get_hint">Copy the computer clipboard to Android</string>
     <string name="session_clipboard_send">Send to computer</string>
     <string name="session_clipboard_send_hint">Move the Android clipboard to the computer</string>
+    <string name="session_clipboard_write_restricted">Your permissions do not allow writing to this computer’s clipboard.</string>
     <string name="session_clipboard_status_pending">in progress</string>
     <string name="session_clipboard_status_success">done</string>
     <string name="session_clipboard_status_failed">error</string>
