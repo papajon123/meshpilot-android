@@ -1,5 +1,6 @@
 package ru.papajon.meshcentralmobile.mesh
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,6 +51,49 @@ class ClipboardRightsTest {
         assertFalse(direct.copy(clipboardRights = evidence.copy(account = account.copy(
             links = account.links + (node.meshId to MeshRights.FULL),
         ))).restricted())
+    }
+
+    @Test fun committedChangeAfterNoactOnlyRestoresTheCurrentAccount() {
+        val control = current.copy(groups = listOf(group.copy(rightsByUser = mapOf(owner to MeshRights.REMOTE_CONTROL))))
+        fun MeshClientState.changed(id: String, noact: Int): MeshClientState {
+            val update = MeshControlParser.parse("""{"action":"event","event":{"action":"accountchange",
+                "account":{"_id":"$id","removeRights":8},"noact":$noact}}""") as MeshControlEvent.NodeUpdated
+            return copy(clipboardRights = clipboardRights.changed(update))
+        }
+        val pending = control.changed(owner, 1)
+        assertFalse(pending.restricted())
+        val unrelated = pending.changed("user//other", 0)
+        assertFalse(unrelated.restricted())
+        assertTrue(unrelated.changed(owner, 0).restricted())
+        assertFalse(control.copy(clipboardRights = ClipboardRights()).changed(owner, 0).restricted())
+    }
+
+    @Test fun directUserGroupNodeGrantDoesNotRequireAMeshEntry() {
+        val team = "ugrp//team"
+        val viewer = node.copy(rightsByUser = mapOf(team to MeshRights.REMOTE_VIEW))
+        val direct = current.copy(devices = listOf(viewer), groups = emptyList())
+        assertFalse(direct.restricted())
+        val member = user.copy(userGroupIds = setOf(team), links = mapOf(team to 1))
+        val state = direct.copy(clipboardRights = evidence.copy(account = member))
+        assertTrue(state.restricted())
+        assertFalse(state.copy(devices = listOf(node.copy(rightsByUser = mapOf(team to MeshRights.REMOTE_CONTROL)))).restricted())
+        assertFalse(state.copy(clipboardRights = evidence.copy(account = member.copy(
+            links = member.links + (node.meshId to MeshRights.FULL),
+        ))).restricted())
+    }
+
+    @Test fun globalAdminWithoutLinksCanBeRestrictedToViewing() {
+        val admin = user.copy(siteAdmin = true, removeRights = MeshRights.REMOTE_VIEW)
+        val global = current.copy(
+            groups = listOf(group.copy(rightsByUser = emptyMap())),
+            serverCapabilities = MeshServerCapabilities(manageAllDeviceGroups = true),
+            clipboardRights = evidence.copy(account = admin),
+        )
+        assertEquals(2015727, MeshControlParser.restrictRights(MeshRights.FULL, admin.removeRights))
+        assertTrue(global.restricted())
+        assertFalse(global.copy(clipboardRights = evidence.copy(account = admin.copy(removeRights = null))).restricted())
+        assertFalse(global.copy(serverCapabilities = MeshServerCapabilities(manageAllDeviceGroups = false)).restricted())
+        assertFalse(global.copy(clipboardRights = global.clipboardRights.copy(serverKnown = false)).restricted())
     }
 
     @Test fun globalAdminAndUserRestrictionsUseTheEffectiveMask() {

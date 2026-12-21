@@ -11,17 +11,20 @@ data class ClipboardRights(
     val uncertainNodes: Set<String> = emptySet(),
     val uncertainMeshes: Set<String> = emptySet(),
 ) {
+    // Keep the socket owner so a subsequent committed accountchange can restore the evidence.
+    private fun invalidateAccount() = copy(account = account?.copy(amtRightsValid = false))
+
     internal fun changed(update: MeshControlEvent.NodeUpdated): ClipboardRights {
         val owner = account?.userId
         val node = update.event
         return when (val change = update.amtRights) {
             is AmtRightsEvent.Account -> if (owner != null && change.concerns(owner)) {
-                copy(account = change.user.takeIf { change.committed && it.userId == owner })
+                if (change.committed && change.user.userId == owner) copy(account = change.user) else invalidateAccount()
             } else this
             is AmtRightsEvent.Group -> if (owner != null && change.concerns(owner, change.id in account.userGroupIds)) {
-                copy(account = null)
+                invalidateAccount()
             } else this
-            is AmtRightsEvent.GroupDeleted -> if (change.id in account?.userGroupIds.orEmpty()) copy(account = null) else this
+            is AmtRightsEvent.GroupDeleted -> if (change.id in account?.userGroupIds.orEmpty()) invalidateAccount() else this
             is AmtRightsEvent.Node -> {
                 val id = change.device.nodeId
                 // A partial changenode can omit a direct grant. Wait for a complete row.
@@ -49,12 +52,19 @@ internal fun MeshClientState.clipboardWriteRestricted(nodeId: String): Boolean {
     if (user.siteAdmin && !evidence.serverKnown) return false
     val device = devices.singleOrNull { it.nodeId == nodeId } ?: return false
     if (device.meshId.isBlank() || device.meshId in evidence.uncertainMeshes) return false
+    // MeshCentral applies the global administrator grant before looking at any links.
+    if (user.siteAdmin && serverCapabilities.manageAllDeviceGroups) {
+        return writeRestricted(MeshControlParser.restrictRights(MeshRights.FULL, user.removeRights))
+    }
     val matches = groups.filter { it.id == device.meshId }
     if (matches.size > 1) return false
     val group = matches.singleOrNull()
     // GetAllMeshWithRights omits groups reached only through a direct node link.
-    // In that case require the same grant on both the account and the node.
-    if (group == null && (nodeId !in user.links || device.meshId in user.links)) return false
+    // A user group can link to the node directly. Only membership appears on the account.
+    if (group == null) {
+        if (device.meshId in user.links) return false
+        if (nodeId !in user.links && user.userGroupIds.none { it in device.rightsByUser }) return false
+    }
     val principals = user.userGroupIds + owner
     fun valid(errors: Set<String>?) = errors != null && errors.none { it in principals }
     if (!valid(device.amtMalformedLinks) || (group != null && !valid(group.amtMalformedLinks))) return false
@@ -67,6 +77,10 @@ internal fun MeshClientState.clipboardWriteRestricted(nodeId: String): Boolean {
         listOf(device), matches, owner, user.siteAdmin, user.userGroupIds,
         serverCapabilities.manageAllDeviceGroups, user.removeRights,
     ).single().rights ?: return false
+    return writeRestricted(rights)
+}
+
+private fun writeRestricted(rights: Int): Boolean {
     // meshuser.js routeCommandToNode/setclip: FULL bypasses the view-only exclusion.
     return rights != MeshRights.FULL &&
         (rights and MeshRights.REMOTE_CONTROL == 0 || rights and MeshRights.REMOTE_VIEW != 0)
