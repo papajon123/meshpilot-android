@@ -33,7 +33,11 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
     private var pickerPending = false
     private var pickerDocument = false
     // A replacement may be choosing the very same URI while the old grant is in flight.
-    private var grantRequest: Any? = null
+    private sealed interface Choice {
+        class Grant : Choice
+        object Discard : Choice
+    }
+    private var grantRequest: Choice.Grant? = null
     private var task: Job? = null
     private var disposed = false
     private val grants = mutableListOf<SafGrantLease>()
@@ -76,33 +80,55 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
         return true
     }
 
-    /** Activity destruction must not cancel an already delivered picker result. */
-    fun choose(uri: Uri?, document: Boolean = false) { worker.launch(NonCancellable) { chosen(uri, document) } }
+    // Capture whether cancel() preceded URI delivery before handing work to the IO dispatcher.
+    private fun registerChoice(isDocument: Boolean): Choice? = synchronized(lock) {
+        if (!pickerPending) return null
+        pickerPending = false
+        if (disposed || !mutable.value.choosing) {
+            return if (pickerDocument && isDocument) Choice.Discard else null
+        }
+        Choice.Grant().also { grantRequest = it }
+    }
 
-    suspend fun chosen(uri: Uri?, isDocument: Boolean = false) =
-        chosen(uri, isDocument) { SafGrantLease.acquire(appContext, it, write = true) }
+    /** Activity destruction must not cancel an already delivered picker result. */
+    fun choose(uri: Uri?, document: Boolean = false) {
+        choose(uri, document, Dispatchers.IO)
+    }
+
+    internal fun choose(uri: Uri?, document: Boolean, dispatcher: CoroutineDispatcher): Job? {
+        val choice = registerChoice(document) ?: return null
+        return worker.launch(NonCancellable + dispatcher) { finishChoice(choice, uri, document) }
+    }
+
+    private val acquireGrant: suspend (Uri) -> SafGrantLease = { SafGrantLease.acquire(appContext, it, write = true) }
+
+    suspend fun chosen(uri: Uri?, isDocument: Boolean = false) = chosen(uri, isDocument, acquireGrant)
 
     internal suspend fun chosen(
         uri: Uri?, isDocument: Boolean, acquire: suspend (Uri) -> SafGrantLease,
-    ) = withContext(Dispatchers.IO + NonCancellable) {
-        val request = synchronized(lock) {
-            if (!pickerPending) return@withContext
-            pickerPending = false
-            if (disposed || !mutable.value.choosing) null else Any().also { grantRequest = it }
+    ) {
+        val choice = registerChoice(isDocument) ?: return
+        withContext(Dispatchers.IO + NonCancellable) { finishChoice(choice, uri, isDocument, acquire) }
+    }
+
+    private suspend fun finishChoice(
+        request: Choice, uri: Uri?, isDocument: Boolean,
+        acquire: suspend (Uri) -> SafGrantLease = acquireGrant,
+    ) {
+        if (request is Choice.Discard) {
+            if (uri != null) cleanup.discard(uri)
+            return
         }
-        if (request == null) {
-            if (pickerDocument && isDocument && uri != null) cleanup.discard(uri)
-            return@withContext
-        }
+        if (synchronized(lock) { grantRequest !== request }) return
         if (uri == null || uri.scheme != "content" || (!isDocument && !DocumentsContract.isTreeUri(uri))) {
             if (endChoice(request)) controller.reserveBatch(false)
-            return@withContext
+            return
         }
         val grant = try { acquire(uri) } catch (_: Exception) {
-            if (!endChoice(request)) return@withContext
+            if (!endChoice(request)) return
             if (isDocument) cleanup.discard(uri)
             controller.batchMessage(R.string.review_grant_failed); controller.reserveBatch(false)
-            return@withContext
+            return
         }
         val discard = synchronized(lock) {
             // A newer download may already own the document. Only this lease belongs to us.
@@ -116,13 +142,13 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
             retryPicker?.let { model?.retry(it) }; retryPicker = null
             mutable.value = requireNotNull(model).state
             start(reconnect = !controller.state.value.connected)
-            return@withContext
+            return
         }
         if (discard) cleanup.discard(uri)
         grant.close()
     }
 
-    private fun endChoice(request: Any): Boolean = synchronized(lock) {
+    private fun endChoice(request: Choice): Boolean = synchronized(lock) {
         if (grantRequest !== request || disposed) return false
         grantRequest = null
         mutable.value = model?.state ?: DownloadBatchState()

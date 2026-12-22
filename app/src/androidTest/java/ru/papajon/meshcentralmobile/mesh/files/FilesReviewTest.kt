@@ -84,8 +84,12 @@ class FilesReviewTest {
             c.batch.cancel()
             val root = DocumentsContract.buildDocumentUriUsingTree(tree, FixtureDocumentsProvider.ROOT_ID)
             val doc = DocumentsContract.createDocument(context.contentResolver, root, "application/octet-stream", "late")!!
-            c.batch.chosen(doc, isDocument = true)
+            withTimeout(5000) { requireNotNull(c.batch.choose(doc, true, Dispatchers.IO)).join() }
             assertTrue(names().isEmpty())
+            assertEquals(1, FixtureDocumentsProvider.deleteAttempts)
+            assertEquals(0, FixtureDocumentsProvider.renameAttempts)
+            assertEquals(0, FixtureDocumentsProvider.writeOpens)
+            assertEquals(0, relay.downloads)
         }
     }
 

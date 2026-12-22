@@ -120,6 +120,7 @@ class FixtureDocumentsProvider : DocumentsProvider() {
         signal: CancellationSignal?,
     ): ParcelFileDescriptor {
         val file = synchronized(lock) {
+            if (mode.contains('w')) writeOpens++
             if (!fixtures.containsKey(documentId)) throw FileNotFoundException(documentId)
             File(fixturesDirectory(), documentId)
         }
@@ -128,6 +129,7 @@ class FixtureDocumentsProvider : DocumentsProvider() {
 
     override fun deleteDocument(documentId: String) {
         synchronized(lock) {
+            deleteAttempts++
             val fixture = fixtures[documentId] ?: throw FileNotFoundException(documentId)
             if (!fixture.allowDelete) throw FileNotFoundException("Deletion denied for $documentId")
             val file = File(fixturesDirectory(), documentId)
@@ -137,6 +139,7 @@ class FixtureDocumentsProvider : DocumentsProvider() {
     }
 
     override fun renameDocument(documentId: String, displayName: String): String? = synchronized(lock) {
+        renameAttempts++
         val fixture = fixtures[documentId] ?: throw FileNotFoundException(documentId)
         if (!fixture.allowRename) throw FileNotFoundException("Rename denied for $documentId")
         fixture.displayName = displayName
@@ -183,6 +186,9 @@ class FixtureDocumentsProvider : DocumentsProvider() {
 
     private fun resetFixtures() {
         synchronized(lock) {
+            writeOpens = 0
+            deleteAttempts = 0
+            renameAttempts = 0
             fixtures.clear()
             nextId = 0
             fixturesDirectory().listFiles()?.forEach { it.delete() }
@@ -228,6 +234,13 @@ class FixtureDocumentsProvider : DocumentsProvider() {
     }
 
     companion object {
+        @Volatile var writeOpens = 0
+            private set
+        @Volatile var deleteAttempts = 0
+            private set
+        @Volatile var renameAttempts = 0
+            private set
+
         const val AUTHORITY_SUFFIX = ".testdocuments"
         const val ROOT_ID = "fixture-root"
 

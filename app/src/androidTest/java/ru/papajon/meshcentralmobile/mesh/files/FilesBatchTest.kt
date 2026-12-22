@@ -12,6 +12,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import ru.papajon.meshcentralmobile.mesh.session.*
+import java.util.concurrent.Executor
 
 class FilesBatchTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
@@ -40,12 +41,10 @@ class FilesBatchTest {
             release = { released += it; flags = flags and it.inv() })
     }
 
-    private suspend fun delayedGrant(
-        cancel: Boolean = true,
-        deny: Boolean = false,
-        beforeReturn: suspend (FilesController, Uri, Grants) -> Unit = { _, _, _ -> },
-        verify: suspend (FilesController, BatchRelay, Uri, Grants) -> Unit,
-    ) = coroutineScope {
+    private suspend fun withDestination(
+        expectWriteLease: Boolean,
+        test: suspend (FilesController, BatchRelay, Uri, Grants) -> Unit,
+    ) {
         FixtureDocumentsProvider.resetForTest(context)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val relay = BatchRelay().apply {
@@ -54,13 +53,30 @@ class FilesBatchTest {
         }
         val controller = FilesController(relay, scope, context)
         val grants = Grants()
-        val entered = CompletableDeferred<Unit>()
-        val resume = CompletableDeferred<Unit>()
         val uri = FixtureDocumentsProvider.addForTest(context, "target.txt", byteArrayOf(7), true, true)
         try {
             controller.connectToBatchFixture()
             val batch = controller.batch
             assertTrue(batch.prepare(controller.state.value.entries.filter { it.name == "old.txt" }, singleDocument = true))
+            test(controller, relay, uri, grants)
+            batch.closeAndJoin()
+            // An obsolete document retained by the batch would be deleted on close.
+            assertEquals("target.txt", documents().single().second)
+            assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, grants.flags)
+            assertEquals(if (!expectWriteLease) emptyList<Int>() else listOf(Intent.FLAG_GRANT_WRITE_URI_PERMISSION), grants.released)
+        } finally { controller.close(); scope.cancel(); FixtureDocumentsProvider.resetForTest(context) }
+    }
+
+    private suspend fun delayedGrant(
+        cancel: Boolean = true,
+        deny: Boolean = false,
+        beforeReturn: suspend (FilesController, Uri, Grants) -> Unit = { _, _, _ -> },
+        verify: suspend (FilesController, BatchRelay, Uri, Grants) -> Unit,
+    ) = coroutineScope {
+        withDestination(expectWriteLease = !deny) { controller, relay, uri, grants ->
+            val batch = controller.batch
+            val entered = CompletableDeferred<Unit>()
+            val resume = CompletableDeferred<Unit>()
             val result = async {
                 batch.chosen(uri, true) {
                     val lease = if (deny) null else grants.acquire(it)
@@ -79,12 +95,42 @@ class FilesBatchTest {
             } finally { resume.complete(Unit) }
             result.await()
             verify(controller, relay, uri, grants)
-            batch.closeAndJoin()
-            // An obsolete document retained by the batch would be deleted on close.
-            assertEquals("target.txt", documents().single().second)
-            assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, grants.flags)
-            assertEquals(if (deny) emptyList<Int>() else listOf(Intent.FLAG_GRANT_WRITE_URI_PERMISSION), grants.released)
-        } finally { controller.close(); scope.cancel(); FixtureDocumentsProvider.resetForTest(context) }
+        }
+    }
+
+    @Test fun cancelAfterChooseBeforeDispatchProtectsDestinationAndReplacement() = runBlocking {
+        for (replace in listOf(false, true)) withDestination(expectWriteLease = replace) { controller, relay, uri, grants ->
+            val batch = controller.batch
+            val resume = CompletableDeferred<Unit>()
+            val dispatcher = Executor { command -> launch { resume.await(); command.run() } }.asCoroutineDispatcher()
+            val result = requireNotNull(batch.choose(uri, true, dispatcher))
+            try {
+                batch.cancel()
+                withTimeout(5000) { controller.state.first { !it.batchBusy } }
+                if (replace) {
+                    assertTrue(batch.prepare(controller.state.value.entries.filter { it.name == "new.txt" }, true))
+                    batch.chosen(uri, true) { grants.acquire(it) }
+                    done(controller)
+                }
+            } finally { resume.complete(Unit) }
+            withTimeout(5000) { result.join() }
+
+            val expected = if (replace) 1 else 0
+            assertEquals(expected, relay.downloads)
+            assertEquals(expected, FixtureDocumentsProvider.writeOpens)
+            assertEquals(0, FixtureDocumentsProvider.deleteAttempts)
+            assertEquals(0, FixtureDocumentsProvider.renameAttempts)
+            assertArrayEquals(if (replace) byteArrayOf(2) else byteArrayOf(7), bytes(DocumentsContract.getDocumentId(uri)))
+            assertTrue(grants.released.isEmpty())
+            if (replace) {
+                assertEquals("new.txt", batch.state.value.rows.single().name)
+                assertEquals(1, batch.state.value.completed)
+                assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION, grants.flags)
+            } else {
+                assertEquals(DownloadBatchState(), batch.state.value)
+                assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, grants.flags)
+            }
+        }
     }
 
     @Test fun cancelDuringGrantDoesNotStartOrWrite() = runBlocking {
