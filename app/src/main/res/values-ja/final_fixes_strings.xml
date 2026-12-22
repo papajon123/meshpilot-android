@@ -5,4 +5,7 @@
     <string name="final_fixes_download_retained">%1$s Android は未完了のドキュメントを削除できず、.partial を付けることもできませんでした。使用せず、Android の「ファイル」アプリで削除してください。</string>
     <string name="final_fixes_download_transport_failed">ダウンロード中に接続が中断されました。新しいファイルセッションを開いて再試行してください。</string>
     <string name="final_fixes_download_invalid">ダウンロードしたデータが想定されたファイルと一致しませんでした。新しいファイルセッションを開いて再試行してください。</string>
+    <string name="download_damaged_deleted">破損したコピーを削除しました。</string>
+    <string name="download_damaged_marked">破損したコピーには .partial が付いています。再試行する前に削除してください。</string>
+    <string name="download_damaged_retained">破損したコピー「%1$s」を削除することも名前を変更することもできませんでした。使用せず、手動で削除してください。</string>
 </resources>

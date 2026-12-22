@@ -13,6 +13,7 @@ import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.RandomAccessFile
 
 /**
  * Debug-only synthetic DocumentsProvider for instrumentation tests.
@@ -31,6 +32,7 @@ class FixtureDocumentsProvider : DocumentsProvider() {
         val allowRename: Boolean,
         val parent: String = ROOT_ID,
         val mime: String = MIME_TYPE,
+        var corruptFirstRead: Boolean = false,
     )
 
     private val lock = Any()
@@ -120,8 +122,17 @@ class FixtureDocumentsProvider : DocumentsProvider() {
         signal: CancellationSignal?,
     ): ParcelFileDescriptor {
         val file = synchronized(lock) {
-            if (!fixtures.containsKey(documentId)) throw FileNotFoundException(documentId)
-            File(fixturesDirectory(), documentId)
+            val fixture = fixtures[documentId] ?: throw FileNotFoundException(documentId)
+            val backing = File(fixturesDirectory(), documentId)
+            if (mode == "r" && fixture.corruptFirstRead) {
+                RandomAccessFile(backing, "rw").use {
+                    val first = it.readUnsignedByte()
+                    it.seek(0)
+                    it.writeByte(first xor 1)
+                }
+                fixture.corruptFirstRead = false
+            }
+            backing
         }
         return ParcelFileDescriptor.open(file, fileMode(mode))
     }
@@ -177,7 +188,8 @@ class FixtureDocumentsProvider : DocumentsProvider() {
         var flags = 0
         if (allowDelete) flags = flags or Document.FLAG_SUPPORTS_DELETE
         if (allowRename) flags = flags or Document.FLAG_SUPPORTS_RENAME
-        fixtures[id] = Fixture(id, name, bytes.size, flags, allowDelete, allowRename)
+        fixtures[id] = Fixture(id, name, bytes.size, flags, allowDelete, allowRename,
+            corruptFirstRead = extras.getBoolean(KEY_CORRUPT_FIRST_READ))
         Bundle().apply { putString(KEY_DOCUMENT_ID, id) }
     }
 
@@ -239,6 +251,7 @@ class FixtureDocumentsProvider : DocumentsProvider() {
         private const val KEY_NAME = "name"
         private const val KEY_BYTES = "bytes"
         private const val KEY_ALLOW_DELETE = "allowDelete"
+        private const val KEY_CORRUPT_FIRST_READ = "corruptFirstRead"
         private const val KEY_ALLOW_RENAME = "allowRename"
         private const val KEY_DOCUMENT_ID = "documentId"
         private const val KEY_EXISTS = "exists"
@@ -273,12 +286,14 @@ class FixtureDocumentsProvider : DocumentsProvider() {
             bytes: ByteArray,
             allowDelete: Boolean,
             allowRename: Boolean,
+            corruptFirstRead: Boolean = false,
         ): Uri {
             val extras = Bundle().apply {
                 putString(KEY_NAME, name)
                 putByteArray(KEY_BYTES, bytes)
                 putBoolean(KEY_ALLOW_DELETE, allowDelete)
                 putBoolean(KEY_ALLOW_RENAME, allowRename)
+                putBoolean(KEY_CORRUPT_FIRST_READ, corruptFirstRead)
             }
             val result = requireNotNull(
                 context.contentResolver.call(providerUri(context), METHOD_ADD, null, extras),

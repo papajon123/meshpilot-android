@@ -5,4 +5,7 @@
     <string name="final_fixes_download_retained">%1$s Android konnte das unvollständige Dokument weder löschen noch mit .partial kennzeichnen. Verwenden Sie es nicht; löschen Sie es in der Android-App „Dateien“.</string>
     <string name="final_fixes_download_transport_failed">Die Verbindung wurde während des Downloads unterbrochen. Öffnen Sie eine neue Dateisitzung und versuchen Sie es erneut.</string>
     <string name="final_fixes_download_invalid">Die heruntergeladenen Daten stimmten nicht mit der erwarteten Datei überein. Öffnen Sie eine neue Dateisitzung und versuchen Sie es erneut.</string>
+    <string name="download_damaged_deleted">Die beschädigte Kopie wurde gelöscht.</string>
+    <string name="download_damaged_marked">Die beschädigte Kopie hat die Endung .partial. Löschen Sie sie vor dem nächsten Versuch.</string>
+    <string name="download_damaged_retained">Die beschädigte Kopie „%1$s“ konnte weder gelöscht noch umbenannt werden. Verwenden Sie sie nicht. Löschen Sie sie manuell.</string>
 </resources>

@@ -5,4 +5,7 @@
     <string name="final_fixes_download_retained">%1$s Android không thể xóa hoặc thêm hậu tố .partial cho tài liệu chưa hoàn tất. Không sử dụng tài liệu đó; hãy xóa nó trong ứng dụng Tệp trên Android.</string>
     <string name="final_fixes_download_transport_failed">Kết nối bị ngắt trong khi tải xuống. Hãy mở phiên tệp mới và thử lại.</string>
     <string name="final_fixes_download_invalid">Dữ liệu đã tải xuống không khớp với tệp mong đợi. Hãy mở phiên tệp mới và thử lại.</string>
+    <string name="download_damaged_deleted">Đã xóa bản sao bị hỏng.</string>
+    <string name="download_damaged_marked">Bản sao bị hỏng được đánh dấu bằng đuôi .partial. Hãy xóa bản sao này trước khi thử lại.</string>
+    <string name="download_damaged_retained">Không thể xóa hoặc đổi tên bản sao bị hỏng “%1$s”. Đừng sử dụng bản sao này. Hãy xóa thủ công.</string>
 </resources>

@@ -1,6 +1,8 @@
 package ru.papajon.meshcentralmobile.mesh.files
 
+import android.content.res.Configuration
 import android.provider.DocumentsContract
+import java.util.Locale
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -47,6 +49,51 @@ class FilesReviewTest {
             assertTrue(refusal.contains(context.getString(R.string.sftp_live_download_refused)))
             assertFalse(refusal.contains(context.getString(R.string.files_operation_failed)))
             assertEquals(setOf("b-good"), names().keys)
+        }
+    }
+
+    @Test fun mismatchReportsDeletion() = singleDownload(
+        allowDelete = true, allowRename = true, remaining = null,
+        warning = "The damaged copy was deleted.",
+    )
+
+    @Test fun mismatchReportsPartialName() = singleDownload(
+        allowDelete = false, allowRename = true, remaining = "local.bin.partial",
+        warning = "The damaged copy was marked with .partial. Delete it before retrying.",
+    )
+
+    @Test fun mismatchNamesDamagedLocalCopyWhenCleanupIsDenied() = singleDownload(
+        allowDelete = false, allowRename = false, remaining = "local.bin",
+        warning = "Could not delete or rename the damaged copy “local.bin”. Do not use it. Delete it manually.",
+    )
+
+    @Test fun matchingReadbackKeepsOriginalDocument() = singleDownload(
+        allowDelete = true, allowRename = true, remaining = "local.bin", warning = null,
+    )
+
+    private fun singleDownload(allowDelete: Boolean, allowRename: Boolean, remaining: String?, warning: String?) = runBlocking {
+        val original = byteArrayOf(10, 20, 30)
+        val relay = BatchRelay().apply { files["/fixture/remote.bin"] = original }
+        fixture(relay) { c ->
+            assertTrue(c.batch.prepare(c.state.value.entries, singleDocument = true))
+            val doc = FixtureDocumentsProvider.addForTest(context, "local.bin", byteArrayOf(),
+                allowDelete, allowRename, corruptFirstRead = warning != null)
+            c.batch.chosen(doc, isDocument = true)
+            done(c)
+            val row = c.batch.state.value.rows.single()
+            assertTrue(c.state.value.connected)
+            assertEquals(if (warning == null) DownloadStatus.Succeeded else DownloadStatus.Failed, row.status)
+            assertEquals(setOfNotNull(remaining), names().keys)
+            if (remaining != null) {
+                assertArrayEquals(if (warning == null) original else byteArrayOf(11, 20, 30), bytes(names().getValue(remaining)))
+            }
+            if (warning != null) {
+                val english = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+                    setLocale(Locale.ENGLISH)
+                })
+                val detail = requireNotNull(row.detail).asString(english)
+                assertTrue(detail, detail.contains(warning))
+            } else assertNull(row.detail)
         }
     }
 

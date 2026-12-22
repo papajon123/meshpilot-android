@@ -5,4 +5,7 @@
     <string name="final_fixes_download_retained">%1$s Android نتوانست سند ناقص را حذف کند یا پسوند .partial را به آن اضافه کند. از آن استفاده نکنید؛ آن را در برنامه فایل‌ها در Android حذف کنید.</string>
     <string name="final_fixes_download_transport_failed">اتصال در حین دانلود قطع شد. یک نشست فایل جدید باز کنید و دوباره تلاش کنید.</string>
     <string name="final_fixes_download_invalid">داده‌های دانلودشده با فایل مورد انتظار مطابقت نداشت. یک نشست فایل جدید باز کنید و دوباره تلاش کنید.</string>
+    <string name="download_damaged_deleted">نسخهٔ آسیب‌دیده حذف شد.</string>
+    <string name="download_damaged_marked">نسخهٔ آسیب‌دیده با پسوند ‎.partial مشخص شد. پیش از تلاش دوباره آن را حذف کنید.</string>
+    <string name="download_damaged_retained">حذف یا تغییر نام نسخهٔ آسیب‌دیدهٔ «%1$s» ممکن نشد. از آن استفاده نکنید. آن را به‌صورت دستی حذف کنید.</string>
 </resources>

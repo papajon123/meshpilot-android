@@ -5,4 +5,7 @@
     <string name="final_fixes_download_retained">%1$s Android ไม่สามารถลบหรือเติมส่วนต่อท้าย .partial ให้เอกสารที่ดาวน์โหลดไม่ครบได้ อย่าใช้งานเอกสารนี้ ให้ลบในแอปไฟล์ของ Android</string>
     <string name="final_fixes_download_transport_failed">การเชื่อมต่อขาดหายระหว่างดาวน์โหลด เปิดเซสชันไฟล์ใหม่แล้วลองอีกครั้ง</string>
     <string name="final_fixes_download_invalid">ข้อมูลที่ดาวน์โหลดไม่ตรงกับไฟล์ที่คาดไว้ เปิดเซสชันไฟล์ใหม่แล้วลองอีกครั้ง</string>
+    <string name="download_damaged_deleted">ลบสำเนาที่เสียหายแล้ว</string>
+    <string name="download_damaged_marked">ชื่อสำเนาที่เสียหายลงท้ายด้วย .partial ให้ลบสำเนานี้ก่อนลองอีกครั้ง</string>
+    <string name="download_damaged_retained">ลบหรือเปลี่ยนชื่อสำเนาที่เสียหาย “%1$s” ไม่ได้ อย่าใช้สำเนานี้ โปรดลบด้วยตนเอง</string>
 </resources>

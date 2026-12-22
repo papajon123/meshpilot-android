@@ -5,4 +5,7 @@
     <string name="final_fixes_download_retained">%1$s Android에서 불완전한 문서를 삭제하거나 .partial을 붙이지 못했습니다. 이 문서를 사용하지 말고 Android의 파일 앱에서 삭제하세요.</string>
     <string name="final_fixes_download_transport_failed">다운로드 중 연결이 끊어졌습니다. 새 파일 세션을 열고 다시 시도하세요.</string>
     <string name="final_fixes_download_invalid">다운로드한 데이터가 예상 파일과 일치하지 않습니다. 새 파일 세션을 열고 다시 시도하세요.</string>
+    <string name="download_damaged_deleted">손상된 사본을 삭제했습니다.</string>
+    <string name="download_damaged_marked">손상된 사본의 이름 끝에 .partial이 표시되어 있습니다. 다시 시도하기 전에 삭제하세요.</string>
+    <string name="download_damaged_retained">손상된 사본 ‘%1$s’을(를) 삭제하거나 이름을 변경할 수 없습니다. 사용하지 말고 직접 삭제하세요.</string>
 </resources>

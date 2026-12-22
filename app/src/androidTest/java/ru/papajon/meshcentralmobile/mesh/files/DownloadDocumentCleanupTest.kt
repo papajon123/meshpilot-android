@@ -59,7 +59,7 @@ class DownloadDocumentCleanupTest {
         val bytes = byteArrayOf(5, 6, 7)
         val document = newDocument("report.bin", bytes, allowDelete = false, allowRename = false)
 
-        assertEquals(DownloadDocumentCleanup.Result.Retained, cleanup.discard(document))
+        assertEquals(DownloadDocumentCleanup.Result.Retained("report.bin"), cleanup.discard(document))
 
         assertEquals("report.bin", displayName(document))
         assertArrayEquals(bytes, contents(document))

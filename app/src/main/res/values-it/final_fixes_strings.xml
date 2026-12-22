@@ -5,4 +5,7 @@
     <string name="final_fixes_download_retained">%1$s Android non è riuscito a eliminare o contrassegnare con .partial il documento incompleto. Non usarlo; eliminalo nell’app File di Android.</string>
     <string name="final_fixes_download_transport_failed">La connessione è stata interrotta durante il download. Apri una nuova sessione dei file e riprova.</string>
     <string name="final_fixes_download_invalid">I dati scaricati non corrispondevano al file previsto. Apri una nuova sessione dei file e riprova.</string>
+    <string name="download_damaged_deleted">La copia danneggiata è stata eliminata.</string>
+    <string name="download_damaged_marked">La copia danneggiata è contrassegnata dal suffisso .partial. Eliminala prima di riprovare.</string>
+    <string name="download_damaged_retained">Impossibile eliminare o rinominare la copia danneggiata «%1$s». Non usarla. Eliminala manualmente.</string>
 </resources>

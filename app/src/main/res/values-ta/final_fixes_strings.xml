@@ -5,4 +5,7 @@
     <string name="final_fixes_download_retained">%1$s Android முழுமையடையாத ஆவணத்தை நீக்கவோ அதனுடன் .partial பின்னொட்டைச் சேர்க்கவோ முடியவில்லை. அதைப் பயன்படுத்த வேண்டாம்; Android இன் கோப்புகள் பயன்பாட்டில் அதை நீக்கவும்.</string>
     <string name="final_fixes_download_transport_failed">பதிவிறக்கத்தின் போது இணைப்பு துண்டிக்கப்பட்டது. புதிய கோப்பு அமர்வைத் திறந்து மீண்டும் முயலவும்.</string>
     <string name="final_fixes_download_invalid">பதிவிறக்கிய தரவு எதிர்பார்த்த கோப்புடன் பொருந்தவில்லை. புதிய கோப்பு அமர்வைத் திறந்து மீண்டும் முயலவும்.</string>
+    <string name="download_damaged_deleted">சேதமடைந்த நகல் நீக்கப்பட்டது.</string>
+    <string name="download_damaged_marked">சேதமடைந்த நகலின் பெயர் .partial என முடிகிறது. மீண்டும் முயலும் முன் அதை நீக்கவும்.</string>
+    <string name="download_damaged_retained">சேதமடைந்த “%1$s” நகலை நீக்கவோ அதன் பெயரை மாற்றவோ முடியவில்லை. அதைப் பயன்படுத்த வேண்டாம். கைமுறையாக நீக்கவும்.</string>
 </resources>

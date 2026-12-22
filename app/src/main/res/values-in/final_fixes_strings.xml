@@ -5,4 +5,7 @@
     <string name="final_fixes_download_retained">%1$s Android tidak dapat menghapus atau menambahkan akhiran .partial pada dokumen yang belum selesai. Jangan gunakan dokumen tersebut; hapus dokumen itu di aplikasi File Android.</string>
     <string name="final_fixes_download_transport_failed">Koneksi terputus selama unduhan. Buka sesi file baru dan coba lagi.</string>
     <string name="final_fixes_download_invalid">Data yang diunduh tidak cocok dengan file yang diharapkan. Buka sesi file baru dan coba lagi.</string>
+    <string name="download_damaged_deleted">Salinan yang rusak telah dihapus.</string>
+    <string name="download_damaged_marked">Salinan yang rusak ditandai dengan .partial. Hapus sebelum mencoba lagi.</string>
+    <string name="download_damaged_retained">Salinan yang rusak “%1$s” tidak dapat dihapus atau diganti namanya. Jangan gunakan salinan ini. Hapus secara manual.</string>
 </resources>
