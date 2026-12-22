@@ -5,4 +5,8 @@
     <string name="final_fixes_download_retained">%1$s Android అసంపూర్ణ పత్రాన్ని తొలగించలేకపోయింది లేదా దానికి .partial సఫిక్స్ జోడించలేకపోయింది. దాన్ని ఉపయోగించవద్దు; Android ఫైల్స్ యాప్‌లో దాన్ని తొలగించండి.</string>
     <string name="final_fixes_download_transport_failed">డౌన్‌లోడ్ సమయంలో కనెక్షన్ తెగిపోయింది. కొత్త ఫైల్ సెషన్ తెరిచి మళ్లీ ప్రయత్నించండి.</string>
     <string name="final_fixes_download_invalid">డౌన్‌లోడ్ చేసిన డేటా ఆశించిన ఫైల్‌తో సరిపోలలేదు. కొత్త ఫైల్ సెషన్ తెరిచి మళ్లీ ప్రయత్నించండి.</string>
+    <string name="download_damaged_deleted">దెబ్బతిన్న కాపీ తొలగించబడింది.</string>
+    <string name="download_damaged_marked">దెబ్బతిన్న కాపీ పేరు చివర .partial ఉంది. మళ్లీ ప్రయత్నించే ముందు దాన్ని తొలగించండి.</string>
+    <string name="download_damaged_retained">దెబ్బతిన్న “%1$s” కాపీని తొలగించడం లేదా దాని పేరు మార్చడం సాధ్యం కాలేదు. దాన్ని వాడకండి. మీరే తొలగించండి.</string>
+    <string name="download_damaged_unnamed">సేవ్ చేసిన కాపీ దెబ్బతింది. దాన్ని వాడకండి. మీరే తొలగించండి.</string>
 </resources>

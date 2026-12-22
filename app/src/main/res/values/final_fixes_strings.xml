@@ -5,4 +5,8 @@
     <string name="final_fixes_download_retained">%1$s Android could not delete or mark the incomplete document. Do not use it; delete it in Android Files.</string>
     <string name="final_fixes_download_transport_failed">The download connection failed. Reopen this file session to retry.</string>
     <string name="final_fixes_download_invalid">The downloaded data did not match the expected file. Reopen this file session to retry.</string>
+    <string name="download_damaged_deleted">The damaged copy was deleted.</string>
+    <string name="download_damaged_marked">The damaged copy was marked with .partial. Delete it before retrying.</string>
+    <string name="download_damaged_retained">Could not delete or rename the damaged copy “%1$s”. Do not use it. Delete it manually.</string>
+    <string name="download_damaged_unnamed">The saved copy is damaged. Do not use it. Delete it manually.</string>
 </resources>
