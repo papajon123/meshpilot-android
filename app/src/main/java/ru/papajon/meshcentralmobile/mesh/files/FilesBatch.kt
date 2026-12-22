@@ -32,6 +32,8 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
     private var retryPicker: Int? = null
     private var pickerPending = false
     private var pickerDocument = false
+    // A replacement may be choosing the very same URI while the old grant is in flight.
+    private var grantRequest: Any? = null
     private var task: Job? = null
     private var disposed = false
     private val grants = mutableListOf<SafGrantLease>()
@@ -77,36 +79,55 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
     /** Activity destruction must not cancel an already delivered picker result. */
     fun choose(uri: Uri?, document: Boolean = false) { worker.launch(NonCancellable) { chosen(uri, document) } }
 
-    suspend fun chosen(uri: Uri?, isDocument: Boolean = false) = withContext(Dispatchers.IO + NonCancellable) {
-        val accept = synchronized(lock) {
+    suspend fun chosen(uri: Uri?, isDocument: Boolean = false) =
+        chosen(uri, isDocument) { SafGrantLease.acquire(appContext, it, write = true) }
+
+    internal suspend fun chosen(
+        uri: Uri?, isDocument: Boolean, acquire: suspend (Uri) -> SafGrantLease,
+    ) = withContext(Dispatchers.IO + NonCancellable) {
+        val request = synchronized(lock) {
             if (!pickerPending) return@withContext
             pickerPending = false
-            !disposed && mutable.value.choosing
+            if (disposed || !mutable.value.choosing) null else Any().also { grantRequest = it }
         }
-        if (!accept) {
+        if (request == null) {
             if (pickerDocument && isDocument && uri != null) cleanup.discard(uri)
             return@withContext
         }
         if (uri == null || uri.scheme != "content" || (!isDocument && !DocumentsContract.isTreeUri(uri))) {
-            synchronized(lock) { mutable.value = model?.state ?: DownloadBatchState(); retryPicker = null }
-            controller.reserveBatch(false)
+            if (endChoice(request)) controller.reserveBatch(false)
             return@withContext
         }
-        val grant = try { SafGrantLease.acquire(appContext, uri, write = true) } catch (_: Exception) {
+        val grant = try { acquire(uri) } catch (_: Exception) {
+            if (!endChoice(request)) return@withContext
             if (isDocument) cleanup.discard(uri)
-            synchronized(lock) { mutable.value = model?.state ?: DownloadBatchState(); retryPicker = null }
             controller.batchMessage(R.string.review_grant_failed); controller.reserveBatch(false)
             return@withContext
         }
-        synchronized(lock) {
-            if (disposed) { if (isDocument) cleanup.discard(uri); grant.close(); return@withContext }
+        val discard = synchronized(lock) {
+            // A newer download may already own the document. Only this lease belongs to us.
+            if (grantRequest !== request) return@synchronized false
+            grantRequest = null
+            if (disposed) return@synchronized isDocument
+
             grants += grant
             if (isDocument) document = uri else tree = uri
             if (model == null) model = DownloadQueueModel(entries.map { it.displayName }, singleDocument = single)
             retryPicker?.let { model?.retry(it) }; retryPicker = null
             mutable.value = requireNotNull(model).state
+            start(reconnect = !controller.state.value.connected)
+            return@withContext
         }
-        start(reconnect = !controller.state.value.connected)
+        if (discard) cleanup.discard(uri)
+        grant.close()
+    }
+
+    private fun endChoice(request: Any): Boolean = synchronized(lock) {
+        if (grantRequest !== request || disposed) return false
+        grantRequest = null
+        mutable.value = model?.state ?: DownloadBatchState()
+        retryPicker = null
+        true
     }
 
     internal suspend fun upload(uri: Uri, name: String, directory: String) {
@@ -378,6 +399,7 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
     fun cancel() {
         synchronized(lock) {
             if (mutable.value.choosing) {
+                grantRequest = null
                 mutable.value = model?.state ?: DownloadBatchState(); retryPicker = null
                 worker.launch { controller.reserveBatch(false) }
             }

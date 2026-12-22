@@ -1,5 +1,6 @@
 package ru.papajon.meshcentralmobile.mesh.files
 
+import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,6 +28,110 @@ class FilesBatchTest {
         }
     }
     private fun bytes(id: String): ByteArray = context.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id))!!.use { it.readBytes() }
+
+    // The fixture provider belongs to this app, so simulate only Android's persisted flags.
+    // Use real lease accounting, queue, relay and document I/O.
+    private class Grants {
+        var flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        val released = mutableListOf<Int>()
+
+        fun acquire(uri: Uri) = SafGrantLease.acquire(uri, write = true, current = { flags },
+            take = { flags = flags or it },
+            release = { released += it; flags = flags and it.inv() })
+    }
+
+    private suspend fun delayedGrant(
+        cancel: Boolean = true,
+        deny: Boolean = false,
+        beforeReturn: suspend (FilesController, Uri, Grants) -> Unit = { _, _, _ -> },
+        verify: suspend (FilesController, BatchRelay, Uri, Grants) -> Unit,
+    ) = coroutineScope {
+        FixtureDocumentsProvider.resetForTest(context)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val relay = BatchRelay().apply {
+            files["/fixture/old.txt"] = byteArrayOf(1)
+            files["/fixture/new.txt"] = byteArrayOf(2)
+        }
+        val controller = FilesController(relay, scope, context)
+        val grants = Grants()
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val uri = FixtureDocumentsProvider.addForTest(context, "target.txt", byteArrayOf(7), true, true)
+        try {
+            controller.connectToBatchFixture()
+            val batch = controller.batch
+            assertTrue(batch.prepare(controller.state.value.entries.filter { it.name == "old.txt" }, singleDocument = true))
+            val result = async {
+                batch.chosen(uri, true) {
+                    val lease = if (deny) null else grants.acquire(it)
+                    entered.complete(Unit)
+                    resume.await()
+                    lease ?: throw SecurityException()
+                }
+            }
+            try {
+                withTimeout(5000) { entered.await() }
+                if (cancel) {
+                    batch.cancel()
+                    withTimeout(5000) { controller.state.first { !it.batchBusy } }
+                }
+                beforeReturn(controller, uri, grants)
+            } finally { resume.complete(Unit) }
+            result.await()
+            verify(controller, relay, uri, grants)
+            batch.closeAndJoin()
+            // An obsolete document retained by the batch would be deleted on close.
+            assertEquals("target.txt", documents().single().second)
+            assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, grants.flags)
+            assertEquals(if (deny) emptyList<Int>() else listOf(Intent.FLAG_GRANT_WRITE_URI_PERMISSION), grants.released)
+        } finally { controller.close(); scope.cancel(); FixtureDocumentsProvider.resetForTest(context) }
+    }
+
+    @Test fun cancelDuringGrantDoesNotStartOrWrite() = runBlocking {
+        delayedGrant { controller, relay, uri, grants ->
+            assertEquals(DownloadBatchState(), controller.batch.state.value)
+            assertFalse(controller.state.value.batchBusy)
+            assertEquals(0, relay.downloads)
+            assertArrayEquals(byteArrayOf(7), bytes(DocumentsContract.getDocumentId(uri)))
+            assertEquals(listOf(Intent.FLAG_GRANT_WRITE_URI_PERMISSION), grants.released)
+        }
+    }
+
+    @Test fun lateGrantOrDenialCannotFinishReplacementPicker() = runBlocking {
+        for (deny in listOf(false, true)) delayedGrant(deny = deny, beforeReturn = { controller, _, _ ->
+            assertTrue(controller.batch.prepare(controller.state.value.entries.filter { it.name == "new.txt" }, true))
+        }) { controller, relay, uri, _ ->
+            assertTrue(controller.batch.state.value.choosing)
+            assertTrue(controller.state.value.batchBusy)
+            assertEquals(0, relay.downloads)
+            assertArrayEquals(byteArrayOf(7), bytes(DocumentsContract.getDocumentId(uri)))
+        }
+    }
+
+    @Test fun lateGrantKeepsReplacementDocumentAndLeaseAtSameUri() = runBlocking {
+        delayedGrant(beforeReturn = { controller, uri, grants ->
+            assertTrue(controller.batch.prepare(controller.state.value.entries.filter { it.name == "new.txt" }, true))
+            controller.batch.chosen(uri, true) { grants.acquire(it) }
+            done(controller)
+        }) { controller, relay, uri, grants ->
+            assertEquals("new.txt", controller.batch.state.value.rows.single().name)
+            assertEquals(1, controller.batch.state.value.completed)
+            assertEquals(1, relay.downloads)
+            assertArrayEquals(byteArrayOf(2), bytes(DocumentsContract.getDocumentId(uri)))
+            assertTrue(grants.released.isEmpty())
+            assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION, grants.flags)
+        }
+    }
+
+    @Test fun delayedGrantWithoutCancelDownloadsOnce() = runBlocking {
+        delayedGrant(cancel = false) { controller, relay, uri, grants ->
+            done(controller)
+            assertEquals(1, controller.batch.state.value.completed)
+            assertEquals(1, relay.downloads)
+            assertArrayEquals(byteArrayOf(1), bytes(DocumentsContract.getDocumentId(uri)))
+            assertTrue(grants.released.isEmpty())
+        }
+    }
 
     @Test fun downloadsSeveralFilesThroughSafAndVerifiesEveryByte() = runBlocking {
         FixtureDocumentsProvider.resetForTest(context)
