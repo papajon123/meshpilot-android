@@ -5,4 +5,8 @@
     <string name="final_fixes_download_retained">%1$s Android अपूर्ण दस्तऐवज हटवू शकले नाही किंवा त्याला .partial जोडू शकले नाही. त्याचा वापर करू नका; तो Android च्या फाइल्स ॲपमध्ये हटवा.</string>
     <string name="final_fixes_download_transport_failed">डाउनलोड दरम्यान कनेक्शन तुटले. नवीन फाइल सत्र उघडा आणि पुन्हा प्रयत्न करा.</string>
     <string name="final_fixes_download_invalid">डाउनलोड केलेला डेटा अपेक्षित फाइलशी जुळला नाही. नवीन फाइल सत्र उघडा आणि पुन्हा प्रयत्न करा.</string>
+    <string name="download_damaged_deleted">खराब झालेली प्रत हटवली आहे.</string>
+    <string name="download_damaged_marked">खराब झालेल्या प्रतीच्या नावाच्या शेवटी .partial आहे. पुन्हा प्रयत्न करण्यापूर्वी ती हटवा.</string>
+    <string name="download_damaged_retained">खराब झालेली प्रत “%1$s” हटवता आली नाही किंवा तिचे नाव बदलता आले नाही. ती वापरू नका. ती स्वतः हटवा.</string>
+    <string name="download_damaged_unnamed">जतन केलेली प्रत खराब झाली आहे. ती वापरू नका. ती स्वतः हटवा.</string>
 </resources>

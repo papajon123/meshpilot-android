@@ -96,6 +96,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
     private val uploadCancelTimeoutMillis: Long = 31_000,
     private val archiveStartTimeoutMillis: Long = 5_000,
     private val archiveCancelTimeoutMillis: Long = 5_000,
+    private val openReadback: (Uri) -> InputStream? = context.applicationContext.contentResolver::openInputStream,
 ) {
     private val appContext = context.applicationContext
     private var connection = connection
@@ -1470,10 +1471,12 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             return
         }
         if (current.destination != null && current.queued != null) {
-            val localOk = runCatching {
+            // A close failure cannot undo a mismatch already established at EOF.
+            var mismatch = false
+            val readCompleted = runCatching {
                 val receivedDigest = current.digest.digest()
                 val localDigest = SftpFilesAdapter.digest()
-                requireNotNull(resolver.openInputStream(current.destination)).use { input ->
+                requireNotNull(openReadback(current.destination)).use { input ->
                     val buffer = ByteArray(32_768)
                     var total = 0L
                     while (true) {
@@ -1481,16 +1484,14 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                         if (read < 0) break
                         localDigest.update(buffer, 0, read); total += read
                     }
-                    check(total == current.bytes && SftpFilesAdapter.matches(receivedDigest, localDigest.digest()))
+                    mismatch = total != current.bytes || !SftpFilesAdapter.matches(receivedDigest, localDigest.digest())
                 }
             }.isSuccess
-            if (!localOk) {
-                // SAF readback is local verification: a provider failure must fail one row,
-                // not tear down the relay that is still needed for later queued files.
-                val message = text(R.string.review_local_failed)
-                cleanupTransfer()
-                mutable.value = mutable.value.copy(busy = false, message = message)
-                current.queued.complete(TransferOutcome.Failed(message))
+            if (mismatch || !readCompleted) {
+                rejectDownload { result ->
+                    if (mismatch) damagedDownloadMessage(result)
+                    else text(R.string.review_local_failed)
+                }
                 return
             }
         }
@@ -1514,10 +1515,23 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         }
     }
 
-    private fun rejectDownload(reason: Int) {
+    private fun damagedDownloadMessage(result: DownloadDocumentCleanup.Result?): UiText =
+        when (result) {
+            DownloadDocumentCleanup.Result.Deleted -> text(R.string.download_damaged_deleted)
+            DownloadDocumentCleanup.Result.Marked -> text(R.string.download_damaged_marked)
+            is DownloadDocumentCleanup.Result.Retained -> result.displayName?.let { name ->
+                UiText.resource(R.string.download_damaged_retained, RemoteFile(name, 3).displayName)
+            } ?: text(R.string.download_damaged_unnamed)
+            null -> text(R.string.review_local_failed)
+        }
+
+    private fun rejectDownload(reason: Int) = rejectDownload { result ->
+        result?.let { downloadCleanupMessage(text(reason), it) } ?: text(reason)
+    }
+
+    private fun rejectDownload(describe: (DownloadDocumentCleanup.Result?) -> UiText) {
         val current = transfer ?: return
-        val removed = cleanupTransfer()
-        val message = removed?.let { downloadCleanupMessage(text(reason), it) } ?: text(reason)
+        val message = describe(cleanupTransfer())
         mutable.value = mutable.value.copy(busy = false, message = message)
         current.queued?.complete(TransferOutcome.Failed(message))
     }
@@ -1610,7 +1624,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         UiText.resource(when (result) {
             DownloadDocumentCleanup.Result.Deleted -> R.string.final_fixes_download_removed
             DownloadDocumentCleanup.Result.Marked -> R.string.final_fixes_download_marked
-            DownloadDocumentCleanup.Result.Retained -> R.string.final_fixes_download_retained
+            is DownloadDocumentCleanup.Result.Retained -> R.string.final_fixes_download_retained
         }, reason)
 
     /** Returns true while cancellation is awaiting the open or cancel acknowledgement. */

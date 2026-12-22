@@ -5,4 +5,8 @@
     <string name="final_fixes_download_retained">%1$s Android tamamlanmamış belgeyi silemedi veya ona .partial sonekini ekleyemedi. Belgeyi kullanmayın; Android cihazınızdaki Dosyalar uygulamasından silin.</string>
     <string name="final_fixes_download_transport_failed">İndirme sırasında bağlantı kesildi. Yeni bir dosya oturumu açıp yeniden deneyin.</string>
     <string name="final_fixes_download_invalid">İndirilen veriler beklenen dosyayla eşleşmedi. Yeni bir dosya oturumu açıp yeniden deneyin.</string>
+    <string name="download_damaged_deleted">Hasarlı kopya silindi.</string>
+    <string name="download_damaged_marked">Hasarlı kopya .partial ile işaretlendi. Yeniden denemeden önce bu kopyayı silin.</string>
+    <string name="download_damaged_retained">Hasarlı “%1$s” kopyası silinemedi veya yeniden adlandırılamadı. Bu kopyayı kullanmayın. Elle silin.</string>
+    <string name="download_damaged_unnamed">Kaydedilen kopya hasarlı. Bu kopyayı kullanmayın. Elle silin.</string>
 </resources>

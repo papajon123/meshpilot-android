@@ -598,7 +598,11 @@ Directory responses are capped at 1 MiB and 20,000 entries. Terminal queues appl
 outside locks; closing releases waiting producers. Individual frames above 1 MiB fail explicitly.
 File changes already sent when cancelled remain unconfirmed. Failed downloads close the output and
 delete their newly created SAF destination; if the provider refuses deletion, the client attempts a
-`.partial` rename and reports deletion, marking, or failure of both. Successful downloads are retained.
+`.partial` rename and reports deletion, marking, or failure of both. A local readback mismatch
+leaves the transfer failed in all three cases. If the damaged copy remains unmarked, the warning
+names it only when the provider supplies a nonblank display name. A close error after a mismatch
+preserves the cleanup warning. A failed read or a close error after a match reports a local access
+error. Successful downloads are retained.
 Unknown picker callbacks and upload sources are not deleted. See the protocol/controller tests and
 [validation](VALIDATION.md) for actual coverage.
 

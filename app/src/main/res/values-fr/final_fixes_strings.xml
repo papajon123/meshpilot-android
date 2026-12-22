@@ -5,4 +5,8 @@
     <string name="final_fixes_download_retained">%1$s Android n’a pas pu supprimer le document incomplet ni lui ajouter le suffixe .partial. Ne l’utilisez pas ; supprimez-le dans l’application Fichiers d’Android.</string>
     <string name="final_fixes_download_transport_failed">La connexion a été interrompue pendant le téléchargement. Ouvrez une nouvelle session de fichiers et réessayez.</string>
     <string name="final_fixes_download_invalid">Les données téléchargées ne correspondaient pas au fichier attendu. Ouvrez une nouvelle session de fichiers et réessayez.</string>
+    <string name="download_damaged_deleted">La copie endommagée a été supprimée.</string>
+    <string name="download_damaged_marked">La copie endommagée porte le suffixe .partial. Supprimez-la avant de réessayer.</string>
+    <string name="download_damaged_retained">Impossible de supprimer ou de renommer la copie endommagée « %1$s ». Ne l’utilisez pas. Supprimez-la manuellement.</string>
+    <string name="download_damaged_unnamed">La copie enregistrée est endommagée. Ne l’utilisez pas. Supprimez-la manuellement.</string>
 </resources>

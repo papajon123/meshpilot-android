@@ -5,4 +5,8 @@
     <string name="final_fixes_download_retained">%1$s تعذّر على Android حذف المستند غير المكتمل أو إضافة اللاحقة .partial إليه. لا تستخدمه؛ احذفه من تطبيق «الملفات» على Android.</string>
     <string name="final_fixes_download_transport_failed">انقطع الاتصال أثناء التنزيل. افتح جلسة ملفات جديدة وأعد المحاولة.</string>
     <string name="final_fixes_download_invalid">لا تتطابق البيانات التي تم تنزيلها مع الملف المتوقع. افتح جلسة ملفات جديدة وأعد المحاولة.</string>
+    <string name="download_damaged_deleted">حُذفت النسخة التالفة.</string>
+    <string name="download_damaged_marked">وُضعت علامة ‎.partial على النسخة التالفة. احذفها قبل إعادة المحاولة.</string>
+    <string name="download_damaged_retained">تعذّر حذف النسخة التالفة «%1$s» أو تغيير اسمها. لا تستخدمها. احذفها يدويًا.</string>
+    <string name="download_damaged_unnamed">النسخة المحفوظة تالفة. لا تستخدمها. احذفها يدويًا.</string>
 </resources>

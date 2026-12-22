@@ -10,7 +10,11 @@ internal class DownloadDocumentCleanup(context: Context) {
     private val context = context.applicationContext
     private val resolver = this.context.contentResolver
 
-    enum class Result { Deleted, Marked, Retained }
+    sealed interface Result {
+        data object Deleted : Result
+        data object Marked : Result
+        data class Retained(val displayName: String?) : Result
+    }
 
     fun discard(uri: Uri): Result? {
         // ACTION_CREATE_DOCUMENT returns content URIs. Non-SAF callers retain their own ownership.
@@ -21,13 +25,15 @@ internal class DownloadDocumentCleanup(context: Context) {
             else resolver.delete(uri, null, null) > 0
         }.getOrDefault(false)
         if (deleted) return Result.Deleted
-        val marked = runCatching {
-            val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst()) it.getString(0) else null
-            } ?: return@runCatching false
-            name.endsWith(".partial") || (document &&
-                DocumentsContract.renameDocument(resolver, uri, "$name.partial") != null)
-        }.getOrDefault(false)
-        return if (marked) Result.Marked else Result.Retained
+        val name = runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0 && it.moveToFirst()) it.getString(index) else null
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: return Result.Retained(null)
+        val marked = name.endsWith(".partial") || (document && runCatching {
+            DocumentsContract.renameDocument(resolver, uri, "$name.partial") != null
+        }.getOrDefault(false))
+        return if (marked) Result.Marked else Result.Retained(name)
     }
 }

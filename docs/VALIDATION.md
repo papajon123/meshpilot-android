@@ -411,6 +411,17 @@ Run this only on a dedicated emulator or test device that contains no personal d
 
 The instrumented suite covers connection recovery, desktop resume, session controls and canvas behaviour, and native keyboard/IME forwarding. Results for the 0.3.0 revision are recorded by the maintainer.
 
+### Download cleanup after a content mismatch (#155)
+
+`FilesReviewTest` saves `remote.bin` as `local.bin` using the debug document provider. On first
+readback, the provider flips one bit in the first byte without changing the length. The tests
+check the failed row, its message, the remaining documents and the open session for each outcome
+(deleted, marked `.partial`, or retained under the local name). The unchanged control must succeed
+with the original bytes. A blank or missing display name must produce a warning without a file
+name. A stream that throws on close must preserve the warning after a mismatch and report an
+access error after a match. A read error before comparison must also report an access error.
+These cases use a synthetic relay and provider.
+
 ## Manual checklist
 
 These steps need a test MeshCentral instance you control and a test computer with a Windows Mesh Agent. They are not automated because they need credentials and a controlled desktop.

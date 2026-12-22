@@ -13,6 +13,7 @@ import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.RandomAccessFile
 
 /**
  * Debug-only synthetic DocumentsProvider for instrumentation tests.
@@ -22,6 +23,8 @@ import java.io.FileNotFoundException
  * ContentResolver API, and each record decides whether delete and rename are allowed.
  */
 class FixtureDocumentsProvider : DocumentsProvider() {
+    enum class DisplayNameMode { Normal, Missing, Blank }
+
     private data class Fixture(
         val id: String,
         var displayName: String,
@@ -31,6 +34,8 @@ class FixtureDocumentsProvider : DocumentsProvider() {
         val allowRename: Boolean,
         val parent: String = ROOT_ID,
         val mime: String = MIME_TYPE,
+        var corruptFirstRead: Boolean = false,
+        val displayNameMode: DisplayNameMode = DisplayNameMode.Normal,
     )
 
     private val lock = Any()
@@ -64,7 +69,11 @@ class FixtureDocumentsProvider : DocumentsProvider() {
                 documentCursor(projection, ROOT_ID, "Synthetic fixtures", Document.MIME_TYPE_DIR, 0L, Document.FLAG_DIR_SUPPORTS_CREATE)
             } else {
                 val fixture = fixtures[documentId] ?: throw FileNotFoundException(documentId)
-                documentCursor(projection, fixture.id, fixture.displayName, fixture.mime, File(fixturesDirectory(), fixture.id).length(),
+                // The picker can list a name even if the returned URI no longer exposes it.
+                val columns = if (fixture.displayNameMode == DisplayNameMode.Missing)
+                    arrayOf(Document.COLUMN_DOCUMENT_ID) else projection
+                val name = if (fixture.displayNameMode == DisplayNameMode.Blank) "  " else fixture.displayName
+                documentCursor(columns, fixture.id, name, fixture.mime, File(fixturesDirectory(), fixture.id).length(),
                     fixture.flags)
             }
         }
@@ -120,8 +129,17 @@ class FixtureDocumentsProvider : DocumentsProvider() {
         signal: CancellationSignal?,
     ): ParcelFileDescriptor {
         val file = synchronized(lock) {
-            if (!fixtures.containsKey(documentId)) throw FileNotFoundException(documentId)
-            File(fixturesDirectory(), documentId)
+            val fixture = fixtures[documentId] ?: throw FileNotFoundException(documentId)
+            val backing = File(fixturesDirectory(), documentId)
+            if (mode == "r" && fixture.corruptFirstRead) {
+                RandomAccessFile(backing, "rw").use {
+                    val first = it.readUnsignedByte()
+                    it.seek(0)
+                    it.writeByte(first xor 1)
+                }
+                fixture.corruptFirstRead = false
+            }
+            backing
         }
         return ParcelFileDescriptor.open(file, fileMode(mode))
     }
@@ -177,7 +195,9 @@ class FixtureDocumentsProvider : DocumentsProvider() {
         var flags = 0
         if (allowDelete) flags = flags or Document.FLAG_SUPPORTS_DELETE
         if (allowRename) flags = flags or Document.FLAG_SUPPORTS_RENAME
-        fixtures[id] = Fixture(id, name, bytes.size, flags, allowDelete, allowRename)
+        fixtures[id] = Fixture(id, name, bytes.size, flags, allowDelete, allowRename,
+            corruptFirstRead = extras.getBoolean(KEY_CORRUPT_FIRST_READ),
+            displayNameMode = DisplayNameMode.valueOf(extras.getString(KEY_DISPLAY_NAME_MODE, DisplayNameMode.Normal.name)))
         Bundle().apply { putString(KEY_DOCUMENT_ID, id) }
     }
 
@@ -239,6 +259,8 @@ class FixtureDocumentsProvider : DocumentsProvider() {
         private const val KEY_NAME = "name"
         private const val KEY_BYTES = "bytes"
         private const val KEY_ALLOW_DELETE = "allowDelete"
+        private const val KEY_DISPLAY_NAME_MODE = "displayNameMode"
+        private const val KEY_CORRUPT_FIRST_READ = "corruptFirstRead"
         private const val KEY_ALLOW_RENAME = "allowRename"
         private const val KEY_DOCUMENT_ID = "documentId"
         private const val KEY_EXISTS = "exists"
@@ -273,12 +295,16 @@ class FixtureDocumentsProvider : DocumentsProvider() {
             bytes: ByteArray,
             allowDelete: Boolean,
             allowRename: Boolean,
+            corruptFirstRead: Boolean = false,
+            displayNameMode: DisplayNameMode = DisplayNameMode.Normal,
         ): Uri {
             val extras = Bundle().apply {
                 putString(KEY_NAME, name)
                 putByteArray(KEY_BYTES, bytes)
                 putBoolean(KEY_ALLOW_DELETE, allowDelete)
                 putBoolean(KEY_ALLOW_RENAME, allowRename)
+                putBoolean(KEY_CORRUPT_FIRST_READ, corruptFirstRead)
+                putString(KEY_DISPLAY_NAME_MODE, displayNameMode.name)
             }
             val result = requireNotNull(
                 context.contentResolver.call(providerUri(context), METHOD_ADD, null, extras),
