@@ -8,4 +8,5 @@
     <string name="download_damaged_deleted">खराब कॉपी हटा दी गई है।</string>
     <string name="download_damaged_marked">खराब कॉपी के नाम के अंत में .partial है। दोबारा कोशिश करने से पहले इसे हटा दें।</string>
     <string name="download_damaged_retained">खराब कॉपी “%1$s” को हटाया नहीं जा सका और न ही इसका नाम बदला जा सका। इसका इस्तेमाल न करें। इसे खुद हटा दें।</string>
+    <string name="download_damaged_unnamed">सेव की गई कॉपी खराब है। इसका इस्तेमाल न करें। इसे खुद हटा दें।</string>
 </resources>

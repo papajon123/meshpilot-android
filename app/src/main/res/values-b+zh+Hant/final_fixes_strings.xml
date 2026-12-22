@@ -8,4 +8,5 @@
     <string name="download_damaged_deleted">已刪除損毀的副本。</string>
     <string name="download_damaged_marked">損毀的副本已標記為 .partial。請先刪除再重試。</string>
     <string name="download_damaged_retained">無法刪除損毀的副本「%1$s」或將其重新命名。請勿使用，請手動刪除。</string>
+    <string name="download_damaged_unnamed">儲存的副本已損毀。請勿使用，請手動刪除。</string>
 </resources>

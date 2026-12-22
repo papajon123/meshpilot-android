@@ -8,4 +8,5 @@
     <string name="download_damaged_deleted">ลบสำเนาที่เสียหายแล้ว</string>
     <string name="download_damaged_marked">ชื่อสำเนาที่เสียหายลงท้ายด้วย .partial ให้ลบสำเนานี้ก่อนลองอีกครั้ง</string>
     <string name="download_damaged_retained">ลบหรือเปลี่ยนชื่อสำเนาที่เสียหาย “%1$s” ไม่ได้ อย่าใช้สำเนานี้ โปรดลบด้วยตนเอง</string>
+    <string name="download_damaged_unnamed">สำเนาที่บันทึกไว้เสียหาย อย่าใช้สำเนานี้ โปรดลบด้วยตนเอง</string>
 </resources>

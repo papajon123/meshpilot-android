@@ -600,7 +600,9 @@ File changes already sent when cancelled remain unconfirmed. Failed downloads cl
 delete their newly created SAF destination; if the provider refuses deletion, the client attempts a
 `.partial` rename and reports deletion, marking, or failure of both. A local readback mismatch
 leaves the transfer failed in all three cases. If the damaged copy remains unmarked, the warning
-uses the provider’s display name when available, otherwise the source name. Successful downloads are retained.
+names it only when the provider supplies a nonblank display name. A close error after a mismatch
+preserves the cleanup warning. A failed read or a close error after a match reports a local access
+error. Successful downloads are retained.
 Unknown picker callbacks and upload sources are not deleted. See the protocol/controller tests and
 [validation](VALIDATION.md) for actual coverage.
 

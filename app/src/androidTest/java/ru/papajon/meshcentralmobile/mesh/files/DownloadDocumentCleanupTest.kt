@@ -65,6 +65,17 @@ class DownloadDocumentCleanupTest {
         assertArrayEquals(bytes, contents(document))
     }
 
+    @Test fun unavailableDisplayNameCannotBeReplacedWithAnotherColumnOrWhitespace() {
+        for (mode in listOf(FixtureDocumentsProvider.DisplayNameMode.Missing, FixtureDocumentsProvider.DisplayNameMode.Blank)) {
+            val bytes = byteArrayOf(3, 4)
+            val document = FixtureDocumentsProvider.addForTest(context, "local.bin", bytes,
+                allowDelete = false, allowRename = true, displayNameMode = mode)
+
+            assertEquals(DownloadDocumentCleanup.Result.Retained(null), cleanup.discard(document))
+            assertArrayEquals(bytes, contents(document))
+        }
+    }
+
     @Test fun alreadyPartialDocumentStaysMarkedWithoutRename() {
         val bytes = byteArrayOf(8, 9)
         val document = newDocument("report.bin.partial", bytes, allowDelete = false, allowRename = false)

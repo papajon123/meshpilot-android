@@ -8,4 +8,5 @@
     <string name="download_damaged_deleted">خراب کاپی حذف کر دی گئی ہے۔</string>
     <string name="download_damaged_marked">خراب کاپی کے نام کے آخر میں ‎.partial ہے۔ دوبارہ کوشش کرنے سے پہلے اسے حذف کریں۔</string>
     <string name="download_damaged_retained">خراب کاپی ”%1$s“ حذف نہیں کی جا سکی اور نہ ہی اس کا نام بدلا جا سکا۔ اسے استعمال نہ کریں۔ اسے خود حذف کریں۔</string>
+    <string name="download_damaged_unnamed">محفوظ کردہ کاپی خراب ہے۔ اسے استعمال نہ کریں۔ اسے خود حذف کریں۔</string>
 </resources>

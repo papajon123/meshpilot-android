@@ -8,4 +8,5 @@
     <string name="download_damaged_deleted">ক্ষতিগ্রস্ত কপিটি মুছে ফেলা হয়েছে।</string>
     <string name="download_damaged_marked">ক্ষতিগ্রস্ত কপিটি .partial দিয়ে চিহ্নিত করা হয়েছে। আবার চেষ্টা করার আগে এটি মুছে ফেলুন।</string>
     <string name="download_damaged_retained">ক্ষতিগ্রস্ত কপি “%1$s” মুছে ফেলা বা এর নাম বদলানো যায়নি। এটি ব্যবহার করবেন না। নিজে মুছে ফেলুন।</string>
+    <string name="download_damaged_unnamed">সংরক্ষিত কপিটি ক্ষতিগ্রস্ত। এটি ব্যবহার করবেন না। নিজে মুছে ফেলুন।</string>
 </resources>

@@ -8,4 +8,5 @@
     <string name="download_damaged_deleted">حُذفت النسخة التالفة.</string>
     <string name="download_damaged_marked">وُضعت علامة ‎.partial على النسخة التالفة. احذفها قبل إعادة المحاولة.</string>
     <string name="download_damaged_retained">تعذّر حذف النسخة التالفة «%1$s» أو تغيير اسمها. لا تستخدمها. احذفها يدويًا.</string>
+    <string name="download_damaged_unnamed">النسخة المحفوظة تالفة. لا تستخدمها. احذفها يدويًا.</string>
 </resources>

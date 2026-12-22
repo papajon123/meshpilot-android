@@ -8,4 +8,5 @@
     <string name="download_damaged_deleted">La copie endommagée a été supprimée.</string>
     <string name="download_damaged_marked">La copie endommagée porte le suffixe .partial. Supprimez-la avant de réessayer.</string>
     <string name="download_damaged_retained">Impossible de supprimer ou de renommer la copie endommagée « %1$s ». Ne l’utilisez pas. Supprimez-la manuellement.</string>
+    <string name="download_damaged_unnamed">La copie enregistrée est endommagée. Ne l’utilisez pas. Supprimez-la manuellement.</string>
 </resources>

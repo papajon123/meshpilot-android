@@ -27,7 +27,8 @@ internal class DownloadDocumentCleanup(context: Context) {
         if (deleted) return Result.Deleted
         val name = runCatching {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst()) it.getString(0) else null
+                val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0 && it.moveToFirst()) it.getString(index) else null
             }
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: return Result.Retained(null)
         val marked = name.endsWith(".partial") || (document && runCatching {

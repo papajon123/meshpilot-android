@@ -96,6 +96,7 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
     private val uploadCancelTimeoutMillis: Long = 31_000,
     private val archiveStartTimeoutMillis: Long = 5_000,
     private val archiveCancelTimeoutMillis: Long = 5_000,
+    private val openReadback: (Uri) -> InputStream? = context.applicationContext.contentResolver::openInputStream,
 ) {
     private val appContext = context.applicationContext
     private var connection = connection
@@ -1470,10 +1471,12 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
             return
         }
         if (current.destination != null && current.queued != null) {
-            val localOk = runCatching {
+            // A close failure cannot undo a mismatch already established at EOF.
+            var mismatch = false
+            val readCompleted = runCatching {
                 val receivedDigest = current.digest.digest()
                 val localDigest = SftpFilesAdapter.digest()
-                requireNotNull(resolver.openInputStream(current.destination)).use { input ->
+                requireNotNull(openReadback(current.destination)).use { input ->
                     val buffer = ByteArray(32_768)
                     var total = 0L
                     while (true) {
@@ -1481,13 +1484,12 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
                         if (read < 0) break
                         localDigest.update(buffer, 0, read); total += read
                     }
-                    total == current.bytes && SftpFilesAdapter.matches(receivedDigest, localDigest.digest())
+                    mismatch = total != current.bytes || !SftpFilesAdapter.matches(receivedDigest, localDigest.digest())
                 }
-            }.getOrNull()
-            if (localOk != true) {
-                // A failed read does not prove corruption. In either case fail only this row.
+            }.isSuccess
+            if (mismatch || !readCompleted) {
                 rejectDownload { result ->
-                    if (localOk == false) damagedDownloadMessage(result, current.name)
+                    if (mismatch) damagedDownloadMessage(result)
                     else text(R.string.review_local_failed)
                 }
                 return
@@ -1513,12 +1515,13 @@ class FilesController(connection: RelayConnection, scope: CoroutineScope, contex
         }
     }
 
-    private fun damagedDownloadMessage(result: DownloadDocumentCleanup.Result?, sourceName: String): UiText =
+    private fun damagedDownloadMessage(result: DownloadDocumentCleanup.Result?): UiText =
         when (result) {
             DownloadDocumentCleanup.Result.Deleted -> text(R.string.download_damaged_deleted)
             DownloadDocumentCleanup.Result.Marked -> text(R.string.download_damaged_marked)
-            is DownloadDocumentCleanup.Result.Retained -> UiText.resource(R.string.download_damaged_retained,
-                RemoteFile(result.displayName ?: sourceName, 3).displayName)
+            is DownloadDocumentCleanup.Result.Retained -> result.displayName?.let { name ->
+                UiText.resource(R.string.download_damaged_retained, RemoteFile(name, 3).displayName)
+            } ?: text(R.string.download_damaged_unnamed)
             null -> text(R.string.review_local_failed)
         }
 

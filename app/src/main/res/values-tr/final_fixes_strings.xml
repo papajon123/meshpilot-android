@@ -8,4 +8,5 @@
     <string name="download_damaged_deleted">Hasarlı kopya silindi.</string>
     <string name="download_damaged_marked">Hasarlı kopya .partial ile işaretlendi. Yeniden denemeden önce bu kopyayı silin.</string>
     <string name="download_damaged_retained">Hasarlı “%1$s” kopyası silinemedi veya yeniden adlandırılamadı. Bu kopyayı kullanmayın. Elle silin.</string>
+    <string name="download_damaged_unnamed">Kaydedilen kopya hasarlı. Bu kopyayı kullanmayın. Elle silin.</string>
 </resources>

@@ -8,4 +8,5 @@
     <string name="download_damaged_deleted">손상된 사본을 삭제했습니다.</string>
     <string name="download_damaged_marked">손상된 사본의 이름 끝에 .partial이 표시되어 있습니다. 다시 시도하기 전에 삭제하세요.</string>
     <string name="download_damaged_retained">손상된 사본 ‘%1$s’을(를) 삭제하거나 이름을 변경할 수 없습니다. 사용하지 말고 직접 삭제하세요.</string>
+    <string name="download_damaged_unnamed">저장된 사본이 손상되었습니다. 사용하지 말고 직접 삭제하세요.</string>
 </resources>

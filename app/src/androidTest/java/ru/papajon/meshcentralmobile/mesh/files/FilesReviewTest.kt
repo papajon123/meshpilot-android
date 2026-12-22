@@ -2,6 +2,9 @@ package ru.papajon.meshcentralmobile.mesh.files
 
 import android.content.res.Configuration
 import android.provider.DocumentsContract
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
 import java.util.Locale
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.*
@@ -26,11 +29,16 @@ class FilesReviewTest {
     }
     private fun bytes(id: String): ByteArray =
         context.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id))!!.use { it.readBytes() }
-    private suspend fun fixture(relay: BatchRelay, block: suspend (FilesController) -> Unit) {
+    private suspend fun fixture(
+        relay: BatchRelay,
+        wrapReadback: (InputStream) -> InputStream = { it },
+        block: suspend (FilesController) -> Unit,
+    ) {
         FixtureDocumentsProvider.resetForTest(context)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val controller = FilesController(relay, scope, context, operationTimeoutMillis = 300,
-            uploadCancelTimeoutMillis = 310, archiveStartTimeoutMillis = 100, archiveCancelTimeoutMillis = 500)
+            uploadCancelTimeoutMillis = 310, archiveStartTimeoutMillis = 100, archiveCancelTimeoutMillis = 500,
+            openReadback = { uri -> wrapReadback(requireNotNull(context.contentResolver.openInputStream(uri))) })
         try { controller.connectToBatchFixture(); block(controller) }
         finally { controller.close(); withTimeout(3000) { controller.state.first { !it.connected } }; scope.cancel(); FixtureDocumentsProvider.resetForTest(context); ArchiveCleanupNotice.pending.value.toList().forEach(ArchiveCleanupNotice::dismiss) }
     }
@@ -71,13 +79,52 @@ class FilesReviewTest {
         allowDelete = true, allowRename = true, remaining = "local.bin", warning = null,
     )
 
-    private fun singleDownload(allowDelete: Boolean, allowRename: Boolean, remaining: String?, warning: String?) = runBlocking {
+    @Test fun missingDisplayNameDoesNotBlameSourceOrDocumentId() = unnamedCopy(FixtureDocumentsProvider.DisplayNameMode.Missing)
+
+    @Test fun blankDisplayNameDoesNotBlameSource() = unnamedCopy(FixtureDocumentsProvider.DisplayNameMode.Blank)
+
+    private fun unnamedCopy(mode: FixtureDocumentsProvider.DisplayNameMode) = singleDownload(
+        allowDelete = false, allowRename = true, remaining = "local.bin", displayNameMode = mode,
+        warning = "The saved copy is damaged. Do not use it. Delete it manually.",
+    )
+
+    @Test fun closeFailureDoesNotHideMismatchOrRetainedCopy() = singleDownload(
+        allowDelete = false, allowRename = false, remaining = "local.bin", wrapReadback = ::failOnClose,
+        warning = "Could not delete or rename the damaged copy “local.bin”. Do not use it. Delete it manually.",
+    )
+
+    @Test fun closeFailureAfterMatchIsAnAccessError() = singleDownload(
+        allowDelete = false, allowRename = false, remaining = "local.bin", corrupt = false,
+        wrapReadback = ::failOnClose, warning = "The local Android document could not be written or read back.",
+    )
+
+    @Test fun readFailureBeforeComparisonIsAnAccessError() = singleDownload(
+        allowDelete = false, allowRename = false, remaining = "local.bin", corrupt = false,
+        warning = "The local Android document could not be written or read back.",
+        wrapReadback = { input -> object : FilterInputStream(input) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int = throw IOException("Read failed")
+        } },
+    )
+
+    private fun failOnClose(input: InputStream): InputStream = object : FilterInputStream(input) {
+        override fun close() {
+            super.close()
+            throw IOException("Close failed")
+        }
+    }
+
+    private fun singleDownload(
+        allowDelete: Boolean, allowRename: Boolean, remaining: String?, warning: String?,
+        corrupt: Boolean = warning != null,
+        displayNameMode: FixtureDocumentsProvider.DisplayNameMode = FixtureDocumentsProvider.DisplayNameMode.Normal,
+        wrapReadback: (InputStream) -> InputStream = { it },
+    ) = runBlocking {
         val original = byteArrayOf(10, 20, 30)
         val relay = BatchRelay().apply { files["/fixture/remote.bin"] = original }
-        fixture(relay) { c ->
+        fixture(relay, wrapReadback) { c ->
             assertTrue(c.batch.prepare(c.state.value.entries, singleDocument = true))
             val doc = FixtureDocumentsProvider.addForTest(context, "local.bin", byteArrayOf(),
-                allowDelete, allowRename, corruptFirstRead = warning != null)
+                allowDelete, allowRename, corruptFirstRead = corrupt, displayNameMode = displayNameMode)
             c.batch.chosen(doc, isDocument = true)
             done(c)
             val row = c.batch.state.value.rows.single()
@@ -85,7 +132,7 @@ class FilesReviewTest {
             assertEquals(if (warning == null) DownloadStatus.Succeeded else DownloadStatus.Failed, row.status)
             assertEquals(setOfNotNull(remaining), names().keys)
             if (remaining != null) {
-                assertArrayEquals(if (warning == null) original else byteArrayOf(11, 20, 30), bytes(names().getValue(remaining)))
+                assertArrayEquals(if (corrupt) byteArrayOf(11, 20, 30) else original, bytes(names().getValue(remaining)))
             }
             if (warning != null) {
                 val english = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
@@ -93,6 +140,7 @@ class FilesReviewTest {
                 })
                 val detail = requireNotNull(row.detail).asString(english)
                 assertTrue(detail, detail.contains(warning))
+                if (!corrupt) assertFalse(detail, detail.contains("damaged"))
             } else assertNull(row.detail)
         }
     }

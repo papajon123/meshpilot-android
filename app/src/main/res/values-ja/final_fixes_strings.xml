@@ -8,4 +8,5 @@
     <string name="download_damaged_deleted">破損したコピーを削除しました。</string>
     <string name="download_damaged_marked">破損したコピーには .partial が付いています。再試行する前に削除してください。</string>
     <string name="download_damaged_retained">破損したコピー「%1$s」を削除することも名前を変更することもできませんでした。使用せず、手動で削除してください。</string>
+    <string name="download_damaged_unnamed">保存したコピーは破損しています。使用せず、手動で削除してください。</string>
 </resources>

@@ -8,4 +8,5 @@
     <string name="download_damaged_deleted">A cópia danificada foi excluída.</string>
     <string name="download_damaged_marked">A cópia danificada foi marcada com .partial. Exclua-a antes de tentar novamente.</string>
     <string name="download_damaged_retained">Não foi possível excluir nem renomear a cópia danificada “%1$s”. Não a use. Exclua-a manualmente.</string>
+    <string name="download_damaged_unnamed">A cópia salva está danificada. Não a use. Exclua-a manualmente.</string>
 </resources>

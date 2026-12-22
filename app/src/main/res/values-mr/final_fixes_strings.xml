@@ -8,4 +8,5 @@
     <string name="download_damaged_deleted">खराब झालेली प्रत हटवली आहे.</string>
     <string name="download_damaged_marked">खराब झालेल्या प्रतीच्या नावाच्या शेवटी .partial आहे. पुन्हा प्रयत्न करण्यापूर्वी ती हटवा.</string>
     <string name="download_damaged_retained">खराब झालेली प्रत “%1$s” हटवता आली नाही किंवा तिचे नाव बदलता आले नाही. ती वापरू नका. ती स्वतः हटवा.</string>
+    <string name="download_damaged_unnamed">जतन केलेली प्रत खराब झाली आहे. ती वापरू नका. ती स्वतः हटवा.</string>
 </resources>

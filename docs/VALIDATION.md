@@ -417,7 +417,10 @@ The instrumented suite covers connection recovery, desktop resume, session contr
 readback, the provider flips one bit in the first byte without changing the length. The tests
 check the failed row, its message, the remaining documents and the open session for each outcome
 (deleted, marked `.partial`, or retained under the local name). The unchanged control must succeed
-with the original bytes. These cases use a synthetic relay and provider.
+with the original bytes. A blank or missing display name must produce a warning without a file
+name. A stream that throws on close must preserve the warning after a mismatch and report an
+access error after a match. A read error before comparison must also report an access error.
+These cases use a synthetic relay and provider.
 
 ## Manual checklist
 
