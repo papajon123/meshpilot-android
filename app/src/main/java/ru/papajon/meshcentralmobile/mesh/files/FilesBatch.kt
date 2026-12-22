@@ -30,8 +30,9 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
     private var upload: Pair<Uri, String>? = null
     private var single = false
     private var retryPicker: Int? = null
-    private var pickerPending = false
-    private var pickerDocument = false
+    private enum class Picker { Idle, Tree, Document, Discarding }
+    private var picker = Picker.Idle
+    private val pickerPending get() = picker != Picker.Idle
     // A replacement may be choosing the very same URI while the old grant is in flight.
     private sealed interface Choice {
         class Grant : Choice
@@ -73,7 +74,8 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
         releaseGrants()
         synchronized(lock) {
             entries = selection.toList(); path = snapshot.path; tree = null; document = null; model = null; upload = null
-            single = singleDocument; retryPicker = null; pickerPending = true; pickerDocument = singleDocument
+            single = singleDocument; retryPicker = null
+            picker = if (singleDocument) Picker.Document else Picker.Tree
             archives.clear(); perFileFallback.clear(); localWarning = null
             mutable.value = DownloadBatchState(choosing = true, singleDocument = single)
         }
@@ -82,11 +84,18 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
 
     // Capture whether cancel() preceded URI delivery before handing work to the IO dispatcher.
     private fun registerChoice(isDocument: Boolean): Choice? = synchronized(lock) {
-        if (!pickerPending) return null
-        pickerPending = false
+        val pending = picker
+        if (pending != Picker.Document && pending != Picker.Tree) return null
         if (disposed || !mutable.value.choosing) {
-            return if (pickerDocument && isDocument) Choice.Discard else null
+            // Consume the result, but keep the URI reserved until deletion or rename finishes.
+            if (pending == Picker.Document && isDocument) {
+                picker = Picker.Discarding
+                return Choice.Discard
+            }
+            picker = Picker.Idle
+            return null
         }
+        picker = Picker.Idle
         Choice.Grant().also { grantRequest = it }
     }
 
@@ -95,9 +104,13 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
         choose(uri, document, Dispatchers.IO)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     internal fun choose(uri: Uri?, document: Boolean, dispatcher: CoroutineDispatcher): Job? {
         val choice = registerChoice(document) ?: return null
-        return worker.launch(NonCancellable + dispatcher) { finishChoice(choice, uri, document) }
+        // Enter the cleanup finally even if the returned job is cancelled before dispatch.
+        return worker.launch(NonCancellable + dispatcher, start = CoroutineStart.ATOMIC) {
+            finishChoice(choice, uri, document)
+        }
     }
 
     private val acquireGrant: suspend (Uri) -> SafGrantLease = { SafGrantLease.acquire(appContext, it, write = true) }
@@ -116,7 +129,11 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
         acquire: suspend (Uri) -> SafGrantLease = acquireGrant,
     ) {
         if (request is Choice.Discard) {
-            if (uri != null) cleanup.discard(uri)
+            try {
+                if (uri != null) cleanup.discard(uri)
+            } finally {
+                synchronized(lock) { picker = Picker.Idle }
+            }
             return
         }
         if (synchronized(lock) { grantRequest !== request }) return
@@ -164,7 +181,7 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
             controller.batchMessage(R.string.review_grant_failed); controller.reserveBatch(false); return
         }
         val accepted = synchronized(lock) {
-            if (disposed || mutable.value.pending || controller.state.value.path != directory || controller.state.value.busy) false
+            if (disposed || pickerPending || mutable.value.pending || controller.state.value.path != directory || controller.state.value.busy) false
             else {
                 grants += grant; upload = uri to name; path = directory; tree = null; document = null; single = false; entries = emptyList()
                 model = DownloadQueueModel(listOf(name), uploading = true); mutable.value = requireNotNull(model).state; true
@@ -183,7 +200,7 @@ class FilesBatch(private val controller: FilesController, scope: CoroutineScope,
         try { controller.reserveBatch(true, retry = true) } catch (_: Exception) { return null }
         discardUnstartedDocument()
         releaseGrants()
-        synchronized(lock) { document = null; retryPicker = index; pickerPending = true; pickerDocument = true; mutable.value = requireNotNull(model).state.copy(choosing = true) }
+        synchronized(lock) { document = null; retryPicker = index; picker = Picker.Document; mutable.value = requireNotNull(model).state.copy(choosing = true) }
         return entries[index].name
     }
 

@@ -14,6 +14,17 @@ import org.junit.Test
 import ru.papajon.meshcentralmobile.mesh.session.*
 import java.util.concurrent.Executor
 
+internal suspend fun FilesBatch.delayDiscard(uri: Uri, beforeDispatch: suspend (Job) -> Unit) {
+    val queued = CompletableDeferred<Runnable>()
+    val dispatcher = Executor { queued.complete(it) }.asCoroutineDispatcher()
+    val cleanup = requireNotNull(choose(uri, true, dispatcher))
+    try {
+        withTimeout(5000) { beforeDispatch(cleanup) }
+    } finally {
+        withTimeout(5000) { queued.await().run(); cleanup.join() }
+    }
+}
+
 class FilesBatchTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val tree get() = DocumentsContract.buildTreeDocumentUri(context.packageName + FixtureDocumentsProvider.AUTHORITY_SUFFIX, FixtureDocumentsProvider.ROOT_ID)
@@ -43,6 +54,7 @@ class FilesBatchTest {
 
     private suspend fun withDestination(
         expectWriteLease: Boolean,
+        allowCleanup: Boolean = true,
         test: suspend (FilesController, BatchRelay, Uri, Grants) -> Unit,
     ) {
         FixtureDocumentsProvider.resetForTest(context)
@@ -53,7 +65,7 @@ class FilesBatchTest {
         }
         val controller = FilesController(relay, scope, context)
         val grants = Grants()
-        val uri = FixtureDocumentsProvider.addForTest(context, "target.txt", byteArrayOf(7), true, true)
+        val uri = FixtureDocumentsProvider.addForTest(context, "target.txt", byteArrayOf(7), allowCleanup, allowCleanup)
         try {
             controller.connectToBatchFixture()
             val batch = controller.batch
@@ -130,6 +142,34 @@ class FilesBatchTest {
                 assertEquals(DownloadBatchState(), batch.state.value)
                 assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, grants.flags)
             }
+        }
+    }
+
+    @Test fun cancelledDiscardAndProviderRefusalStillAllowSameUriReplacement() = runBlocking {
+        withDestination(expectWriteLease = true, allowCleanup = false) { controller, relay, uri, grants ->
+            val batch = controller.batch
+            val replacement = controller.state.value.entries.filter { it.name == "new.txt" }
+            batch.cancel()
+            withTimeout(5000) { controller.state.first { !it.batchBusy } }
+            batch.delayDiscard(uri) { cleanup ->
+                cleanup.cancel()
+                assertNull(batch.choose(uri, true, Dispatchers.IO))
+                assertFalse(batch.prepare(replacement, true))
+            }
+            assertEquals(1, FixtureDocumentsProvider.deleteAttempts)
+            assertEquals(1, FixtureDocumentsProvider.renameAttempts)
+            assertEquals(0, relay.downloads)
+            assertEquals(0, FixtureDocumentsProvider.writeOpens)
+            assertArrayEquals(byteArrayOf(7), bytes(DocumentsContract.getDocumentId(uri)))
+
+            assertTrue(batch.prepare(replacement, true))
+            batch.chosen(uri, true) { grants.acquire(it) }
+            done(controller)
+            assertEquals(1, relay.downloads)
+            assertEquals(1, batch.state.value.completed)
+            assertArrayEquals(byteArrayOf(2), bytes(DocumentsContract.getDocumentId(uri)))
+            assertTrue(grants.released.isEmpty())
+            assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION, grants.flags)
         }
     }
 
