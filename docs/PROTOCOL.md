@@ -526,6 +526,11 @@ the binary request, UTF-8 reply, category opening and return to the root.
 
 ### Download destination lifecycle (Android client, livebench 1.3.1)
 
+In the download queue, cancelling after the picker returns a URI invalidates the pending
+permission request. A late result cannot start a download, write to the document or release
+a newer queue's reservation. The queue drops only its own lease. Previously held permissions
+and leases for the same URI in another transfer remain valid.
+
 Choosing a SAF destination is part of the active transfer, before `download/start` is sent.
 Previously `FilesController.prepareDownload` only retained the selection, while the foreground
 service was started after opening the output stream (`FilesScreen.kt` download action and

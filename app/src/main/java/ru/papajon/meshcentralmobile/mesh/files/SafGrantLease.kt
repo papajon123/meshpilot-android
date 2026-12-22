@@ -13,36 +13,37 @@ internal class SafGrantLease private constructor(private val release: () -> Unit
     companion object {
         private data class Record(var users: Int, var acquired: Int)
         private val records = mutableMapOf<Uri, Record>()
-        @Synchronized fun acquire(context: Context, uri: Uri, write: Boolean): SafGrantLease {
+        fun acquire(context: Context, uri: Uri, write: Boolean): SafGrantLease {
             require(uri.scheme == "content")
             val provider = context.packageManager.resolveContentProvider(uri.authority.orEmpty(), 0)
             // App-owned providers do not rely on an Activity's temporary URI grant.
             if (provider?.applicationInfo?.uid == Process.myUid()) return SafGrantLease {}
             val resolver = context.contentResolver
-            val required = Intent.FLAG_GRANT_READ_URI_PERMISSION or if (write) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0
-            records[uri]?.let { record ->
+            return acquire(uri, write, current = {
                 val granted = resolver.persistedUriPermissions.firstOrNull { it.uri == uri }
-                val current = (if (granted?.isReadPermission == true) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                (if (granted?.isReadPermission == true) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
                     (if (granted?.isWritePermission == true) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
-                val added = required and current.inv()
-                if (added != 0) resolver.takePersistableUriPermission(uri, added)
-                record.acquired = record.acquired or added
-                record.users++
-                return SafGrantLease { release(context, uri) }
-            }
-            val old = resolver.persistedUriPermissions.firstOrNull { it.uri == uri }
-            val existing = (if (old?.isReadPermission == true) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
-                (if (old?.isWritePermission == true) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
-            val added = required and existing.inv()
-            if (added != 0) resolver.takePersistableUriPermission(uri, added)
-            records[uri] = Record(1, added)
-            return SafGrantLease { release(context, uri) }
+            }, take = { resolver.takePersistableUriPermission(uri, it) },
+                release = { resolver.releasePersistableUriPermission(uri, it) })
         }
-        @Synchronized private fun release(context: Context, uri: Uri) {
+
+        @Synchronized internal fun acquire(
+            uri: Uri, write: Boolean, current: () -> Int, take: (Int) -> Unit, release: (Int) -> Unit,
+        ): SafGrantLease {
+            val required = Intent.FLAG_GRANT_READ_URI_PERMISSION or if (write) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0
+            val added = required and current().inv()
+            if (added != 0) take(added)
+            val record = records.getOrPut(uri) { Record(0, 0) }
+            record.users++
+            record.acquired = record.acquired or added
+            return SafGrantLease { releaseUser(uri, release) }
+        }
+
+        @Synchronized private fun releaseUser(uri: Uri, release: (Int) -> Unit) {
             val record = records[uri] ?: return
             if (--record.users > 0) return
             records.remove(uri)
-            if (record.acquired != 0) runCatching { context.contentResolver.releasePersistableUriPermission(uri, record.acquired) }
+            if (record.acquired != 0) runCatching { release(record.acquired) }
         }
     }
 }

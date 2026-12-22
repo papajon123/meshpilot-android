@@ -177,10 +177,28 @@ class FilesReviewTest {
         fixture(relay) { c ->
             assertTrue(c.batch.prepare(c.state.value.entries, singleDocument = true))
             c.batch.cancel()
+            withTimeout(5000) { c.state.first { !it.batchBusy } }
             val root = DocumentsContract.buildDocumentUriUsingTree(tree, FixtureDocumentsProvider.ROOT_ID)
             val doc = DocumentsContract.createDocument(context.contentResolver, root, "application/octet-stream", "late")!!
-            c.batch.chosen(doc, isDocument = true)
+            c.batch.delayDiscard(doc) {
+                assertFalse("Replacement accepted before cleanup", c.batch.prepare(c.state.value.entries, singleDocument = true))
+            }
             assertTrue(names().isEmpty())
+            assertEquals(1, FixtureDocumentsProvider.deleteAttempts)
+            assertEquals(0, FixtureDocumentsProvider.renameAttempts)
+            assertEquals(0, FixtureDocumentsProvider.writeOpens)
+            assertEquals(0, relay.downloads)
+
+            assertTrue(c.batch.prepare(c.state.value.entries, singleDocument = true))
+            // Recycle the provider's document ID to exercise the exact same URI.
+            FixtureDocumentsProvider.resetForTest(context)
+            val replacement = DocumentsContract.createDocument(context.contentResolver, root, "application/octet-stream", "new")!!
+            assertEquals(doc, replacement)
+            c.batch.chosen(replacement, true)
+            done(c)
+            assertArrayEquals(byteArrayOf(1), bytes(names().getValue("new")))
+            assertEquals(1, relay.downloads)
+            assertEquals(0, FixtureDocumentsProvider.deleteAttempts)
         }
     }
 
