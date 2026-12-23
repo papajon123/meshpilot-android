@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">Shell pengguna</string>
     <string name="terminal_shell_user_powershell">PowerShell pengguna</string>
     <string name="relay_agent_refused">Komputer tidak dapat memulai sesi ini.</string>
+    <string name="terminal_shell_switch_title">Ganti shell?</string>
+    <string name="terminal_shell_switch_warning">Membuka “%1$s” akan mengakhiri sesi saat ini dan menghapus riwayat yang terlihat di tab ini.</string>
+    <string name="terminal_shell_switch">Ganti</string>
 </resources>

@@ -60,6 +60,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.localization.asString
+import ru.papajon.meshcentralmobile.mesh.TerminalShell
 import ru.papajon.meshcentralmobile.mesh.session.RelayPhase
 import ru.papajon.meshcentralmobile.terminal.TerminalAuth
 import ru.papajon.meshcentralmobile.terminal.TerminalController
@@ -73,9 +74,9 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
     onAddFavorite: (ru.papajon.meshcentralmobile.model.FavoriteCommand) -> Boolean = { false },
     onRemoveFavorite: (Int) -> Unit = {},
     profileId: String = "",
-    shells: List<ru.papajon.meshcentralmobile.mesh.TerminalShell> = emptyList(),
-    shell: ru.papajon.meshcentralmobile.mesh.TerminalShell = ru.papajon.meshcentralmobile.mesh.TerminalShell.Default,
-    onShellSelected: (ru.papajon.meshcentralmobile.mesh.TerminalShell) -> Unit = {},
+    shells: List<TerminalShell> = emptyList(),
+    shell: TerminalShell = TerminalShell.Default,
+    onShellSelected: (TerminalShell) -> Unit = {},
     reconnectBlocked: UiText? = null,
     onReconnectRejected: () -> Unit = {},
 ) {
@@ -122,6 +123,43 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
     val showShellPicker = !controller.isSsh && shells.size > 1
     val narrowHeader = LocalConfiguration.current.screenWidthDp < 360
     val ended = state.phase == RelayPhase.Closed || state.phase == RelayPhase.Failed
+    val canChooseShell = showShellPicker && reconnectBlocked == null
+    var pending by remember(controller, profileId, epoch, shell, shells, canChooseShell) {
+        mutableStateOf<ShellChange?>(null)
+    }
+    fun chooseShell(target: TerminalShell) {
+        if (!canChooseShell || controller.rendererEpoch != epoch) return
+        if (ended) onShellSelected(target) else pending = ShellChange(target)
+    }
+    pending?.let { change ->
+        DisposableEffect(change) {
+            renderer?.inputDialog(true)
+            onDispose {
+                if (pending === change) pending = null
+                renderer?.inputDialog(false)
+            }
+        }
+        fun finishChange(confirm: Boolean) {
+            // Consume once, even if a second click arrives before the dialog leaves composition.
+            if (pending !== change) return
+            pending = null
+            if (confirm && controller.rendererEpoch == epoch) onShellSelected(change.target)
+        }
+        AlertDialog(
+            onDismissRequest = { finishChange(false) },
+            title = { Text(stringResource(R.string.terminal_shell_switch_title)) },
+            text = {
+                Text(stringResource(R.string.terminal_shell_switch_warning, terminalShellLabel(change.target)),
+                    Modifier.verticalScroll(rememberScrollState()))
+            },
+            confirmButton = {
+                TextButton(onClick = { finishChange(true) }) { Text(stringResource(R.string.terminal_shell_switch)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { finishChange(false) }) { Text(stringResource(R.string.terminal_cancel)) }
+            },
+        )
+    }
     val statusColor = when {
         state.auth != TerminalAuth.None -> MaterialTheme.colorScheme.tertiary
         state.ready -> MeshTheme.colors.online
@@ -182,7 +220,7 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
                         }
                     }
                     if (showShellPicker && !narrowHeader) {
-                        TerminalShellPicker(shells, shell, reconnectBlocked == null, onShellSelected)
+                        TerminalShellPicker(shells, shell, canChooseShell, ::chooseShell)
                     }
                     TextButton(
                         onClick = controller::disconnect,
@@ -193,7 +231,7 @@ fun TerminalScreen(controller: TerminalController, onBack: () -> Unit, modifier:
                     }
                 }
                 if (showShellPicker && narrowHeader) {
-                    TerminalShellPicker(shells, shell, reconnectBlocked == null, onShellSelected)
+                    TerminalShellPicker(shells, shell, canChooseShell, ::chooseShell)
                 }
                 if (state.recorded) {
                     Text(
@@ -404,13 +442,15 @@ private fun SshAuthentication(controller: TerminalController, auth: TerminalAuth
     )
 }
 
+private class ShellChange(val target: TerminalShell)
+
 /** Shell choice for the agent terminal; switching opens a new terminal process on the computer. */
 @Composable
 private fun TerminalShellPicker(
-    shells: List<ru.papajon.meshcentralmobile.mesh.TerminalShell>,
-    current: ru.papajon.meshcentralmobile.mesh.TerminalShell,
+    shells: List<TerminalShell>,
+    current: TerminalShell,
     enabled: Boolean,
-    onSelected: (ru.papajon.meshcentralmobile.mesh.TerminalShell) -> Unit,
+    onSelected: (TerminalShell) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     LaunchedEffect(enabled) { if (!enabled) open = false }
@@ -439,11 +479,11 @@ private fun TerminalShellPicker(
 }
 
 @Composable
-internal fun terminalShellLabel(shell: ru.papajon.meshcentralmobile.mesh.TerminalShell): String = when (shell) {
-    ru.papajon.meshcentralmobile.mesh.TerminalShell.Default -> stringResource(R.string.terminal_shell_default)
-    ru.papajon.meshcentralmobile.mesh.TerminalShell.PowerShell -> "PowerShell"
-    ru.papajon.meshcentralmobile.mesh.TerminalShell.User -> stringResource(R.string.terminal_shell_user)
-    ru.papajon.meshcentralmobile.mesh.TerminalShell.UserPowerShell -> stringResource(R.string.terminal_shell_user_powershell)
+internal fun terminalShellLabel(shell: TerminalShell): String = when (shell) {
+    TerminalShell.Default -> stringResource(R.string.terminal_shell_default)
+    TerminalShell.PowerShell -> "PowerShell"
+    TerminalShell.User -> stringResource(R.string.terminal_shell_user)
+    TerminalShell.UserPowerShell -> stringResource(R.string.terminal_shell_user_powershell)
 }
 
 // Standard keycap names and unmodified xterm sequences. F1–F4 use SS3, F5–F12 use CSI.

@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">Kullanıcı kabuğu</string>
     <string name="terminal_shell_user_powershell">Kullanıcı PowerShell</string>
     <string name="relay_agent_refused">Bilgisayar bu oturumu başlatamadı.</string>
+    <string name="terminal_shell_switch_title">Kabuk değiştirilsin mi?</string>
+    <string name="terminal_shell_switch_warning">“%1$s” açıldığında geçerli oturum sona erecek ve bu sekmede görünen geçmiş silinecek.</string>
+    <string name="terminal_shell_switch">Değiştir</string>
 </resources>

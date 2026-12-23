@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">उपयोगकर्ता शेल</string>
     <string name="terminal_shell_user_powershell">उपयोगकर्ता PowerShell</string>
     <string name="relay_agent_refused">कंप्यूटर यह सत्र शुरू नहीं कर सका।</string>
+    <string name="terminal_shell_switch_title">शेल बदलें?</string>
+    <string name="terminal_shell_switch_warning">“%1$s” खोलने से मौजूदा सत्र समाप्त हो जाएगा और इस टैब में दिख रहा इतिहास मिट जाएगा।</string>
+    <string name="terminal_shell_switch">बदलें</string>
 </resources>

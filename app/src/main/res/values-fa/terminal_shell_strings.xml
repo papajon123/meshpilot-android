@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">پوسته کاربر</string>
     <string name="terminal_shell_user_powershell">PowerShell کاربر</string>
     <string name="relay_agent_refused">رایانه نتوانست این جلسه را آغاز کند.</string>
+    <string name="terminal_shell_switch_title">پوسته عوض شود؟</string>
+    <string name="terminal_shell_switch_warning">با باز کردن «%1$s»، نشست فعلی پایان می‌یابد و تاریخچهٔ قابل مشاهده در این زبانه پاک می‌شود.</string>
+    <string name="terminal_shell_switch">تغییر</string>
 </resources>

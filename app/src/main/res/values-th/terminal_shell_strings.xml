@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">เชลล์ของผู้ใช้</string>
     <string name="terminal_shell_user_powershell">PowerShell ของผู้ใช้</string>
     <string name="relay_agent_refused">คอมพิวเตอร์เริ่มเซสชันนี้ไม่ได้</string>
+    <string name="terminal_shell_switch_title">เปลี่ยนเชลล์ไหม</string>
+    <string name="terminal_shell_switch_warning">การเปิด “%1$s” จะสิ้นสุดเซสชันปัจจุบันและล้างประวัติที่แสดงในแท็บนี้</string>
+    <string name="terminal_shell_switch">เปลี่ยน</string>
 </resources>

@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">사용자 셸</string>
     <string name="terminal_shell_user_powershell">사용자 PowerShell</string>
     <string name="relay_agent_refused">컴퓨터가 이 세션을 시작하지 못했습니다.</string>
+    <string name="terminal_shell_switch_title">셸을 전환할까요?</string>
+    <string name="terminal_shell_switch_warning">‘%1$s’을 열면 현재 세션이 종료되고 이 탭에 표시된 기록이 지워집니다.</string>
+    <string name="terminal_shell_switch">전환</string>
 </resources>

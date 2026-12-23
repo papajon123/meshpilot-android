@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">用户 Shell</string>
     <string name="terminal_shell_user_powershell">用户 PowerShell</string>
     <string name="relay_agent_refused">计算机无法启动此会话。</string>
+    <string name="terminal_shell_switch_title">切换 Shell？</string>
+    <string name="terminal_shell_switch_warning">打开“%1$s”将结束当前会话，并清除此标签页中可见的历史记录。</string>
+    <string name="terminal_shell_switch">切换</string>
 </resources>

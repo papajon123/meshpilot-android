@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">वापरकर्ता शेल</string>
     <string name="terminal_shell_user_powershell">वापरकर्ता PowerShell</string>
     <string name="relay_agent_refused">संगणक हे सत्र सुरू करू शकला नाही.</string>
+    <string name="terminal_shell_switch_title">शेल बदलायचे?</string>
+    <string name="terminal_shell_switch_warning">“%1$s” उघडल्यावर सध्याचे सत्र संपेल आणि या टॅबमध्ये दिसणारा इतिहास पुसला जाईल.</string>
+    <string name="terminal_shell_switch">बदला</string>
 </resources>

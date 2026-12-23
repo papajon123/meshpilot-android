@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">ユーザーシェル</string>
     <string name="terminal_shell_user_powershell">ユーザー PowerShell</string>
     <string name="relay_agent_refused">コンピューターはこのセッションを開始できませんでした。</string>
+    <string name="terminal_shell_switch_title">シェルを切り替えますか？</string>
+    <string name="terminal_shell_switch_warning">「%1$s」を開くと、現在のセッションが終了し、このタブに表示されている履歴が消去されます。</string>
+    <string name="terminal_shell_switch">切り替える</string>
 </resources>

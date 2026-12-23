@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">Shell người dùng</string>
     <string name="terminal_shell_user_powershell">PowerShell người dùng</string>
     <string name="relay_agent_refused">Máy tính không thể bắt đầu phiên này.</string>
+    <string name="terminal_shell_switch_title">Đổi shell?</string>
+    <string name="terminal_shell_switch_warning">Khi bạn mở “%1$s”, phiên hiện tại sẽ kết thúc và lịch sử đang hiển thị trong thẻ này sẽ bị xóa.</string>
+    <string name="terminal_shell_switch">Đổi</string>
 </resources>

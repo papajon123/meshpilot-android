@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">使用者 Shell</string>
     <string name="terminal_shell_user_powershell">使用者 PowerShell</string>
     <string name="relay_agent_refused">電腦無法啟動此工作階段。</string>
+    <string name="terminal_shell_switch_title">切換 Shell？</string>
+    <string name="terminal_shell_switch_warning">開啟「%1$s」會結束目前的工作階段，並清除此分頁中可見的歷史記錄。</string>
+    <string name="terminal_shell_switch">切換</string>
 </resources>
