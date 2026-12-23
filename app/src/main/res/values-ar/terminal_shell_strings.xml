@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">صدفة المستخدم</string>
     <string name="terminal_shell_user_powershell">PowerShell للمستخدم</string>
     <string name="relay_agent_refused">تعذر على الكمبيوتر بدء هذه الجلسة.</string>
+    <string name="terminal_shell_switch_title">تبديل الصدفة؟</string>
+    <string name="terminal_shell_switch_warning">سيؤدي فتح «%1$s» إلى إنهاء الجلسة الحالية ومسح السجل الظاهر في علامة التبويب هذه.</string>
+    <string name="terminal_shell_switch">تبديل</string>
 </resources>

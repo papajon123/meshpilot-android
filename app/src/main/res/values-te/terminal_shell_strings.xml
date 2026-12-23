@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">వినియోగదారు షెల్</string>
     <string name="terminal_shell_user_powershell">వినియోగదారు PowerShell</string>
     <string name="relay_agent_refused">కంప్యూటర్ ఈ సెషన్‌ను ప్రారంభించలేకపోయింది.</string>
+    <string name="terminal_shell_switch_title">షెల్ మార్చాలా?</string>
+    <string name="terminal_shell_switch_warning">“%1$s” తెరిస్తే ప్రస్తుత సెషన్ ముగుస్తుంది. ఈ ట్యాబ్‌లో కనిపించే చరిత్ర తొలగిపోతుంది.</string>
+    <string name="terminal_shell_switch">మార్చు</string>
 </resources>

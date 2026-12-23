@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">Оболочка пользователя</string>
     <string name="terminal_shell_user_powershell">PowerShell пользователя</string>
     <string name="relay_agent_refused">Компьютер не смог открыть этот сеанс.</string>
+    <string name="terminal_shell_switch_title">Сменить оболочку?</string>
+    <string name="terminal_shell_switch_warning">Если открыть «%1$s», текущий сеанс завершится и видимая история в этой вкладке исчезнет.</string>
+    <string name="terminal_shell_switch">Сменить</string>
 </resources>

@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">பயனர் ஷெல்</string>
     <string name="terminal_shell_user_powershell">பயனர் PowerShell</string>
     <string name="relay_agent_refused">கணினியால் இந்த அமர்வைத் தொடங்க முடியவில்லை.</string>
+    <string name="terminal_shell_switch_title">ஷெல்லை மாற்றவா?</string>
+    <string name="terminal_shell_switch_warning">“%1$s” என்பதைத் திறந்தால் தற்போதைய அமர்வு முடிவடையும். இந்தத் தாவலில் தெரியும் வரலாறு அழிக்கப்படும்.</string>
+    <string name="terminal_shell_switch">மாற்று</string>
 </resources>

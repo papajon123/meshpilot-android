@@ -25,7 +25,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.espresso.Espresso.pressBack
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -732,6 +736,97 @@ class ReconnectActionsWorkspaceTest {
         assertNull(files.state.value.confirmation)
     }
 
+    private fun otherShell() = compose.runOnIdle {
+        if (workspace.terminalShells[NODE] == TerminalShell.User) TerminalShell.Default else TerminalShell.User
+    }
+
+    private fun chooseShell(shell: TerminalShell) {
+        compose.onNodeWithTag("terminal-shell").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithTag("terminal-shell-${shell.name}").performClick()
+    }
+
+    @Test fun liveShellSwitchPreservesHistoryAndControlUntilConfirmedOnce() {
+        requireModernTerminal()
+        val session = open(DeviceTab.Terminal)
+        val terminal = requireNotNull(session.terminal)
+        val renderer = compose.runOnIdle { requireNotNull(terminal.renderer(compose.activity)) }
+        compose.waitUntil(15_000) { terminal.state.value.ready && script(renderer, "typeof window.meshTerminal") == "object" }
+        awaitOutput(renderer, FIRST_OUTPUT)
+        compose.runOnIdle { assertTrue(terminal.sendInput("unfinished")) }
+        compose.waitUntil(10_000) { fixture.terminalInput == listOf("unfinished") }
+        val target = otherShell()
+        val label = if (target == TerminalShell.User) R.string.terminal_shell_user else R.string.terminal_shell_default
+        val warning = compose.activity.getString(R.string.terminal_shell_switch_warning, compose.activity.getString(label))
+        val confirm = button(R.string.terminal_shell_switch)
+        chooseShell(if (target == TerminalShell.User) TerminalShell.Default else TerminalShell.User)
+        confirm.assertDoesNotExist()
+        val ctrl = button(R.string.terminal_ctrl)
+        ctrl.performScrollTo().performClick()
+        chooseShell(target)
+        buttonText(warning).assertIsDisplayed()
+        button(R.string.terminal_cancel).performClick()
+        confirm.assertDoesNotExist()
+        chooseShell(target)
+        buttonText(warning).assertIsDisplayed()
+        pressBack()
+        confirm.assertDoesNotExist()
+        ctrl.assertIsSelected()
+        compose.runOnIdle {
+            assertSame(session, workspace.selectedSession)
+            assertSame(renderer, terminal.renderer(compose.activity))
+            assertTrue(terminal.state.value.ready)
+            renderer.key("c")
+        }
+        compose.waitUntil(5_000) { fixture.terminalInput == listOf("unfinished", "\u0003") }
+        awaitOutput(renderer, FIRST_OUTPUT)
+        assertEquals(1, fixture.terminalRelays.get())
+
+        chooseShell(target)
+        val click = requireNotNull(confirm.assertIsDisplayed().fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        compose.runOnIdle { click(); click() }
+        compose.waitUntil(10_000) { fixture.terminalUsages.size == 2 }
+        compose.runOnIdle {
+            assertNotSame(session, workspace.selectedSession)
+            assertEquals(target, workspace.terminalShells[NODE])
+        }
+        assertEquals(target.usage, fixture.terminalUsages.last())
+        assertEquals(2, fixture.terminalRelays.get())
+        assertEquals(listOf("unfinished", "\u0003"), fixture.terminalInput)
+    }
+
+    @Test fun lateShellConfirmationCannotReplaceAReturnedTabOrReconnectedShell() {
+        requireModernTerminal()
+        val session = open(DeviceTab.Terminal)
+        val terminal = requireNotNull(session.terminal)
+        compose.waitUntil(15_000) { terminal.state.value.ready }
+        val confirm = button(R.string.terminal_shell_switch)
+        fun request(): () -> Boolean {
+            chooseShell(otherShell())
+            return requireNotNull(confirm.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        }
+        val oldTabClick = request()
+        compose.runOnIdle {
+            assertTrue(workspace.selectTab(DeviceTab.Overview))
+            oldTabClick() // The original button is still attached until the next frame.
+            assertEquals(DeviceTab.Overview, workspace.deviceTab)
+        }
+        confirm.assertDoesNotExist()
+        compose.runOnIdle { assertSame(session, workspace.selectSession(session.id)) }
+        confirm.assertDoesNotExist()
+
+        val oldRelayClick = request()
+        compose.runOnIdle {
+            terminal.disconnect()
+            assertTrue(terminal.reconnect("fresh shell"))
+            oldRelayClick() // Before Compose gets a chance to remove the old dialog.
+        }
+        confirm.assertDoesNotExist()
+        compose.waitUntil(10_000) { terminal.state.value.ready }
+        compose.runOnIdle { assertSame(session, workspace.selectedSession) }
+        assertEquals(2, fixture.terminalRelays.get())
+        assertTrue(fixture.terminalInput.isEmpty())
+    }
+
     @Test fun blockedShellSwitchKeepsTheTerminalAndAnAllowedSwitchStartsAFreshShell() {
         requireModernTerminal()
         val session = open(DeviceTab.Terminal)
@@ -765,8 +860,9 @@ class ReconnectActionsWorkspaceTest {
             assertTrue(workspace.selectTab(DeviceTab.Files))
             assertSame(session, workspace.selectSession(session.id))
         }
-        picker.assertIsEnabled().performClick()
-        compose.onNodeWithTag("terminal-shell-User").performClick()
+        assertTrue(terminal.state.value.canReconnect)
+        chooseShell(otherShell())
+        button(R.string.terminal_shell_switch).assertDoesNotExist()
         compose.waitUntil(10_000) { fixture.terminalRelays.get() == 2 }
         compose.runOnIdle {
             val replacement = requireNotNull(workspace.selectedSession)
@@ -910,6 +1006,7 @@ class ReconnectActionsWorkspaceTest {
         val desktopRelays = AtomicInteger()
         val desktopConsentFlags = CopyOnWriteArrayList<Int>()
         val terminalRelays = AtomicInteger()
+        val terminalUsages = CopyOnWriteArrayList<Int>()
         val filesRelays = AtomicInteger()
         val terminalInput = CopyOnWriteArrayList<String>()
         val createdPaths = CopyOnWriteArrayList<String>()
@@ -1028,6 +1125,7 @@ class ReconnectActionsWorkspaceTest {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (text == "1" || text == "8") {
+                    terminalUsages += text.toInt()
                     val output = if (number == 1) "$FIRST_OUTPUT\r\n" + (1..120).joinToString("\r\n") { "before-drop-$it" }
                     else "after-reconnect"
                     webSocket.send("$output\r\n".encodeUtf8())

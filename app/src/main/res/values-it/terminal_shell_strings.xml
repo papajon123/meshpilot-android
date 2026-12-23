@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">Shell utente</string>
     <string name="terminal_shell_user_powershell">PowerShell utente</string>
     <string name="relay_agent_refused">Il computer non è riuscito ad avviare questa sessione.</string>
+    <string name="terminal_shell_switch_title">Cambiare shell?</string>
+    <string name="terminal_shell_switch_warning">Aprendo «%1$s», la sessione corrente terminerà e la cronologia visibile in questa scheda verrà cancellata.</string>
+    <string name="terminal_shell_switch">Cambia</string>
 </resources>

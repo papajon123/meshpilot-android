@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">User shell</string>
     <string name="terminal_shell_user_powershell">User PowerShell</string>
     <string name="relay_agent_refused">The computer could not start this session.</string>
+    <string name="terminal_shell_switch_title">Switch shell?</string>
+    <string name="terminal_shell_switch_warning">Opening “%1$s” will end the current session and clear the visible history in this tab.</string>
+    <string name="terminal_shell_switch">Switch</string>
 </resources>

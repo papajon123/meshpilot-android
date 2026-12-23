@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">صارف شیل</string>
     <string name="terminal_shell_user_powershell">صارف PowerShell</string>
     <string name="relay_agent_refused">کمپیوٹر یہ سیشن شروع نہیں کر سکا۔</string>
+    <string name="terminal_shell_switch_title">شیل تبدیل کریں؟</string>
+    <string name="terminal_shell_switch_warning">”%1$s“ کھولنے سے موجودہ سیشن ختم ہو جائے گا اور اس ٹیب میں نظر آنے والی سرگزشت مٹ جائے گی۔</string>
+    <string name="terminal_shell_switch">تبدیل کریں</string>
 </resources>

@@ -5,4 +5,7 @@
     <string name="terminal_shell_user">Shell utilisateur</string>
     <string name="terminal_shell_user_powershell">PowerShell utilisateur</string>
     <string name="relay_agent_refused">L\'ordinateur n\'a pas pu démarrer cette session.</string>
+    <string name="terminal_shell_switch_title">Changer de shell ?</string>
+    <string name="terminal_shell_switch_warning">L’ouverture de « %1$s » mettra fin à la session en cours et effacera l’historique visible dans cet onglet.</string>
+    <string name="terminal_shell_switch">Changer</string>
 </resources>
