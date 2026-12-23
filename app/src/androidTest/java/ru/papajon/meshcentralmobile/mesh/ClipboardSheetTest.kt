@@ -98,11 +98,13 @@ class ClipboardSheetTest {
 
     private fun assertWriteBlocked(client: MeshCentralClient, first: MeshDevice) {
         assertFalse(client.sendClipboardToRemote(first) { error("unexpected clipboard access") })
-        assertFalse(client.sendClipboardToRemote(first, "never transmit"))
+        val sent = client.sendClipboardToRemote(first, "never transmit")
+        assertFalse(sent)
         val local = requireNotNull(client.clipboardState.value)
         assertEquals(ClipboardStatus.Failed, local.status)
         assertEquals(UiText.Resource(R.string.session_clipboard_write_restricted), local.detail)
         assertNull(local.text)
+        assertEquals("local-restricted", local.comparisonOutcome(sent))
     }
 
     private val user = """{"action":"userinfo","userinfo":{"_id":"user//fixture"}}"""
