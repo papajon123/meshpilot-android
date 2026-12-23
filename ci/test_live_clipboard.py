@@ -47,7 +47,7 @@ class ClipboardComparisonTest(unittest.TestCase):
             self.assertFalse(clip.accepted({**self.rows, "x11-owner": row}))
 
     def test_view_only_write_must_be_denied_and_unchanged(self):
-        for write in ["unconfirmed", "rejected", "acknowledged"]:
+        for write in ["unconfirmed", "rejected", "acknowledged", "failed", "local-restricted"]:
             row = ["exact", write, "original"]
             self.assertFalse(clip.accepted({**self.rows, "x11-viewer": row}))
         self.rows["x11-viewer"][2] = "written"
@@ -153,6 +153,37 @@ class ClipboardComparisonTest(unittest.TestCase):
         rows, calls = self.exercise(dict.fromkeys(range(4), android), passes=True)
         self.assertEqual(calls, 4)
         self.assertTrue(all("complete" in row for row in rows))
+
+    def test_local_stop_preserves_read_and_xclip_without_passing(self):
+        def stopped(output):
+            return (output.replace("write denied", "write local-restricted")
+                    .replace("write acknowledged", "write local-restricted")
+                    .replace("INSTRUMENTATION_STATUS_CODE: 0", "INSTRUMENTATION_STATUS: stack="
+                             "java.lang.AssertionError: Live fixture step failed: write clipboard (untrusted)\n"
+                             "INSTRUMENTATION_STATUS_CODE: -2"))
+        rows, calls = self.exercise({0: stopped, 2: stopped})
+        self.assertEqual(calls, 4)
+        self.assertIn("timeout | local-restricted | unavailable | write clipboard", rows[0])
+        self.assertIn("exact | local-restricted | original | write clipboard", rows[2])
+        self.assertIn("exact | acknowledged | written | complete", rows[3])
+
+    def test_local_stop_is_write_evidence_only_even_with_a_passing_test_code(self):
+        for case, output in zip(clip.CASES, self.cases):
+            read, _, after = self.rows[case]
+            local = output.replace("write denied", "write local-restricted").replace(
+                "write acknowledged", "write local-restricted")
+            with self.subTest(case=case):
+                self.assertEqual(clip.observations(local, case), [read, "local-restricted"])
+                with self.assertRaises(RuntimeError):
+                    clip.parse(local, case)
+                self.assertFalse(clip.accepted({**self.rows, case: [read, "local-restricted", after]}))
+                bad_read = output.replace("read " + read, "read local-restricted")
+                self.assertEqual(clip.observations(bad_read, case)[0], "unknown")
+
+    def test_unchanged_xclip_does_not_identify_a_local_stop(self):
+        for write in ("failed", "rejected", "unconfirmed", "acknowledged"):
+            rows, _ = self.exercise({2: self.cases[2].replace("write denied", f"write {write}")})
+            self.assertIn(f"exact | {write} | original", rows[2])
 
     def test_completed_write_failure_retains_read_and_independent_result(self):
         def failed_write(output):

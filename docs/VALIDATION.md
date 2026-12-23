@@ -65,8 +65,10 @@ with exact independent readback, and an explicit permission denial with the
 original value intact for the viewer. A generic rejection, silence, missing
 data, an empty reply or an unchanged acknowledged write cannot satisfy those
 conditions. The [local write restriction](PROTOCOL.md#local-clipboard-write-restriction)
-can stop a viewer write before transmission. It is not a remote denial and cannot
-satisfy this gate. The comparison still requires a sent request and an explicit denial.
+is reported as `local-restricted` only when the client refuses to start the write
+and returns its specific local restriction. This cannot satisfy the graphical
+or headless checks. The viewer comparison still requires a sent request and
+an explicit denial.
 Headless results have no independent readback. A generic `failed` result for
 either control operation fails the comparison.
 
@@ -83,8 +85,9 @@ linked to the files created by this run.
 The [first API 35 attempt](https://github.com/papajon123/meshpilot-android/actions/runs/50558473093)
 at `221de1f` reached the online Agent but stopped on incomplete Android
 instrumentation for the headless viewer. No clipboard outcome or graphical
-login was verified. The subsequent harness changes have synthetic coverage
-only. No further live comparison has been run.
+login was verified. In the [comparison after #173](https://github.com/papajon123/meshpilot-android/issues/160#issuecomment-7973029547)
+both viewer writes reported `failed`. That result cannot identify where the
+write stopped. The new diagnostic label has synthetic coverage only.
 
 #### Earlier Xvfb comparison
 

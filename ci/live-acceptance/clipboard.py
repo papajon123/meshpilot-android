@@ -150,7 +150,8 @@ def observations(output, row):
         value = matches[0][len(prefix):]
         return value if value in allowed else "unknown"
 
-    return [outcome("read", READS), outcome("write", WRITES)]
+    # A local stop is diagnostic evidence only. No write request was sent.
+    return [outcome("read", READS), outcome("write", WRITES | {"local-restricted"})]
 
 
 def finished(output, row):
@@ -161,7 +162,7 @@ def finished(output, row):
 def parse(output, row):
     read, write = observations(output, row)
     events, terminal = comparison_events(output, row)
-    require(terminal == "0" and "unknown" not in (read, write)
+    require(terminal == "0" and read in READS and write in WRITES
             and events == [f"{row} read {read}", f"{row} write {write}"],
             "incomplete instrumentation")
     return [read, write]

@@ -36,33 +36,39 @@ class LiveClipboardAcceptanceTest : IsolatedControlTest() {
                 }
                 stage = "read clipboard"
                 val fetching = client.fetchClipboardFromRemote(device)
-                val read = result(ClipboardKind.Fetch).outcome("seed-$row")
+                val read = result(ClipboardKind.Fetch).comparisonOutcome(fetching, "seed-$row")
                 publish("read", read)
                 check(fetching && read != "failed")
                 stage = "verify node and rights"
                 val current = online(client, role)
                 stage = "write clipboard"
                 val sending = client.sendClipboardToRemote(current, "write-$row")
-                publish("write", result(ClipboardKind.Send).outcome(""))
+                publish("write", result(ClipboardKind.Send).comparisonOutcome(sending))
                 check(sending)
             }
         }
     }
+}
 
-    private fun ClipboardTransfer.outcome(seed: String): String {
-        if (status == ClipboardStatus.Success && kind == ClipboardKind.Send) return "acknowledged"
-        if (isUsableRead()) return when (text) {
-            "" -> "empty"
-            seed -> "exact"
-            else -> "different"
-        }
-        return when ((detail as? UiText.Resource)?.id) {
-            R.string.runtime_clipboard_fetch_timeout -> "timeout"
-            R.string.runtime_clipboard_send_unconfirmed -> "unconfirmed"
-            R.string.runtime_clipboard_rejected -> "rejected"
-            R.string.runtime_capability_no_permission -> "denied"
-            R.string.runtime_clipboard_empty_response -> "missing"
-            else -> "failed"
-        }
+internal fun ClipboardTransfer.comparisonOutcome(started: Boolean, seed: String = ""): String {
+    // Only the client's synchronous pre-send guard establishes a local restriction.
+    if (!started) {
+        return if (kind == ClipboardKind.Send && status == ClipboardStatus.Failed &&
+            detail == UiText.Resource(R.string.session_clipboard_write_restricted)
+        ) "local-restricted" else "failed"
+    }
+    if (status == ClipboardStatus.Success && kind == ClipboardKind.Send) return "acknowledged"
+    if (isUsableRead()) return when (text) {
+        "" -> "empty"
+        seed -> "exact"
+        else -> "different"
+    }
+    return when ((detail as? UiText.Resource)?.id) {
+        R.string.runtime_clipboard_fetch_timeout -> "timeout"
+        R.string.runtime_clipboard_send_unconfirmed -> "unconfirmed"
+        R.string.runtime_clipboard_rejected -> "rejected"
+        R.string.runtime_capability_no_permission -> "denied"
+        R.string.runtime_clipboard_empty_response -> "missing"
+        else -> "failed"
     }
 }

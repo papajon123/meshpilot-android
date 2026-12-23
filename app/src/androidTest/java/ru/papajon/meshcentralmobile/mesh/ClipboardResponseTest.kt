@@ -99,7 +99,9 @@ class ClipboardResponseTest {
     }
 
     @Test fun negativeWriteReplyDoesNotIdentifyAPermissionDenial() {
-        failed(transfer(ClipboardKind.Send, JSONObject().put("success", false)), R.string.runtime_clipboard_rejected)
+        val result = transfer(ClipboardKind.Send, JSONObject().put("success", false))
+        failed(result, R.string.runtime_clipboard_rejected)
+        assertEquals("rejected", result.comparisonOutcome(started = true))
     }
 
     @Test fun writeAcknowledgementIsNotAReadback() {
@@ -107,11 +109,34 @@ class ClipboardResponseTest {
         assertEquals(ClipboardKind.Send, result.kind)
         assertEquals(ClipboardStatus.Success, result.status)
         assertEquals(UiText.Resource(R.string.runtime_clipboard_sent), result.detail)
+        assertEquals("acknowledged", result.comparisonOutcome(started = true))
+        assertEquals("failed", result.comparisonOutcome(started = false))
         assertFalse(result.isUsableRead())
     }
 
     @Test fun emptyStringIsValid() = exactRead("")
     @Test fun syntheticTextIsPreserved() = exactRead(" MeshPilot\n✓ ")
     @Test fun silentReadTimesOut() = failed(transfer(ClipboardKind.Fetch), R.string.runtime_clipboard_fetch_timeout)
-    @Test fun silentWriteIsUnconfirmed() = failed(transfer(ClipboardKind.Send), R.string.runtime_clipboard_send_unconfirmed)
+    @Test fun silentWriteIsUnconfirmed() {
+        val result = transfer(ClipboardKind.Send)
+        failed(result, R.string.runtime_clipboard_send_unconfirmed)
+        assertEquals("unconfirmed", result.comparisonOutcome(started = true))
+    }
+
+    @Test fun onlyAnUnsentRestrictedWriteIsLocal() {
+        val restricted = ClipboardTransfer(
+            kind = ClipboardKind.Send, nodeId = "node//test", status = ClipboardStatus.Failed,
+            detail = UiText.Resource(R.string.session_clipboard_write_restricted),
+        )
+        assertEquals("failed", restricted.comparisonOutcome(started = true))
+        val localized = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.session_clipboard_write_restricted)
+        for (other in listOf(
+            restricted.copy(kind = ClipboardKind.Fetch),
+            restricted.copy(status = ClipboardStatus.Success),
+            restricted.copy(detail = UiText.Literal(localized)),
+            restricted.copy(detail = UiText.Resource(R.string.runtime_control_channel_not_connected)),
+            restricted.copy(detail = UiText.Resource(R.string.runtime_capability_no_permission)),
+        )) assertEquals("failed", other.comparisonOutcome(started = false))
+    }
 }
