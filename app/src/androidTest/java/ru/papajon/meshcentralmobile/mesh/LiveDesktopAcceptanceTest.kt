@@ -3,7 +3,10 @@ package ru.papajon.meshcentralmobile.mesh
 import android.graphics.Color
 import android.os.Bundle
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -35,6 +38,13 @@ class LiveDesktopAcceptanceTest : IsolatedControlTest() {
                     val marker = "meshpilot133"
                     check(client.sendUnicodeText(marker) == marker.length * 2)
                     publish("queued")
+                    stage = "wait for focused X11 field"
+                    // The fixture waits up to eight seconds for the X11 entry, independently of KVM.
+                    val matched = withTimeout(12_000) {
+                        withContext(Dispatchers.IO) { read("desktop").getBoolean("matched") }
+                    }
+                    publish(if (matched) "matched" else "timeout")
+                    check(matched)
                 } finally {
                     client.disconnectDesktop()
                 }

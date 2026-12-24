@@ -134,7 +134,7 @@ function enroll(meshes) {
       `MeshName=${AGENT_GROUP}\nMeshType=2\nMeshID=0x${meshHex}\nServerID=${serverId}\nMeshServer=wss://127.0.0.1:19856/agent.ashx\n`, { mode: 0o600 });
 }
 
-async function agent() {
+async function agent(x11 = false) {
   const { agentMeshId } = readJson('groups.json');
   const s = session();
   try {
@@ -144,10 +144,17 @@ async function agent() {
       // Enrollment can precede coreinfo. Keep using the normal readiness deadline.
       const requireCore = process.env.MESH_VERSION === '1.3.3';
       const info = online[0]?.agent;
-      const coreReady = Number.isInteger(info?.ver) &&
+      const coreReady = Number.isInteger(info?.ver) && info.ver >= 0 && typeof info.core === 'string' &&
         /^(?:[A-Z][a-z]{2}  ?[0-9]{1,2} [0-9]{4}, -?[0-9]{1,10}|MeshCore v[0-9]+)$/.test(info?.core);
       if (online.length === 1 && (!requireCore || coreReady)) {
         const node = online[0];
+        if (x11) {
+          if (!clipboard || !requireCore || node._id !== readJson('agent.json').agentNodeId) {
+            throw Error('Unexpected X11 agent');
+          }
+          console.log(`X11 Linux Agent reported version ${info.ver}, core ${info.core}.`);
+          return;
+        }
         if (requireCore) console.log(`Linux Agent reported version ${info.ver}, core ${info.core}.`);
         writeJson('agent.json', {
           agentNodeId: node._id,
@@ -254,9 +261,9 @@ async function access() {
   } finally { owner.close(); }
 }
 
-const commands = { groups, agent, accounts, access, 'ssh-check': sshCheck };
+const commands = { groups, agent, 'x11-agent': () => agent(true), accounts, access, 'ssh-check': sshCheck };
 if (!commands[command] || !mcDir || !stateDir) {
-  console.error('Usage: node provision.cjs groups|agent|accounts|access|ssh-check <mc-dir> <state-dir>');
+  console.error('Usage: node provision.cjs groups|agent|x11-agent|accounts|access|ssh-check <mc-dir> <state-dir>');
   process.exit(2);
 }
 commands[command]().catch(error => {

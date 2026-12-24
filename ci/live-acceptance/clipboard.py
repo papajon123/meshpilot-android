@@ -10,6 +10,7 @@ import subprocess as sp
 import sys
 
 SOCKET = "/run/meshpilot-clipboard/control"
+MARKER = "meshpilot133"
 BASE = "/opt/meshpilot-live-agent"
 SCRIPT = "ci/live-acceptance/clipboard.sh"
 CLASS = "ru.papajon.meshcentralmobile.mesh.LiveClipboardAcceptanceTest"
@@ -43,6 +44,19 @@ def xclip(value=None):
     sp.run(cmd + ["-in"], input=value, check=True, timeout=5)
 
 
+def watch_field(value, focused, pipe):
+    signalled = False
+
+    def changed(*_):
+        nonlocal signalled
+        if not signalled and value.get() == MARKER and focused():
+            with os.fdopen(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK), "wb") as writer:
+                writer.write(b"M")
+            signalled = True
+
+    value.trace_add("write", changed)
+
+
 def desktop_target(channel, agent, desktop):
     # A non-executable text field. The only host commands are single-byte synchronization.
     import tkinter as tk
@@ -52,12 +66,14 @@ def desktop_target(channel, agent, desktop):
     window.geometry(f"{window.winfo_screenwidth()}x{window.winfo_screenheight()}+0+0")
     window.configure(background="red")
     tk.Frame(window, background="blue").place(relx=0.5, relwidth=0.5, relheight=1)
-    field = tk.Entry(window)
+    value = tk.StringVar(window)
+    field = tk.Entry(window, textvariable=value)
     field.place(relx=0.5, rely=0.8, anchor="center")
     window.wait_visibility()
     field.focus_force()
     window.update()
     require(window.focus_get() == field and not field.get(), "input target unavailable")
+    watch_field(value, lambda: window.focus_get() == field, Path(SOCKET).with_name("field"))
     verify_session(agent, desktop)
     channel.sendall(b"R")
     # Keep X events flowing during instrumentation, including the final key releases.
@@ -71,7 +87,7 @@ def desktop_target(channel, agent, desktop):
     require(channel.recv(1) == b"D", "missing desktop result")
     verify_session(agent, desktop)
     require(window.focus_get() == field, "input target lost focus")
-    channel.sendall(b"M" if field.get() == "meshpilot133" else b"E" if not field.get() else b"O")
+    channel.sendall(b"M" if field.get() == MARKER else b"E" if not field.get() else b"O")
     window.destroy()
 
 
@@ -290,8 +306,15 @@ def measure(runner, row, result, channel=None):
     result.status = status
 
 
+def record_x11_agent():
+    result = sp.run(["node", "ci/live-acceptance/provision.cjs", "x11-agent",
+                     Path(os.environ["RUNNER_TEMP"]) / "meshcentral", os.environ["LIVE_STATE"]],
+                    check=True, timeout=60, stdout=sp.PIPE, text=True)
+    report("\n" + result.stdout.strip())
+
+
 def check_desktop(runner, channel):
-    frame = sent = after = "unavailable"
+    frame = sent = delivery = after = "unavailable"
     try:
         channel.sendall(b"K")
         require(channel.recv(1) == b"R", "desktop target unavailable")
@@ -300,18 +323,22 @@ def check_desktop(runner, channel):
                "-e", "desktopComparison", "isolated", runner]
         output = sp.check_output(cmd, timeout=100, text=True, errors="replace", stderr=sp.STDOUT)
         events, terminal = comparison_events(output, "x11-owner", DESKTOP_CLASS)
-        expected = ["x11-owner desktop frame", "x11-owner desktop queued"]
+        expected = ["x11-owner desktop frame", "x11-owner desktop queued", "x11-owner desktop matched"]
         require(terminal is not None, "desktop instrumentation incomplete")
         if events[:1] == expected[:1]:
             frame = "matched"
-        if events == expected:
+        if events[:2] == expected[:2]:
             sent = "queued"
+        if events == expected:
+            delivery = "matched"
+        elif events == expected[:2] + ["x11-owner desktop timeout"]:
+            delivery = "timeout"
         channel.sendall(b"D")
         after = {b"M": "matched", b"E": "empty", b"O": "different"}.get(channel.recv(1), "unavailable")
         require(terminal == "0" and events == expected and after == "matched",
                 "desktop frame or text delivery not verified")
     finally:
-        report(f"\nOwner desktop · frame {frame} · text {sent} · X11 field {after}")
+        report(f"\nOwner desktop · frame {frame} · text {sent} · delivery {delivery} · X11 field {after}")
 
 
 def run_cases(record, pending, runner):
@@ -343,6 +370,7 @@ def run_cases(record, pending, runner):
             for row in CASES[2:]:
                 record(row, channel)
             if os.environ.get("MESH_VERSION") == "1.3.3":
+                record_x11_agent()
                 check_desktop(runner, channel)
 
 

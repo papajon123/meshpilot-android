@@ -10,6 +10,39 @@ from live_acceptance_report import ACCESS, EXPECTED, collect, failure_details, m
 class ReportTest(unittest.TestCase):
     cls, methods = EXPECTED['session']
 
+    def test_require_provenance_only_for_133(self):
+        legacy = {'agentRelease': 'release'}
+        current = dict(legacy, meshcentral='1.3.3', distribution='npm',
+                       coreSource='meshcore.js + modules_meshcore (minifycore=false)',
+                       agentReportedVersion=0, agentCore='Feb 15 2026, -1425611348')
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            (directory / 'device.txt').write_text('fingerprint=device\nwebview=provider\nsdk=35\n')
+            versions, report = directory / 'versions.json', directory / 'results.json'
+            argv = ['report', '--results', path, '--versions', str(versions),
+                    '--summary', str(directory / 'summary.md'), '--report', str(report)]
+
+            def verify(data, expected):
+                versions.write_text(json.dumps(data))
+                with patch('sys.argv', argv), patch('live_acceptance_report.collect', return_value=([], True)):
+                    self.assertEqual(main(), 0 if expected else 1)
+                self.assertEqual(json.loads(report.read_text())['success'], expected)
+
+            for version in ('1.3.1', '1.3.2'):
+                verify(dict(legacy, meshcentral=version), True)
+            verify(current, True)
+            verify(dict(current, agentReportedVersion=12, agentCore='MeshCore v123'), True)
+            for key, invalid in {
+                'distribution': ['tarball'], 'coreSource': ['meshcore.min.js'],
+                'agentReportedVersion': [True, -1, 0.1, '0', 'unknown'],
+                'agentCore': ['unknown', 'MeshCore v', 'MeshCore v' + '1' * 250, 'Feb 15 2026, 123 extra', 123],
+            }.items():
+                with self.subTest(missing=key):
+                    verify({k: v for k, v in current.items() if k != key}, False)
+                for bad in [None, '', 'unavailable', *invalid]:
+                    with self.subTest(key=key, bad=bad):
+                        verify({**current, key: bad}, False)
+
     def event(self, name, code):
         return f'INSTRUMENTATION_STATUS: class={self.cls}\nINSTRUMENTATION_STATUS: test={name}\nINSTRUMENTATION_STATUS_CODE: {code}\n'
 

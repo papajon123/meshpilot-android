@@ -216,6 +216,16 @@ def safe_version(value):
     return text if re.fullmatch(r'[a-zA-Z0-9 ._+:/(),=@\-]{1,250}', text) else 'unavailable'
 
 
+def valid_provenance(data):
+    version = data.get('agentReportedVersion')
+    core = data.get('agentCore')
+    return (data.get('distribution') == 'npm'
+            and data.get('coreSource') == 'meshcore.js + modules_meshcore (minifycore=false)'
+            and type(version) is int and version >= 0 and safe_version(version) != 'unavailable'
+            and isinstance(core, str) and safe_version(core) != 'unavailable'
+            and re.fullmatch(r'[A-Z][a-z]{2}  ?[0-9]{1,2} [0-9]{4}, -?[0-9]{1,10}|MeshCore v[0-9]+', core) is not None)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--results', type=Path, required=True)
@@ -229,6 +239,10 @@ def main():
     versions = {}
     try:
         data = json.loads(args.versions.read_text())
+        if not isinstance(data, dict):
+            raise ValueError('Expected version fields')
+        if data.get('meshcentral') == '1.3.3' and not valid_provenance(data):
+            success = False
         for key in ('meshcentral', 'distribution', 'coreSource', 'agentRelease', 'agentSha384', 'agentReportedVersion', 'agentCore',
                     'node', 'openssh', 'mobileCompanion', 'runnerKernel'):
             if data.get(key) is not None:

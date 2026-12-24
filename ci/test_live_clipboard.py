@@ -1,6 +1,7 @@
 """Only fixed labels enter the summary. Only complete observations count for acceptance."""
 import importlib.util
 import os
+import threading
 import subprocess
 import tempfile
 from pathlib import Path
@@ -11,6 +12,9 @@ path = Path(__file__).parent / "live-acceptance" / "clipboard.py"
 spec = importlib.util.spec_from_file_location("clipboard", path)
 clip = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(clip)
+spec = importlib.util.spec_from_file_location("fixture_service", path.with_name("fixture_service.py"))
+fixture = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fixture)
 
 
 class ClipboardComparisonTest(unittest.TestCase):
@@ -34,9 +38,12 @@ class ClipboardComparisonTest(unittest.TestCase):
         self.cases = [viewer_control, owner_control, viewer, self.output]
 
     def test_desktop_requires_matching_frame_and_independent_field_readback(self):
-        output = (self.output.replace(clip.CLASS, clip.DESKTOP_CLASS)
+        queued = (self.output.replace(clip.CLASS, clip.DESKTOP_CLASS)
                   .replace("read exact", "desktop frame").replace("write acknowledged", "desktop queued"))
+        output = queued.replace("desktop queued\n", "desktop queued\nINSTRUMENTATION_STATUS_CODE: 2\n"
+                                "INSTRUMENTATION_STATUS: comparison=x11-owner desktop matched\n")
         for raw, reply, passed in [
+            (queued, b"M", False), (output.replace("desktop matched", "desktop timeout"), b"M", False),
             (output, b"M", True), (output, b"E", False), (output, b"O", False),
             (output, b"", False), (output * 2, b"M", False), (self.output, b"M", False),
             (output.replace("CODE: 0", "CODE: -2"), b"M", False),
@@ -55,6 +62,36 @@ class ClipboardComparisonTest(unittest.TestCase):
                         clip.check_desktop("runner", channel)
                 self.assertNotIn("untrusted", str(report.call_args_list))
                 adb.assert_called_once()
+
+    def test_only_exact_focused_text_wakes_the_waiter(self):
+        with tempfile.TemporaryDirectory() as root:
+            pipe = Path(root) / "field"
+            os.mkfifo(pipe)
+            with pipe.open("r+b", buffering=0) as reader:
+                value = MagicMock()
+                focused = MagicMock(return_value=True)
+                clip.watch_field(value, focused, pipe)
+                changed = value.trace_add.call_args.args[1]
+
+                def type_text(text):
+                    value.get.return_value = text
+                    changed()
+
+                for text in ("", "meshpilot", "meshpilot133x", "MESHPILOT133"):
+                    type_text(text)
+                    self.assertEqual(fixture.wait_for_field(reader, 0), {"matched": False})
+                focused.return_value = False
+                type_text("meshpilot133")
+                self.assertEqual(fixture.wait_for_field(reader, 0.01), {"matched": False})
+                focused.return_value = True
+                delivery = threading.Timer(0.02, type_text, args=("meshpilot133",))
+                delivery.start()
+                try:
+                    self.assertEqual(fixture.wait_for_field(reader, 1), {"matched": True})
+                finally:
+                    delivery.join()
+                type_text("meshpilot133")
+                self.assertEqual(fixture.wait_for_field(reader, 0), {"matched": False})
 
     def test_require_complete_comparison(self):
         self.assertTrue(clip.accepted(self.rows))
@@ -130,10 +167,11 @@ class ClipboardComparisonTest(unittest.TestCase):
 
     def test_new_target_runs_desktop_even_after_confirmed_local_stops(self):
         local = lambda raw: raw.replace("write denied", "write local-restricted").replace("CODE: 0", "CODE: -2")
-        with patch.object(clip, "check_desktop") as check:
+        with patch.object(clip, "check_desktop") as check, patch.object(clip, "record_x11_agent") as core:
             rows, count = self.exercise(outputs={0: local, 2: local}, version="1.3.3")
             self.assertEqual(count, 4)
             self.assertIn("local-restricted", rows[2])
+            core.assert_called_once()
             check.assert_called_once()
 
     def test_synthetic_complete_comparison(self):
