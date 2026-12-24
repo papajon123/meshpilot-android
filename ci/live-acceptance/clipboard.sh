@@ -4,7 +4,7 @@ set -euo pipefail
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test "${RUNNER_OS:-}" = Linux
 test "${LIVE_SUITE:-}" = clipboard-x11
-test "${MESH_VERSION:-}" = 1.3.2
+python3 ci/live-acceptance/verify_package.py "$LIVE_SUITE" "$MESH_VERSION" >/dev/null
 base=/opt/meshpilot-live-agent
 runtime=/run/meshpilot-clipboard
 namespace=/run/netns/mpclip
@@ -47,20 +47,24 @@ start_control() {
 
 bootstrap() {
   local state=$LIVE_STATE mc=$RUNNER_TEMP/meshcentral
-  node ci/live-acceptance/provision.cjs agent "$mc" "$state"
+  node ci/live-acceptance/provision.cjs agent "$mc" "$state" | tee -a "$GITHUB_STEP_SUMMARY"
+  # Inherit mpagent on the runner's private control socket and one-shot field signal.
+  sudo install -d -o "$(id -un)" -g mpagent -m 2750 "$runtime"
+  if [[ $MESH_VERSION == 1.3.3 ]]; then mkfifo -m 620 "$runtime/field"; fi
   python3 -c '
 import json, sys
 from pathlib import Path
 root = Path(sys.argv[1])
 access = json.loads((root / "access.json").read_text())
 access["node"] = json.loads((root / "agent.json").read_text())["agentNodeId"]
-(root / "fixture-config.json").write_text(json.dumps({"access":access}))
-' "$state"
+config = {"access": access}
+if sys.argv[2] == "1.3.3":
+    config["desktopPipe"] = sys.argv[3]
+(root / "fixture-config.json").write_text(json.dumps(config))
+' "$state" "$MESH_VERSION" "$runtime/field"
   sudo systemd-run --quiet --collect --service-type=exec --unit=mpclip-fixture -p User="$(id -un)" \
     /usr/bin/python3 -I "$PWD/ci/live-acceptance/fixture_service.py" --config "$state/fixture-config.json"
   timeout 30 curl --silent --fail --retry-connrefused --retry 15 --retry-delay 1 -o /dev/null http://127.0.0.1:19857/access
-  # Inherit mpagent on the runner's private control socket.
-  sudo install -d -o "$(id -un)" -g mpagent -m 2750 "$runtime"
 }
 
 # Keep a sibling hard link as proof of ownership across workflow steps. ln -T
@@ -89,7 +93,9 @@ desktop() {
   sudo systemctl stop mpclip-control
   [[ ! -e "$xorg" && ! -L "$xorg" && ! -e "$entry" && ! -L "$entry" ]]
   if systemctl is-active --quiet display-manager; then return 1; fi
-  sudo DEBIAN_FRONTEND=noninteractive apt-get -qy install --no-install-recommends \
+  local extras=()
+  if [[ $MESH_VERSION == 1.3.3 ]]; then extras=(python3-tk libxtst6); fi
+  sudo DEBIAN_FRONTEND=noninteractive apt-get -qy install --no-install-recommends "${extras[@]}" \
     lightdm xserver-xorg-core xserver-xorg-video-dummy xclip openbox xauth dbus-x11 fonts-dejavu-core
   sudo systemctl stop lightdm
   publish_file ci/live-acceptance/xorg.conf "$xorg"

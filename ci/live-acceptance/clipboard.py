@@ -10,9 +10,11 @@ import subprocess as sp
 import sys
 
 SOCKET = "/run/meshpilot-clipboard/control"
+MARKER = "meshpilot133"
 BASE = "/opt/meshpilot-live-agent"
 SCRIPT = "ci/live-acceptance/clipboard.sh"
 CLASS = "ru.papajon.meshcentralmobile.mesh.LiveClipboardAcceptanceTest"
+DESKTOP_CLASS = "ru.papajon.meshcentralmobile.mesh.LiveDesktopAcceptanceTest"
 FAILURES = {"denied", "rejected", "failed"}
 READS = FAILURES | {"timeout", "exact", "empty", "missing", "different"}
 WRITES = FAILURES | {"unconfirmed", "acknowledged"}
@@ -42,6 +44,53 @@ def xclip(value=None):
     sp.run(cmd + ["-in"], input=value, check=True, timeout=5)
 
 
+def watch_field(value, focused, pipe):
+    signalled = False
+
+    def changed(*_):
+        nonlocal signalled
+        if not signalled and value.get() == MARKER and focused():
+            with os.fdopen(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK), "wb") as writer:
+                writer.write(b"M")
+            signalled = True
+
+    value.trace_add("write", changed)
+
+
+def desktop_target(channel, agent, desktop):
+    # A non-executable text field. The only host commands are single-byte synchronization.
+    import tkinter as tk
+
+    window = tk.Tk()
+    window.overrideredirect(True)
+    window.geometry(f"{window.winfo_screenwidth()}x{window.winfo_screenheight()}+0+0")
+    window.configure(background="red")
+    tk.Frame(window, background="blue").place(relx=0.5, relwidth=0.5, relheight=1)
+    value = tk.StringVar(window)
+    field = tk.Entry(window, textvariable=value)
+    field.place(relx=0.5, rely=0.8, anchor="center")
+    window.wait_visibility()
+    field.focus_force()
+    window.update()
+    require(window.focus_get() == field and not field.get(), "input target unavailable")
+    watch_field(value, lambda: window.focus_get() == field, Path(SOCKET).with_name("field"))
+    verify_session(agent, desktop)
+    channel.sendall(b"R")
+    # Keep X events flowing during instrumentation, including the final key releases.
+    def done(sock, _):
+        window.deletefilehandler(sock)
+        window.after(1000, window.quit)
+
+    window.createfilehandler(channel, tk.READABLE, done)
+    window.after(120000, window.quit)
+    window.mainloop()
+    require(channel.recv(1) == b"D", "missing desktop result")
+    verify_session(agent, desktop)
+    require(window.focus_get() == field, "input target lost focus")
+    channel.sendall(b"M" if field.get() == MARKER else b"E" if not field.get() else b"O")
+    window.destroy()
+
+
 def session():
     # This process is the X session, launched by LightDM as the locked synthetic user.
     with socket.socket(socket.AF_UNIX) as channel:
@@ -61,7 +110,9 @@ def session():
                 actual = xclip()
                 verify_session(agent, desktop)
                 channel.sendall(b"W" if actual == target else b"S" if actual == seed else b"O")
-            channel.recv(1)  # Keep the session alive until the host has the last result.
+            if channel.recv(1) == b"K":
+                desktop_target(channel, agent, desktop)
+                channel.recv(1)  # Keep the session alive until the host has the last result.
         finally:
             agent.terminate()
             desktop.terminate()
@@ -88,10 +139,10 @@ def statuses(output, key):
     return re.findall(rf"^INSTRUMENTATION_STATUS: {key}=(.*)$", output, re.M)
 
 
-def comparison_events(output, row):
+def comparison_events(output, row, test_class=CLASS):
     """Return closed observations and a test code only if the runner also finished in order."""
     display, role = row.split("-")
-    identity = {"class": CLASS, "test": display + role.title()}
+    identity = {"class": test_class, "test": display + role.title()}
     events = []
     offset = 0
     for match in re.finditer(r"^INSTRUMENTATION_STATUS_CODE: (.*)\n", output, re.M):
@@ -203,6 +254,9 @@ class Observation:
     status: str = "skipped"
 
     def publish(self, row):
+        if row == CASES[0]:
+            report("\n| Session and rights | Seed | Android read | Android write | xclip after | Evidence |\n"
+                   "| --- | --- | --- | --- | --- | --- |")
         report(f"| {row} | {self.seed} | {self.read} | {self.write} | {self.after} | {self.status} |")
 
 
@@ -252,7 +306,42 @@ def measure(runner, row, result, channel=None):
     result.status = status
 
 
-def run_cases(record, pending):
+def record_x11_agent():
+    result = sp.run(["node", "ci/live-acceptance/provision.cjs", "x11-agent",
+                     Path(os.environ["RUNNER_TEMP"]) / "meshcentral", os.environ["LIVE_STATE"]],
+                    check=True, timeout=60, stdout=sp.PIPE, text=True)
+    report("\n" + result.stdout.strip())
+
+
+def check_desktop(runner, channel):
+    frame = sent = delivery = after = "unavailable"
+    try:
+        channel.sendall(b"K")
+        require(channel.recv(1) == b"R", "desktop target unavailable")
+        cmd = ["adb", "shell", "am", "instrument", "-w", "-r", "-e", "class",
+               f"{DESKTOP_CLASS}#x11Owner", "-e", "liveAccess", "isolated",
+               "-e", "desktopComparison", "isolated", runner]
+        output = sp.check_output(cmd, timeout=100, text=True, errors="replace", stderr=sp.STDOUT)
+        events, terminal = comparison_events(output, "x11-owner", DESKTOP_CLASS)
+        expected = ["x11-owner desktop frame", "x11-owner desktop queued", "x11-owner desktop matched"]
+        require(terminal is not None, "desktop instrumentation incomplete")
+        if events[:1] == expected[:1]:
+            frame = "matched"
+        if events[:2] == expected[:2]:
+            sent = "queued"
+        if events == expected:
+            delivery = "matched"
+        elif events == expected[:2] + ["x11-owner desktop timeout"]:
+            delivery = "timeout"
+        channel.sendall(b"D")
+        after = {b"M": "matched", b"E": "empty", b"O": "different"}.get(channel.recv(1), "unavailable")
+        require(terminal == "0" and events == expected and after == "matched",
+                "desktop frame or text delivery not verified")
+    finally:
+        report(f"\nOwner desktop · frame {frame} · text {sent} · delivery {delivery} · X11 field {after}")
+
+
+def run_cases(record, pending, runner):
     pending["headless-viewer"].status = "Android API 35 unavailable"
     require(sp.check_output(["adb", "shell", "getprop", "ro.build.version.sdk"], timeout=10).strip() == b"35",
             "expected Android API 35")
@@ -280,6 +369,9 @@ def run_cases(record, pending):
             require(uid == pwd.getpwnam("mpagent").pw_uid, "unexpected session user")
             for row in CASES[2:]:
                 record(row, channel)
+            if os.environ.get("MESH_VERSION") == "1.3.3":
+                record_x11_agent()
+                check_desktop(runner, channel)
 
 
 def compare(runner):
@@ -297,15 +389,15 @@ def compare(runner):
         if result.status == "complete":
             rows[row] = [result.read, result.write, result.after]
 
-    report("### Clipboard comparison · Android API 35 · MeshCentral 1.3.2\n\n"
-           "| Session and rights | Seed | Android read | Android write | xclip after | Evidence |\n"
-           "| --- | --- | --- | --- | --- | --- |")
+    version = os.environ.get("MESH_VERSION")
+    require(version in ("1.3.2", "1.3.3"), "unexpected clipboard version")
+    report(f"### Clipboard comparison · Android API 35 · MeshCentral {version}\n")
     try:
         if runner == "--setup-failed":
             for result in pending.values():
                 result.status = "adb setup failed"
             raise RuntimeError("adb setup failed")
-        run_cases(record, pending)
+        run_cases(record, pending, runner)
     finally:
         for row, result in pending.items():
             result.publish(row)

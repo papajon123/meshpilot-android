@@ -5,9 +5,12 @@ bodies, credentials or raw URLs are logged. No root privileges are required.
 """
 import argparse
 import base64
+from contextlib import nullcontext
 import hmac
 import http.server
 import json
+import os
+import select
 import time
 
 LIVE_PORT = 19857
@@ -59,7 +62,12 @@ def current_code(secret):
     return {"code": f"{value % 1000000:06d}"}
 
 
-def live_handler(config):
+def wait_for_field(pipe, timeout=8):
+    ready, _, _ = select.select([pipe], [], [], timeout)
+    return {"matched": bool(ready) and pipe.read(1) == b"M"}
+
+
+def live_handler(config, desktop_pipe=None):
     if "access" in config:
         access = config["access"]
         seeds = access.pop("authenticators")
@@ -68,6 +76,9 @@ def live_handler(config):
             ("GET", "/ordinary"): lambda: current_code(seeds["ordinary"]),
             ("GET", "/trusted"): lambda: current_code(seeds["trusted"]),
         }
+        if desktop_pipe is not None:
+            os.set_blocking(desktop_pipe.fileno(), False)
+            routes["GET", "/desktop"] = lambda: wait_for_field(desktop_pipe)
     else:
         routes = {("GET", "/fixture"): lambda: config["liveFixture"]}
 
@@ -89,7 +100,9 @@ def main():
     args = parser.parse_args()
     with open(args.config, encoding="utf-8") as handle:
         config = json.load(handle)
-    with ThreadingHttp(("127.0.0.1", LIVE_PORT), live_handler(config)) as server:
+    # Keep the FIFO open before typing starts, even if delivery precedes the GET.
+    field = open(config["desktopPipe"], "r+b", buffering=0) if "desktopPipe" in config else nullcontext()
+    with field as pipe, ThreadingHttp(("127.0.0.1", LIVE_PORT), live_handler(config, pipe)) as server:
         log("Fixture service listening on loopback")
         server.serve_forever()
 

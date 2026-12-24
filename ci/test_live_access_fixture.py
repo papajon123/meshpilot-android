@@ -1,6 +1,8 @@
 """Contract for the disposable runner's loopback bootstrap."""
 import importlib.util
+import os
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -12,8 +14,8 @@ spec.loader.exec_module(fixture)
 
 
 class AccessFixtureTest(unittest.TestCase):
-    def routes(self, config):
-        handler = fixture.live_handler(config)
+    def routes(self, config, pipe=None):
+        handler = fixture.live_handler(config, pipe)
         with patch.object(handler, 'dispatch') as dispatch:
             handler.do_GET(handler.__new__(handler))
         return dispatch.call_args.args[0]
@@ -35,3 +37,13 @@ class AccessFixtureTest(unittest.TestCase):
         routes = self.routes({'liveFixture': {'ordinary': True}})
         self.assertEqual(set(routes), {('GET', '/fixture')})
         self.assertEqual(routes['GET', '/fixture'](), {'ordinary': True})
+
+    def test_desktop_signal_before_request_never_exposes_pipe_or_text(self):
+        with tempfile.TemporaryDirectory() as root:
+            pipe = Path(root) / 'field'
+            os.mkfifo(pipe)
+            with pipe.open('r+b', buffering=0) as reader:
+                routes = self.routes({'access': {'authenticators': {}}, 'desktopPipe': str(pipe)}, reader)
+                self.assertEqual(routes['GET', '/access'](), {})
+                pipe.write_bytes(b'M')
+                self.assertEqual(routes['GET', '/desktop'](), {'matched': True})
