@@ -46,12 +46,15 @@ start_control() {
 }
 
 bootstrap() {
-  local state=$LIVE_STATE mc=$RUNNER_TEMP/meshcentral
+  local state=$LIVE_STATE mc=$RUNNER_TEMP/meshcentral name
   node ci/live-acceptance/provision.cjs agent "$mc" "$state" | tee -a "$GITHUB_STEP_SUMMARY"
   # Inherit mpagent on the runner's private control socket and one-shot field signals.
   sudo install -d -o "$(id -un)" -g mpagent -m 2750 "$runtime"
   if [[ $MESH_VERSION == 1.3.3 ]]; then
-    mkfifo -m 620 "$runtime"/{desktop,keys,unicode,reference-desktop,reference-keys,reference-unicode}
+    for name in {,reference-}{desktop,keys,unicode}; do
+      mkfifo -m 620 "$runtime/$name"
+      mkfifo -m 640 "$runtime/ready-$name"
+    done
   fi
   python3 -c '
 import json, sys

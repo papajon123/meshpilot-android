@@ -28,7 +28,7 @@ class LiveDesktopAcceptanceTest : IsolatedControlTest() {
                 stage = "receive desktop marker"
                 client.connectDesktop(device)
                 try {
-                    client.desktopState.first { state ->
+                    val original = client.desktopState.first { state ->
                         val frame = state.framebuffer ?: return@first false
                         if (state.device?.nodeId != device.nodeId || !state.hasFrame || state.frameVersion <= 0L) {
                             return@first false
@@ -40,8 +40,17 @@ class LiveDesktopAcceptanceTest : IsolatedControlTest() {
                             Color.red(right) < 80 && Color.green(right) < 80 && Color.blue(right) > 180
                     }
                     publish(mode, "frame")
+                    stage = "check empty focused X11 field"
+                    val ready = withContext(Dispatchers.IO) { read("ready-$mode").getBoolean("ready") }
+                    if (!ready) publish(mode, "target-unavailable")
+                    check(ready)
                     stage = "send desktop text"
-                    check(client.desktopState.value.inputEnabled)
+                    fun checkConnection() {
+                        val connected = client.desktopState.value.sameInputSession(original)
+                        if (!connected) publish(mode, "disconnected")
+                        check(connected)
+                    }
+                    checkConnection()
                     if (mode == "keys") {
                         for (char in marker) {
                             val key = char.uppercaseChar().code
@@ -57,6 +66,7 @@ class LiveDesktopAcceptanceTest : IsolatedControlTest() {
                     val matched = withTimeout(12_000) {
                         withContext(Dispatchers.IO) { read(mode).getBoolean("matched") }
                     }
+                    checkConnection()
                     publish(mode, if (matched) "matched" else "timeout")
                     check(matched)
                 } finally {
@@ -72,3 +82,9 @@ class LiveDesktopAcceptanceTest : IsolatedControlTest() {
         })
     }
 }
+
+// openRelay clears the framebuffer even when the node and retry count stay the same.
+// A fixed-size X11 display keeps the same bitmap across ordinary frame updates.
+internal fun RemoteDesktopState.sameInputSession(original: RemoteDesktopState): Boolean =
+    original.inputEnabled && inputEnabled && device?.nodeId == original.device?.nodeId &&
+        original.hasFrame && hasFrame && framebuffer === original.framebuffer && attempt == original.attempt

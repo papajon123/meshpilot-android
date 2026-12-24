@@ -26,16 +26,20 @@ display and Linux Agent serve all input trials.
    counts must match. Destroy this entry and start each subsequent trial with
    a new empty, focused entry and an independent one-shot signal.
 2. Compare the owner using MeshCentral and MeshPilot in pairs. `desktop` sends
-   the original ASCII marker as Unicode key events, `unicode` sends non-ASCII
+   ASCII as Unicode key events, `unicode` sends non-ASCII
    BMP characters, and `keys` sends ordinary key down/up pairs separately.
    The reference runs the pinned npm package's unmodified web desktop and
    relay scripts under Node with a minimal canvas adapter. It waits for a
    tile before calling `SendStringUnicode` or `SendKeyMsgKC`. It does not
    render the image or automate the web interface. MeshPilot must decode the
-   red/blue pattern before sending each input.
+   red/blue pattern before sending each input. After the tile or frame, each
+   client asks the session to verify that the entry is still empty and focused.
+   MeshPilot keeps its original markers. The reference uses different text of
+   the same length and character classes so late input cannot satisfy its peer.
 3. Keep each connection open for up to eight seconds for a focused exact match.
    Independently read the entry after the client exits and a one-second drain.
-   A timeout, mismatch, focus loss or failed control fails the job. Continue
+   A timeout, mismatch, focus loss, reconnect, failed control or nonzero test
+   status fails the trial even when the final entry matches. Continue
    subsequent trials after a completed negative result. Report only fixed
    outcomes and entry-local press, release and focus counts. Initial focus
    acquisition precedes counting. Setup events such as modifier releases can

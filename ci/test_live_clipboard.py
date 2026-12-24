@@ -44,6 +44,7 @@ class ClipboardComparisonTest(unittest.TestCase):
                                 "INSTRUMENTATION_STATUS: comparison=x11-owner desktop matched\n")
         for raw, reply, passed in [
             (queued, b"M", False), (output.replace("desktop matched", "desktop timeout"), b"M", False),
+            (output.replace("desktop matched", "desktop disconnected"), b"M", False),
             (output, b"M", True), (output, b"E", False), (output, b"O", False),
             (output, b"", False), (output * 2, b"M", False), (self.output, b"M", False),
             (output.replace("CODE: 0", "CODE: -2"), b"M", False),
@@ -87,8 +88,73 @@ class ClipboardComparisonTest(unittest.TestCase):
                 modes = ["desktop", "unicode", "keys"]
                 self.assertEqual([call.args[1] for call in android.call_args_list], modes)
                 self.assertEqual([call.args[0] for call in reference.call_args_list], modes)
+                results = [call.args[0] for call in report.call_args_list if call.args[0].startswith("Result ·")]
+                self.assertEqual(len(results), len(clip.TRIALS))
+                self.assertEqual(all(line.endswith("PASS") for line in results), failed is None)
                 for _, _, marker in clip.TRIALS.values():
                     self.assertNotIn(marker, str(report.call_args_list))
+
+    def test_late_reference_input_in_new_android_field_cannot_signal_or_match(self):
+        for first, second in [(b"R", b"K"), (b"B", b"U"), (b"C", b"P")]:
+            previous, expected = (clip.TRIALS[tag][2] for tag in (first, second))
+            with self.subTest(mode=clip.TRIALS[second][1]), tempfile.TemporaryDirectory() as root:
+                self.assertEqual(len(previous), len(expected))
+                for a, b in zip(previous, expected):
+                    self.assertEqual((a.isascii(), a.islower(), a.isdigit()),
+                                     (b.isascii(), b.islower(), b.isdigit()))
+                pipe = Path(root) / "reply"
+                os.mkfifo(pipe)
+                value = MagicMock()
+                with pipe.open("r+b", buffering=0) as reader:
+                    clip.watch_field(value, lambda: True, pipe, expected)
+                    changed = value.trace_add.call_args.args[1]
+                    value.get.return_value = previous
+                    changed()
+                    self.assertFalse(fixture.wait_for_field(reader, 0)["matched"])
+                    self.assertNotEqual(previous, expected)
+                    value.get.return_value = expected
+                    changed()
+                    self.assertTrue(fixture.wait_for_field(reader, 0)["matched"])
+
+    def test_pre_send_check_refuses_dirty_unfocused_or_refocused_entry(self):
+        for text, focus, lost, ready in [("", True, 0, True), ("late", True, 0, False),
+                                         ("", False, 1, False), ("", True, 1, False)]:
+            with self.subTest(ready=ready, focus=focus, lost=lost), tempfile.TemporaryDirectory() as root:
+                pipe = Path(root) / "reply"
+                request = Path(root) / "ready"
+                os.mkfifo(pipe)
+                os.mkfifo(request)
+                value = MagicMock()
+                value.get.return_value = text
+                with pipe.open("r+b", buffering=0) as reader, request.open("r+b", buffering=0) as writer:
+                    def respond():
+                        if writer.read(1) == b"?":
+                            clip.arm_field(value, lambda: focus, pipe, clip.MARKER, lost)
+
+                    responder = threading.Thread(target=respond, daemon=True)
+                    responder.start()
+                    self.assertEqual(fixture.prepare_field(writer, reader), {"ready": ready})
+                    responder.join(timeout=1)
+                    self.assertFalse(responder.is_alive())
+                    self.assertEqual(value.trace_add.called, ready)
+
+    def test_failed_instrumentation_with_matching_field_is_explicit(self):
+        raw = (self.output.replace(clip.CLASS, clip.DESKTOP_CLASS)
+               .replace("read exact", "desktop frame").replace("write acknowledged", "desktop queued\n"
+                        "INSTRUMENTATION_STATUS_CODE: 2\nINSTRUMENTATION_STATUS: comparison=x11-owner desktop matched"))
+        for result, label in [(raw.replace("CODE: 0", "CODE: -2"), "instrumentation -2"),
+                              (subprocess.CalledProcessError(1, "untrusted", raw), "adb 1")]:
+            channel = MagicMock()
+            channel.recv.side_effect = [b"R", clip.FIELD.pack(b"K", b"M", 12, 12, 0, 0)]
+            with (patch.object(clip, "TRIALS", {b"K": clip.TRIALS[b"K"]}),
+                  patch.object(clip.sp, "check_output", side_effect=[result]), patch.object(clip, "report") as report):
+                with self.assertRaises(RuntimeError):
+                    clip.check_desktop("runner", channel)
+                messages = str(report.call_args_list)
+                self.assertIn("X11 field matched", messages)
+                self.assertIn(label, messages)
+                self.assertIn("MeshPilot · desktop · FAIL", messages)
+                self.assertNotIn("untrusted", messages)
 
     def test_wrong_or_incomplete_readback_cannot_satisfy_another_trial(self):
         for data in [clip.FIELD.pack(b"R", b"M", 12, 12, 0, 0), b"K", b""]:

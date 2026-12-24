@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 async function reference(pkg, WebSocket, session, node, mode, stage) {
-  const marker = { desktop: 'meshpilot133', keys: 'keypilot133', unicode: 'éж' }[mode];
+  const marker = { desktop: 'webclient247', keys: 'keyboard247', unicode: 'àя' }[mode];
   if (!marker || !node) throw Error();
   stage('control');
   const control = session();
@@ -58,6 +58,10 @@ async function reference(pkg, WebSocket, session, node, mode, stage) {
     relay.Start(node);
     await tile;
     if (relay.State !== 3 || !desktop.tilesReceived) throw Error();
+    stage('target');
+    const target = await fetch('http://127.0.0.1:19857/ready-reference-' + mode,
+      { redirect: 'error', signal: AbortSignal.timeout(8000) });
+    if (!target.ok || (await target.json()).ready !== true || relay.State !== 3) throw Error();
     stage('send');
     const before = queued;
     if (mode === 'keys') {

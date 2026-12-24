@@ -62,6 +62,12 @@ def current_code(secret):
     return {"code": f"{value % 1000000:06d}"}
 
 
+def prepare_field(request, pipe):
+    request.write(b"?")
+    ready, _, _ = select.select([pipe], [], [], 5)
+    return {"ready": bool(ready) and pipe.read(1) == b"R"}
+
+
 def wait_for_field(pipe, timeout=8):
     ready, _, _ = select.select([pipe], [], [], timeout)
     return {"matched": bool(ready) and pipe.read(1) == b"M"}
@@ -76,8 +82,9 @@ def live_handler(config, desktop_pipes=None):
             ("GET", "/ordinary"): lambda: current_code(seeds["ordinary"]),
             ("GET", "/trusted"): lambda: current_code(seeds["trusted"]),
         }
-        for name, pipe in (desktop_pipes or {}).items():
+        for name, (request, pipe) in (desktop_pipes or {}).items():
             os.set_blocking(pipe.fileno(), False)
+            routes["GET", "/ready-" + name] = lambda req=request, pipe=pipe: prepare_field(req, pipe)
             routes["GET", "/" + name] = lambda pipe=pipe: wait_for_field(pipe)
     else:
         routes = {("GET", "/fixture"): lambda: config["liveFixture"]}
@@ -108,7 +115,9 @@ def main():
                 for mode in ("desktop", "keys", "unicode"):
                     name = prefix + mode
                     path = os.path.join(config["desktopDir"], name)
-                    pipes[name] = stack.enter_context(open(path, "r+b", buffering=0))
+                    request = os.path.join(config["desktopDir"], "ready-" + name)
+                    pipes[name] = (stack.enter_context(open(request, "r+b", buffering=0)),
+                                   stack.enter_context(open(path, "r+b", buffering=0)))
         with ThreadingHttp(("127.0.0.1", LIVE_PORT), live_handler(config, pipes)) as server:
             log("Fixture service listening on loopback")
             server.serve_forever()

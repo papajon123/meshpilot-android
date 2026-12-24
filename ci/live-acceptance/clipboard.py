@@ -44,28 +44,41 @@ def xclip(value=None):
     sp.run(cmd + ["-in"], input=value, check=True, timeout=5)
 
 
+def signal_field(pipe, signal):
+    with os.fdopen(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK), "wb") as writer:
+        writer.write(signal)
+
+
+def arm_field(value, focused, pipe, marker, lost):
+    # The client requests this check after receiving the tile, immediately before sending.
+    if value.get() or not focused() or lost:
+        signal_field(pipe, b"F")
+        return
+    watch_field(value, focused, pipe, marker)
+    signal_field(pipe, b"R")
+
+
 def watch_field(value, focused, pipe, marker=MARKER):
     signalled = False
 
     def changed(*_):
         nonlocal signalled
         if not signalled and value.get() == marker and focused():
-            with os.fdopen(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK), "wb") as writer:
-                writer.write(b"M")
+            signal_field(pipe, b"M")
             signalled = True
 
     value.trace_add("write", changed)
 
 
-# New widget and independent one-shot pipe per remote trial. Keep the original
-# marker on the Unicode path and probe non-ASCII BMP characters separately.
+# Keep MeshPilot's original probes. A late reference send must never match the
+# next widget, even if it arrives after the new client's readiness check.
 TRIALS = {
     b"L": ("XTEST", "local", "probe137"),
-    b"R": ("MeshCentral", "desktop", MARKER),
+    b"R": ("MeshCentral", "desktop", "webclient247"),
     b"K": ("MeshPilot", "desktop", MARKER),
-    b"B": ("MeshCentral", "unicode", "éж"),
+    b"B": ("MeshCentral", "unicode", "àя"),
     b"U": ("MeshPilot", "unicode", "éж"),
-    b"C": ("MeshCentral", "keys", "keypilot133"),
+    b"C": ("MeshCentral", "keys", "keyboard247"),
     b"P": ("MeshPilot", "keys", "keypilot133"),
 }
 FIELD = struct.Struct("!ccIIII")
@@ -114,8 +127,11 @@ def desktop_target(channel, agent, desktop, trial):
     # Bind only the synthetic entry. Never collect key codes or window identities.
     for index, event in enumerate(("KeyPress", "KeyRelease", "FocusIn", "FocusOut")):
         field.bind(f"<{event}>", lambda _, i=index: count(i))
+    request = None
     if mode == "local":
         try:
+            window.update()
+            require(focused() and not field.get() and not counts[3], "local target unavailable")
             inject_local(marker)
         except Exception:
             channel.sendall(b"F")
@@ -123,7 +139,16 @@ def desktop_target(channel, agent, desktop, trial):
             channel.sendall(b"R")
     else:
         name = "reference-" + mode if client == "MeshCentral" else mode
-        watch_field(value, focused, Path(SOCKET).with_name(name), marker)
+        pipe = Path(SOCKET).with_name(name)
+        request = os.open(pipe.with_name("ready-" + name), os.O_RDONLY | os.O_NONBLOCK)
+
+        def prepare(fd, _):
+            window.deletefilehandler(fd)
+            if os.read(fd, 1) == b"?":
+                # Process any pending focus and input events before arming the trace.
+                window.after_idle(lambda: arm_field(value, focused, pipe, marker, counts[3]))
+
+        window.createfilehandler(request, tk.READABLE, prepare)
         channel.sendall(b"R")
 
     def done(sock, _):
@@ -134,6 +159,9 @@ def desktop_target(channel, agent, desktop, trial):
     deadline = window.after(120000, window.quit)
     window.mainloop()
     window.after_cancel(deadline)
+    if request is not None:
+        window.deletefilehandler(request)
+        os.close(request)
     require(channel.recv(1) == b"D", "missing desktop result")
     verify_session(agent, desktop)
     window.update()
@@ -392,7 +420,13 @@ def android_input(runner, mode):
     cmd = ["adb", "shell", "am", "instrument", "-w", "-r", "-e", "class",
            f"{DESKTOP_CLASS}#x11Owner", "-e", "liveAccess", "isolated",
            "-e", "desktopComparison", "isolated", "-e", "inputMode", mode, runner]
-    output = sp.check_output(cmd, timeout=100, text=True, errors="replace", stderr=sp.STDOUT)
+    adb_code = 0
+    try:
+        output = sp.check_output(cmd, timeout=100, text=True, errors="replace", stderr=sp.STDOUT)
+    except sp.CalledProcessError as error:
+        # A complete terminal bundle still permits independent field readback.
+        adb_code = error.returncode
+        output = error.output or ""
     events, terminal = comparison_events(output, "x11-owner", DESKTOP_CLASS)
     expected = [f"x11-owner {mode} {event}" for event in ("frame", "queued", "matched")]
     frame = "matched" if events[:1] == expected[:1] else "unavailable"
@@ -402,9 +436,15 @@ def android_input(runner, mode):
         delivery = "matched"
     elif events == expected[:2] + [f"x11-owner {mode} timeout"]:
         delivery = "timeout"
-    report(f"frame {frame} · text {sent} · delivery {delivery}")
+    elif events in (expected[:1] + [f"x11-owner {mode} disconnected"],
+                    expected[:2] + [f"x11-owner {mode} disconnected"]):
+        delivery = "disconnected"
+    elif events == expected[:1] + [f"x11-owner {mode} target-unavailable"]:
+        delivery = "target unavailable"
+    report(f"frame {frame} · text {sent} · delivery {delivery}"
+           f" · instrumentation {terminal or 'incomplete'} · adb {adb_code}")
     require(terminal is not None, "desktop instrumentation incomplete")
-    return terminal == "0" and events == expected
+    return adb_code == 0 and terminal == "0" and events == expected
 
 
 def reference_input(mode):
@@ -416,12 +456,12 @@ def reference_input(mode):
         report("reference process timeout")
         return False
     outcome = result.stdout.strip()
-    if outcome not in ("control", "cookies", "modules", "relay", "tile", "send", "delivery",
+    if outcome not in ("control", "cookies", "modules", "relay", "tile", "target", "send", "delivery",
                        "tile received · text queued · delivery timeout",
                        "tile received · text queued · delivery matched"):
         outcome = "unknown"
     if result.returncode:
-        report(f"reference failed at {outcome}")
+        report(f"reference exit {result.returncode} · {outcome}")
         return False
     report(outcome)
     return outcome == "tile received · text queued · delivery matched"
@@ -431,19 +471,24 @@ def check_desktop(runner, channel):
     passed = True
     for trial, (client, mode, _) in TRIALS.items():
         report(f"\nOwner desktop · {client} · {mode}")
-        channel.sendall(trial)
-        ready = channel.recv(1)
-        require(ready == b"R" or (trial == b"L" and ready == b"F"), "desktop target unavailable")
-        if client == "XTEST":
-            delivered = ready == b"R"
-            report("injected" if delivered else "XTEST injection failed")
-        elif client == "MeshCentral":
-            delivered = reference_input(mode)
-        else:
-            delivered = android_input(runner, mode)
-        channel.sendall(b"D")
-        matched = field_result(channel, trial)
-        passed = passed and delivered and matched
+        verdict = "INCOMPLETE"
+        try:
+            channel.sendall(trial)
+            ready = channel.recv(1)
+            require(ready == b"R" or (trial == b"L" and ready == b"F"), "desktop target unavailable")
+            if client == "XTEST":
+                delivered = ready == b"R"
+                report("injected" if delivered else "XTEST injection failed")
+            elif client == "MeshCentral":
+                delivered = reference_input(mode)
+            else:
+                delivered = android_input(runner, mode)
+            channel.sendall(b"D")
+            matched = field_result(channel, trial)
+            verdict = "PASS" if delivered and matched else "FAIL"
+            passed = passed and delivered and matched
+        finally:
+            report(f"Result · {client} · {mode} · {verdict}")
     require(passed, "desktop control, frame or text delivery not verified")
 
 
