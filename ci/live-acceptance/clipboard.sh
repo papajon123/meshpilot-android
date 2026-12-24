@@ -46,11 +46,16 @@ start_control() {
 }
 
 bootstrap() {
-  local state=$LIVE_STATE mc=$RUNNER_TEMP/meshcentral
+  local state=$LIVE_STATE mc=$RUNNER_TEMP/meshcentral name
   node ci/live-acceptance/provision.cjs agent "$mc" "$state" | tee -a "$GITHUB_STEP_SUMMARY"
-  # Inherit mpagent on the runner's private control socket and one-shot field signal.
+  # Inherit mpagent on the runner's private control socket and one-shot field signals.
   sudo install -d -o "$(id -un)" -g mpagent -m 2750 "$runtime"
-  if [[ $MESH_VERSION == 1.3.3 ]]; then mkfifo -m 620 "$runtime/field"; fi
+  if [[ $MESH_VERSION == 1.3.3 ]]; then
+    for name in {,reference-}{desktop,keys,unicode}; do
+      mkfifo -m 620 "$runtime/$name"
+      mkfifo -m 640 "$runtime/ready-$name"
+    done
+  fi
   python3 -c '
 import json, sys
 from pathlib import Path
@@ -59,9 +64,9 @@ access = json.loads((root / "access.json").read_text())
 access["node"] = json.loads((root / "agent.json").read_text())["agentNodeId"]
 config = {"access": access}
 if sys.argv[2] == "1.3.3":
-    config["desktopPipe"] = sys.argv[3]
+    config["desktopDir"] = sys.argv[3]
 (root / "fixture-config.json").write_text(json.dumps(config))
-' "$state" "$MESH_VERSION" "$runtime/field"
+' "$state" "$MESH_VERSION" "$runtime"
   sudo systemd-run --quiet --collect --service-type=exec --unit=mpclip-fixture -p User="$(id -un)" \
     /usr/bin/python3 -I "$PWD/ci/live-acceptance/fixture_service.py" --config "$state/fixture-config.json"
   timeout 30 curl --silent --fail --retry-connrefused --retry 15 --retry-delay 1 -o /dev/null http://127.0.0.1:19857/access
@@ -94,7 +99,7 @@ desktop() {
   [[ ! -e "$xorg" && ! -L "$xorg" && ! -e "$entry" && ! -L "$entry" ]]
   if systemctl is-active --quiet display-manager; then return 1; fi
   local extras=()
-  if [[ $MESH_VERSION == 1.3.3 ]]; then extras=(python3-tk libxtst6); fi
+  if [[ $MESH_VERSION == 1.3.3 ]]; then extras=(python3-tk python3-xlib libxtst6); fi
   sudo DEBIAN_FRONTEND=noninteractive apt-get -qy install --no-install-recommends "${extras[@]}" \
     lightdm xserver-xorg-core xserver-xorg-video-dummy xclip openbox xauth dbus-x11 fonts-dejavu-core
   sudo systemctl stop lightdm

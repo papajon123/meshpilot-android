@@ -42,8 +42,19 @@ class AccessFixtureTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             pipe = Path(root) / 'field'
             os.mkfifo(pipe)
-            with pipe.open('r+b', buffering=0) as reader:
-                routes = self.routes({'access': {'authenticators': {}}, 'desktopPipe': str(pipe)}, reader)
+            other = Path(root) / 'keys'
+            os.mkfifo(other)
+            with pipe.open('r+b', buffering=0) as reader, other.open('r+b', buffering=0) as keys:
+                with tempfile.TemporaryFile() as request:
+                    routes = self.routes({'access': {'authenticators': {}}, 'desktopDir': root},
+                                         {'desktop': (request, reader), 'keys': (request, keys)})
+                    pipe.write_bytes(b'R')
+                    self.assertEqual(routes['GET', '/ready-desktop'](), {'ready': True})
+                    request.seek(0)
+                    self.assertEqual(request.read(), b'?')
                 self.assertEqual(routes['GET', '/access'](), {})
                 pipe.write_bytes(b'M')
+                self.assertEqual(fixture.wait_for_field(keys, 0), {'matched': False})
+                other.write_bytes(b'X')
+                self.assertEqual(routes['GET', '/keys'](), {'matched': False})
                 self.assertEqual(routes['GET', '/desktop'](), {'matched': True})

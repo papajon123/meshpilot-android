@@ -44,23 +44,67 @@ def xclip(value=None):
     sp.run(cmd + ["-in"], input=value, check=True, timeout=5)
 
 
-def watch_field(value, focused, pipe):
+def signal_field(pipe, signal):
+    with os.fdopen(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK), "wb") as writer:
+        writer.write(signal)
+
+
+def arm_field(value, focused, pipe, marker, lost):
+    # The client requests this check after receiving the tile, immediately before sending.
+    if value.get() or not focused() or lost:
+        signal_field(pipe, b"F")
+        return
+    watch_field(value, focused, pipe, marker)
+    signal_field(pipe, b"R")
+
+
+def watch_field(value, focused, pipe, marker=MARKER):
     signalled = False
 
     def changed(*_):
         nonlocal signalled
-        if not signalled and value.get() == MARKER and focused():
-            with os.fdopen(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK), "wb") as writer:
-                writer.write(b"M")
+        if not signalled and value.get() == marker and focused():
+            signal_field(pipe, b"M")
             signalled = True
 
     value.trace_add("write", changed)
 
 
-def desktop_target(channel, agent, desktop):
-    # A non-executable text field. The only host commands are single-byte synchronization.
+# Keep MeshPilot's original probes. A late reference send must never match the
+# next widget, even if it arrives after the new client's readiness check.
+TRIALS = {
+    b"L": ("XTEST", "local", "probe137"),
+    b"R": ("MeshCentral", "desktop", "webclient247"),
+    b"K": ("MeshPilot", "desktop", MARKER),
+    b"B": ("MeshCentral", "unicode", "àя"),
+    b"U": ("MeshPilot", "unicode", "éж"),
+    b"C": ("MeshCentral", "keys", "keyboard247"),
+    b"P": ("MeshPilot", "keys", "keypilot133"),
+}
+FIELD = struct.Struct("!ccIIII")
+
+
+def inject_local(marker):
+    from Xlib import X, display
+    from Xlib.ext import xtest
+
+    connection = display.Display()
+    try:
+        require(connection.has_extension("XTEST"), "XTEST unavailable")
+        for char in marker:
+            code = connection.keysym_to_keycode(ord(char))
+            require(code != 0, "missing local key")
+            xtest.fake_input(connection, X.KeyPress, code)
+            xtest.fake_input(connection, X.KeyRelease, code)
+        connection.sync()
+    finally:
+        connection.close()
+
+
+def desktop_target(channel, agent, desktop, trial):
     import tkinter as tk
 
+    client, mode, marker = TRIALS[trial]
     window = tk.Tk()
     window.overrideredirect(True)
     window.geometry(f"{window.winfo_screenwidth()}x{window.winfo_screenheight()}+0+0")
@@ -72,23 +116,62 @@ def desktop_target(channel, agent, desktop):
     window.wait_visibility()
     field.focus_force()
     window.update()
-    require(window.focus_get() == field and not field.get(), "input target unavailable")
-    watch_field(value, lambda: window.focus_get() == field, Path(SOCKET).with_name("field"))
+    focused = lambda: window.focus_get() == field
+    require(focused() and not field.get(), "input target unavailable")
     verify_session(agent, desktop)
-    channel.sendall(b"R")
-    # Keep X events flowing during instrumentation, including the final key releases.
+    counts = [0] * 4
+
+    def count(index):
+        counts[index] += 1
+
+    # Bind only the synthetic entry. Never collect key codes or window identities.
+    for index, event in enumerate(("KeyPress", "KeyRelease", "FocusIn", "FocusOut")):
+        field.bind(f"<{event}>", lambda _, i=index: count(i))
+    request = None
+    if mode == "local":
+        try:
+            window.update()
+            require(focused() and not field.get() and not counts[3], "local target unavailable")
+            inject_local(marker)
+        except Exception:
+            channel.sendall(b"F")
+        else:
+            channel.sendall(b"R")
+    else:
+        name = "reference-" + mode if client == "MeshCentral" else mode
+        pipe = Path(SOCKET).with_name(name)
+        request = os.open(pipe.with_name("ready-" + name), os.O_RDONLY | os.O_NONBLOCK)
+
+        def prepare(fd, _):
+            window.deletefilehandler(fd)
+            if os.read(fd, 1) == b"?":
+                # Process any pending focus and input events before arming the trace.
+                window.after_idle(lambda: arm_field(value, focused, pipe, marker, counts[3]))
+
+        window.createfilehandler(request, tk.READABLE, prepare)
+        channel.sendall(b"R")
+
     def done(sock, _):
         window.deletefilehandler(sock)
         window.after(1000, window.quit)
 
     window.createfilehandler(channel, tk.READABLE, done)
-    window.after(120000, window.quit)
+    deadline = window.after(120000, window.quit)
     window.mainloop()
+    window.after_cancel(deadline)
+    if request is not None:
+        window.deletefilehandler(request)
+        os.close(request)
     require(channel.recv(1) == b"D", "missing desktop result")
     verify_session(agent, desktop)
-    require(window.focus_get() == field, "input target lost focus")
-    channel.sendall(b"M" if field.get() == MARKER else b"E" if not field.get() else b"O")
+    window.update()
+    result = b"M" if field.get() == marker else b"E" if not field.get() else b"O"
+    reply = FIELD.pack(trial, result if focused() else b"F", *counts)
+    # No widget, pending trace or field value is shared with the next trial.
+    field.destroy()
+    value.set("")
     window.destroy()
+    channel.sendall(reply)
 
 
 def session():
@@ -110,9 +193,13 @@ def session():
                 actual = xclip()
                 verify_session(agent, desktop)
                 channel.sendall(b"W" if actual == target else b"S" if actual == seed else b"O")
-            if channel.recv(1) == b"K":
-                desktop_target(channel, agent, desktop)
-                channel.recv(1)  # Keep the session alive until the host has the last result.
+            for trial in TRIALS:
+                request = channel.recv(1)
+                if not request:
+                    return
+                require(request == trial, "unexpected desktop trial")
+                desktop_target(channel, agent, desktop, trial)
+            channel.recv(1)  # Keep the session alive until the host has the last result.
         finally:
             agent.terminate()
             desktop.terminate()
@@ -313,32 +400,96 @@ def record_x11_agent():
     report("\n" + result.stdout.strip())
 
 
-def check_desktop(runner, channel):
-    frame = sent = delivery = after = "unavailable"
+def field_result(channel, trial):
+    data = bytearray()
+    while len(data) < FIELD.size:
+        part = channel.recv(FIELD.size - len(data))
+        require(part, "incomplete X11 readback")
+        data.extend(part)
+    tag, result, press, release, gained, lost = FIELD.unpack(data)
+    require(tag == trial, "wrong X11 trial")
+    after = {b"M": "matched", b"E": "empty", b"O": "different", b"F": "unfocused"}.get(result)
+    require(after is not None, "invalid field result")
+    report(f"X11 field {after} · press {press} · release {release} · focus in {gained} · focus out {lost}")
+    if trial == b"L":
+        return after == "matched" and press == release == len(TRIALS[trial][2]) and lost == 0
+    return after == "matched" and lost == 0
+
+
+def android_input(runner, mode):
+    cmd = ["adb", "shell", "am", "instrument", "-w", "-r", "-e", "class",
+           f"{DESKTOP_CLASS}#x11Owner", "-e", "liveAccess", "isolated",
+           "-e", "desktopComparison", "isolated", "-e", "inputMode", mode, runner]
+    adb_code = 0
     try:
-        channel.sendall(b"K")
-        require(channel.recv(1) == b"R", "desktop target unavailable")
-        cmd = ["adb", "shell", "am", "instrument", "-w", "-r", "-e", "class",
-               f"{DESKTOP_CLASS}#x11Owner", "-e", "liveAccess", "isolated",
-               "-e", "desktopComparison", "isolated", runner]
         output = sp.check_output(cmd, timeout=100, text=True, errors="replace", stderr=sp.STDOUT)
-        events, terminal = comparison_events(output, "x11-owner", DESKTOP_CLASS)
-        expected = ["x11-owner desktop frame", "x11-owner desktop queued", "x11-owner desktop matched"]
-        require(terminal is not None, "desktop instrumentation incomplete")
-        if events[:1] == expected[:1]:
-            frame = "matched"
-        if events[:2] == expected[:2]:
-            sent = "queued"
-        if events == expected:
-            delivery = "matched"
-        elif events == expected[:2] + ["x11-owner desktop timeout"]:
-            delivery = "timeout"
-        channel.sendall(b"D")
-        after = {b"M": "matched", b"E": "empty", b"O": "different"}.get(channel.recv(1), "unavailable")
-        require(terminal == "0" and events == expected and after == "matched",
-                "desktop frame or text delivery not verified")
-    finally:
-        report(f"\nOwner desktop · frame {frame} · text {sent} · delivery {delivery} · X11 field {after}")
+    except sp.CalledProcessError as error:
+        # A complete terminal bundle still permits independent field readback.
+        adb_code = error.returncode
+        output = error.output or ""
+    events, terminal = comparison_events(output, "x11-owner", DESKTOP_CLASS)
+    expected = [f"x11-owner {mode} {event}" for event in ("frame", "queued", "matched")]
+    frame = "matched" if events[:1] == expected[:1] else "unavailable"
+    sent = "queued" if events[:2] == expected[:2] else "unavailable"
+    delivery = "unavailable"
+    if events == expected:
+        delivery = "matched"
+    elif events == expected[:2] + [f"x11-owner {mode} timeout"]:
+        delivery = "timeout"
+    elif events in (expected[:1] + [f"x11-owner {mode} disconnected"],
+                    expected[:2] + [f"x11-owner {mode} disconnected"]):
+        delivery = "disconnected"
+    elif events == expected[:1] + [f"x11-owner {mode} target-unavailable"]:
+        delivery = "target unavailable"
+    report(f"frame {frame} · text {sent} · delivery {delivery}"
+           f" · instrumentation {terminal or 'incomplete'} · adb {adb_code}")
+    require(terminal is not None, "desktop instrumentation incomplete")
+    return adb_code == 0 and terminal == "0" and events == expected
+
+
+def reference_input(mode):
+    cmd = ["node", "ci/live-acceptance/provision.cjs", "reference-" + mode,
+           Path(os.environ["RUNNER_TEMP"]) / "meshcentral", os.environ["LIVE_STATE"]]
+    try:
+        result = sp.run(cmd, timeout=65, capture_output=True, text=True)
+    except sp.TimeoutExpired:
+        report("reference process timeout")
+        return False
+    outcome = result.stdout.strip()
+    if outcome not in ("control", "cookies", "modules", "relay", "tile", "target", "send", "delivery",
+                       "tile received · text queued · delivery timeout",
+                       "tile received · text queued · delivery matched"):
+        outcome = "unknown"
+    if result.returncode:
+        report(f"reference exit {result.returncode} · {outcome}")
+        return False
+    report(outcome)
+    return outcome == "tile received · text queued · delivery matched"
+
+
+def check_desktop(runner, channel):
+    passed = True
+    for trial, (client, mode, _) in TRIALS.items():
+        report(f"\nOwner desktop · {client} · {mode}")
+        verdict = "INCOMPLETE"
+        try:
+            channel.sendall(trial)
+            ready = channel.recv(1)
+            require(ready == b"R" or (trial == b"L" and ready == b"F"), "desktop target unavailable")
+            if client == "XTEST":
+                delivered = ready == b"R"
+                report("injected" if delivered else "XTEST injection failed")
+            elif client == "MeshCentral":
+                delivered = reference_input(mode)
+            else:
+                delivered = android_input(runner, mode)
+            channel.sendall(b"D")
+            matched = field_result(channel, trial)
+            verdict = "PASS" if delivered and matched else "FAIL"
+            passed = passed and delivered and matched
+        finally:
+            report(f"Result · {client} · {mode} · {verdict}")
+    require(passed, "desktop control, frame or text delivery not verified")
 
 
 def run_cases(record, pending, runner):
