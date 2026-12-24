@@ -121,6 +121,36 @@ class ClipboardSheetTest {
         }
     }
 
+    @Test fun readyViewerRowsNeedCurrentGroupEvidenceAfterNodesArriveFirst() {
+        withDevices(listOf(user), nodeLinks = """{"user//fixture":{"rights":256}}""") { client, first, _, socket, _ ->
+            onMain {
+                val before = client.clientState.value
+                assertEquals(MeshRights.REMOTE_VIEW, first.rights)
+                assertEquals("groups-stale", before.clipboardEvidence(first.nodeId))
+                assertTrue(socket.send(meshes(256)))
+                val after = client.clientState.first { it.clipboardRights.meshesCurrent }
+                assertEquals("restricted", after.clipboardEvidence(first.nodeId))
+                assertWriteBlocked(client, first)
+            }
+        }
+    }
+
+    @Test fun viewerEvidenceCanChangeWithoutLosingTheDisplayedGrant() {
+        withDevices(listOf(meshes(256), user)) { client, first, _, socket, _ ->
+            onMain {
+                fun evidence() = client.clientState.value.clipboardEvidence(first.nodeId)
+                assertEquals("restricted", evidence())
+                assertTrue(socket.send("""{"action":"event","event":{"action":"changenode",
+                    "node":{"_id":"node//test","meshid":"mesh//test","name":"First"}}}"""))
+                val state = client.clientState.first { first.nodeId in it.clipboardRights.uncertainNodes }
+                assertEquals(MeshRights.REMOTE_VIEW, state.devices.single { it.nodeId == first.nodeId }.rights)
+                assertEquals("node-uncertain", evidence())
+                assertEquals("account-missing", state.copy(clipboardRights = ClipboardRights()).clipboardEvidence(first.nodeId))
+                assertEquals("not-ready", state.copy(socketConnected = false).clipboardEvidence(first.nodeId))
+            }
+        }
+    }
+
     @Test fun committedAccountRestrictionAfterNoactBlocksSend() = checkRestricted(listOf(
         user, meshes(8),
         """{"action":"event","event":{"action":"accountchange","noact":1,"account":{"_id":"user//fixture"}}}""",

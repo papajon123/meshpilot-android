@@ -32,13 +32,18 @@ class ClipboardComparisonTest(unittest.TestCase):
                        "INSTRUMENTATION_STATUS: comparison=x11-owner write acknowledged\n"
                        "INSTRUMENTATION_STATUS_CODE: 2\n" + case + "INSTRUMENTATION_STATUS_CODE: 0\n"
                        "INSTRUMENTATION_CODE: -1\n")
+        self.desktop = self.output
+        self.decision = ("INSTRUMENTATION_STATUS: comparison=x11-owner decision no-stop no-stop no-gap-seen queued\n"
+                         "INSTRUMENTATION_STATUS_CODE: 2\n")
+        write = "INSTRUMENTATION_STATUS: comparison=x11-owner write"
+        self.output = self.output.replace(write, self.decision + write)
         viewer = self.output.replace("Owner", "Viewer").replace("owner", "viewer").replace("acknowledged", "denied")
         owner_control = self.output.replace("x11", "headless").replace("exact", "timeout")
         viewer_control = owner_control.replace("Owner", "Viewer").replace("owner", "viewer")
         self.cases = [viewer_control, owner_control, viewer, self.output]
 
     def test_desktop_requires_matching_frame_and_independent_field_readback(self):
-        queued = (self.output.replace(clip.CLASS, clip.DESKTOP_CLASS)
+        queued = (self.desktop.replace(clip.CLASS, clip.DESKTOP_CLASS)
                   .replace("read exact", "desktop frame").replace("write acknowledged", "desktop queued"))
         output = queued.replace("desktop queued\n", "desktop queued\nINSTRUMENTATION_STATUS_CODE: 2\n"
                                 "INSTRUMENTATION_STATUS: comparison=x11-owner desktop matched\n")
@@ -139,7 +144,7 @@ class ClipboardComparisonTest(unittest.TestCase):
                     self.assertEqual(value.trace_add.called, ready)
 
     def test_failed_instrumentation_with_matching_field_is_explicit(self):
-        raw = (self.output.replace(clip.CLASS, clip.DESKTOP_CLASS)
+        raw = (self.desktop.replace(clip.CLASS, clip.DESKTOP_CLASS)
                .replace("read exact", "desktop frame").replace("write acknowledged", "desktop queued\n"
                         "INSTRUMENTATION_STATUS_CODE: 2\nINSTRUMENTATION_STATUS: comparison=x11-owner desktop matched"))
         for result, label in [(raw.replace("CODE: 0", "CODE: -2"), "instrumentation -2"),
@@ -251,7 +256,7 @@ class ClipboardComparisonTest(unittest.TestCase):
             for read, write in (("failed", "failed"), ("failed", "acknowledged"), ("timeout", "failed")):
                 self.assertFalse(clip.accepted({**self.rows, case: [read, write, "unavailable"]}))
 
-    def exercise(self, outputs=None, replies=None, control=None, setup=None, passes=False, version="1.3.2"):
+    def exercise(self, outputs=None, replies=None, control=None, setup=None, passes=False, version="1.3.2", reason=None):
         channel = MagicMock()
         channel.__enter__.return_value = channel
         channel.recv.side_effect = replies or [b"R", b"S", b"R", b"W"]
@@ -269,8 +274,10 @@ class ClipboardComparisonTest(unittest.TestCase):
             if passes:
                 clip.compare("runner")
             else:
-                with self.assertRaises((RuntimeError, OSError, subprocess.SubprocessError)):
+                with self.assertRaises((RuntimeError, OSError, subprocess.SubprocessError)) as caught:
                     clip.compare("runner")
+                if reason:
+                    self.assertEqual(str(caught.exception), reason)
         methods = [call.args[0][call.args[0].index("class") + 1] for call in adb.call_args_list[1:]]
         self.assertNotIn("untrusted", str(report.call_args_list))
         rows = [call.args[0] for call in report.call_args_list if call.args[0].startswith("| ")]
@@ -280,6 +287,44 @@ class ClipboardComparisonTest(unittest.TestCase):
                    ("headlessViewer", "headlessOwner", "x11Viewer", "x11Owner")]
         self.assertEqual(methods, started[:len(methods)])
         return rows, len(methods)
+
+    def test_decision_is_closed_ordered_and_allowlisted(self):
+        for decision in ("", self.decision * 2, self.decision.replace("queued", "not-queued"),
+                         self.decision.replace("no-stop no-stop", "no-stop restricted"),
+                         self.decision.replace("no-stop", "untrusted"), self.decision.replace("no-gap-seen", "gap"),
+                         self.decision.replace("x11-owner", "x11-viewer")):
+            with self.subTest(decision=decision):
+                rows, _ = self.exercise({3: self.output.replace(self.decision, decision)})
+                self.assertNotIn("complete", rows[3])
+        start, rest = self.output.split("INSTRUMENTATION_STATUS_CODE: 1\n")
+        with self.assertRaises(RuntimeError):
+            clip.parse(start + "INSTRUMENTATION_STATUS_CODE: 1\n" + self.decision +
+                       rest.replace(self.decision, ""), "x11-owner")
+
+    def test_local_and_unconfirmed_are_different_incomplete_cases(self):
+        def local(raw):
+            return (raw.replace("write acknowledged", "write local-restricted")
+                    .replace("write denied", "write local-restricted").replace("CODE: 0", "CODE: -2")
+                    .replace("no-stop no-stop no-gap-seen queued", "restricted restricted no-gap-seen not-queued"))
+
+        def unconfirmed(raw):
+            return (raw.replace("write denied", "write unconfirmed")
+                    .replace("no-stop no-stop", "restricted node-uncertain"))
+
+        for viewer, omitted in [(local, "headless-viewer, x11-viewer"), (unconfirmed, "headless-viewer")]:
+            rows, _ = self.exercise({0: local, 2: viewer}, reason="incomplete Android observations: " + omitted)
+            self.assertIn("restricted | restricted | no-gap-seen | not-queued", rows[0])
+            self.assertIn("original", rows[2])
+            if viewer is unconfirmed:
+                self.assertIn("unconfirmed | original | complete | restricted | node-uncertain | no-gap-seen | queued", rows[2])
+
+    def test_closed_decision_survives_missing_reply_without_inventing_one(self):
+        partial = self.output.split("INSTRUMENTATION_STATUS: comparison=x11-owner write")[0]
+        for output, expected in [(partial, "no-stop | no-stop | no-gap-seen | queued"),
+                                 (partial.removesuffix("INSTRUMENTATION_STATUS_CODE: 2\n"),
+                                  "unknown | unknown | unknown | unknown")]:
+            rows, _ = self.exercise({3: subprocess.TimeoutExpired("adb", 100, output=output)})
+            self.assertIn("exact | unknown | unavailable | adb timeout | " + expected, rows[3])
 
     def test_new_target_runs_desktop_even_after_confirmed_local_stops(self):
         local = lambda raw: raw.replace("write denied", "write local-restricted").replace("CODE: 0", "CODE: -2")
@@ -511,7 +556,7 @@ fi
             self.assertTrue(summary.exists())
             self.assertNotIn("untrusted", summary.read_text() + result.stdout + result.stderr)
             rows = [line for line in summary.read_text().splitlines() if "| skipped |" in line]
-            self.assertEqual(rows, [f"| {row} | skipped | skipped | skipped | skipped | adb setup failed |"
+            self.assertEqual(rows, [f"| {row} | skipped | skipped | skipped | skipped | adb setup failed | unknown | unknown | unknown | unknown |"
                                     for row in clip.CASES])
 
     def test_setup_failure_skips_all_cases_without_retry(self):
