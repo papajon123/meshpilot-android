@@ -1,4 +1,5 @@
 """One disposable comparison. The LightDM session owns both the Agent and xclip."""
+from contextlib import closing
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -103,9 +104,22 @@ def inject_local(marker):
 
 def desktop_target(channel, agent, desktop, trial):
     import tkinter as tk
+    from Xlib import display
+
+    window = tk.Tk()
+    try:
+        with closing(display.Display()) as connection:
+            reply = run_target(window, connection, channel, agent, desktop, trial)
+    finally:
+        window.destroy()
+    channel.sendall(reply)
+
+
+def run_target(window, connection, channel, agent, desktop, trial):
+    import tkinter as tk
+    from Xlib import X
 
     client, mode, marker = TRIALS[trial]
-    window = tk.Tk()
     window.overrideredirect(True)
     window.geometry(f"{window.winfo_screenwidth()}x{window.winfo_screenheight()}+0+0")
     window.configure(background="red")
@@ -116,7 +130,16 @@ def desktop_target(channel, agent, desktop, trial):
     window.wait_visibility()
     field.focus_force()
     window.update()
-    focused = lambda: window.focus_get() == field
+    # Tk can report local focus on an override-redirect window while X still
+    # routes keys to Openbox. Acquire server focus once, before counting events.
+    target = connection.create_resource_object("window", field.winfo_id())
+    target.set_input_focus(X.RevertToParent, X.CurrentTime)
+    connection.sync()
+    window.update()
+
+    def focused():
+        return window.focus_get() == field and connection.get_input_focus().focus == target
+
     require(focused() and not field.get(), "input target unavailable")
     verify_session(agent, desktop)
     counts = [0] * 4
@@ -170,8 +193,7 @@ def desktop_target(channel, agent, desktop, trial):
     # No widget, pending trace or field value is shared with the next trial.
     field.destroy()
     value.set("")
-    window.destroy()
-    channel.sendall(reply)
+    return reply
 
 
 def session():
