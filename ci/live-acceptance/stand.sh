@@ -18,14 +18,14 @@ server_user=live-tester
 # Only on a disposable GitHub-hosted Linux VM: this script adds system users and SSH settings.
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test "${RUNNER_OS:-}" = Linux
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid MeshCentral version: $version" >&2; exit 2; }
+test "$version" = "$MESH_VERSION"
+pinned=$(python3 ci/live-acceptance/verify_package.py "$LIVE_SUITE" "$version")
 
 install -d -m 700 "$state"
 install -d -m 700 "$logs"
 umask 077
 clipboard=false
 if [[ ${LIVE_SUITE:-ordinary} == clipboard-x11 ]]; then
-  test "$version" = 1.3.2
   clipboard=true
   source ci/live-acceptance/clipboard.sh
   prepare_network
@@ -45,18 +45,14 @@ echo "::group::Install MeshCentral $version"
 install -d -m 755 "$mc"
 cd "$mc"
 printf '{"private":true}\n' > package.json
-npm install --no-audit --no-fund --save-exact "meshcentral@$version" > "$logs/npm-install.log" 2>&1 || { echo "MeshCentral installation failed"; exit 1; }
+curl --fail --silent --show-error --max-time 180 -o meshcentral.tgz "https://registry.npmjs.org/meshcentral/-/meshcentral-$version.tgz"
+python3 "$repo/ci/live-acceptance/verify_package.py" "$LIVE_SUITE" "$version" meshcentral.tgz
+npm install --no-audit --no-fund --save-exact ./meshcentral.tgz > "$logs/npm-install.log" 2>&1 || { echo "MeshCentral installation failed"; exit 1; }
 installed=$(node -p "require('./node_modules/meshcentral/package.json').version")
 integrity=$(node -p "require('./package-lock.json').packages['node_modules/meshcentral'].integrity")
-pinned=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versions"].get(sys.argv[2], ""))' "$repo/ci/live-acceptance/meshcentral-integrity.json" "$version")
-test "$installed" = "$version" || { echo "npm installed MeshCentral $installed instead of $version" >&2; exit 1; }
-if [ -n "$pinned" ]; then
-  test "$integrity" = "$pinned" || { echo "MeshCentral $version integrity differs from the pinned value" >&2; exit 1; }
-  integrity_note="matches the pinned value"
-else
-  integrity_note="not pinned in ci/live-acceptance/meshcentral-integrity.json; npm registry integrity only"
-fi
-echo "MeshCentral $installed, $integrity ($integrity_note)"
+test "$installed" = "$version" || { echo "Unexpected installed MeshCentral version" >&2; exit 1; }
+test "$integrity" = "$pinned" || { echo "MeshCentral lockfile integrity mismatch" >&2; exit 1; }
+echo "MeshCentral $installed (npm), $integrity (verified)"
 # Record the actual installed version even if later stand setup fails.
 MC_VERSION=$installed python3 - "$logs/stand-versions.json" <<'PYTHON'
 import json, os, sys
@@ -81,6 +77,7 @@ cat > meshcentral-data/config.json <<'JSON'
     "exactPorts": true,
     "portBind": "127.0.0.1",
     "selfUpdate": false,
+    "minifycore": false,
     "plugins": { "enabled": true, "list": ["mobilecompanion"] }
   },
   "domains": {
@@ -151,7 +148,7 @@ sudo install -o mpagent -g mpagent -m 600 "$state/agent/meshagent.msh" /opt/mesh
 rm -rf "$agent_download"
 if $clipboard; then
   start_control
-  echo "MeshCentral $installed, Linux Agent $agent_tag (manifest verified)"
+  echo "MeshCentral $installed (npm, minifycore=false), Linux Agent $agent_tag (manifest verified)" >> "$GITHUB_STEP_SUMMARY"
   echo "::endgroup::"
   exit 0
 fi
@@ -225,14 +222,15 @@ echo "::endgroup::"
 
 echo "::group::Stand versions"
 openssh=$(dpkg-query -W -f='${Version}' openssh-server 2> /dev/null || true)
-MC_VERSION=$installed MC_INTEGRITY=$integrity MC_INTEGRITY_NOTE=$integrity_note AGENT_TAG=$agent_tag \
+MC_VERSION=$installed MC_INTEGRITY=$integrity AGENT_TAG=$agent_tag \
 AGENT_SHA384=$agent_sha384 OPENSSH=$openssh python3 - "$state/agent.json" "$logs/stand-versions.json" <<'PY'
 import json, os, platform, subprocess, sys
 agent = json.load(open(sys.argv[1], encoding="utf-8"))
 versions = {
     "meshcentral": os.environ["MC_VERSION"],
     "meshcentralIntegrity": os.environ["MC_INTEGRITY"],
-    "meshcentralIntegrityNote": os.environ["MC_INTEGRITY_NOTE"],
+    "distribution": "npm",
+    "coreSource": "meshcore.js + modules_meshcore (minifycore=false)",
     "node": subprocess.run(["node", "--version"], capture_output=True, text=True, check=True).stdout.strip(),
     "agentRelease": "Ylianst/MeshAgent %s meshagent_x86-64" % os.environ["AGENT_TAG"],
     "agentSha384": os.environ["AGENT_SHA384"],

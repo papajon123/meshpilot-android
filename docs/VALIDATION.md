@@ -2,11 +2,28 @@
 
 ## On-demand MeshCentral live acceptance (#34)
 
-In GitHub Actions, select **Live MeshCentral acceptance**, choose **Run workflow** and enter
-an exact MeshCentral version (default `1.3.2`) and a suite (default `ordinary`). This optional workflow is not a PR or release
+In GitHub Actions, select **Live MeshCentral acceptance**, choose **Run workflow** and select
+a pinned MeshCentral version (`1.3.1`, **`1.3.2`** by default, or `1.3.3`) and a suite (default `ordinary`). This optional workflow is not a PR or release
 requirement. It creates a fresh GitHub-hosted Linux stand for each run, using only synthetic
 accounts, a local agent and SSH/SFTP, and an API 35 debug emulator. No production endpoints,
 repository secrets or signing configuration are used.
+
+The runner checks the npm archive against the reviewed SHA-512 before installation,
+then compares the installed package version and lockfile integrity. It uses the npm
+distribution with `minifycore: false` (plain `agents/meshcore.js` and `modules_meshcore`).
+The [stale minified files in 1.3.3](https://github.com/Ylianst/MeshCentral/issues/8577)
+are outside this test. The Agent binary comes from the package manifest and must
+match its SHA-384. For 1.3.3, record both its release tag and the online node's
+reported version and core identifier. A reported version of zero is a value,
+not a substitute for the release tag.
+
+For [#183](https://github.com/papajon123/meshpilot-android/issues/183), select
+`1.3.3` once with `ordinary` and once with `clipboard-x11` at the same revision.
+The latter also tests the owner's native desktop after the four clipboard cases.
+Android must decode a red/blue test pattern before sending text. The focused
+X11 entry must independently contain the exact marker after instrumentation.
+Queued packets alone cannot establish delivery. Neither UI navigation nor
+Windows, the slim package or minified cores are covered by this comparison.
 
 For `ordinary`, the job summary and `live-acceptance-report` JSON artifact give the actual server, agent and
 emulator/WebView versions, and the outcome of each of the seven ordinary acceptance cases in
@@ -44,7 +61,7 @@ contain both expected devices. Presence and snapshot freshness are reported sepa
 
 ### Clipboard comparison
 
-Select **clipboard-x11** explicitly with MeshCentral **1.3.2** on the disposable
+Select **clipboard-x11** explicitly with MeshCentral **1.3.2** or **1.3.3** on the disposable
 Ubuntu runner. This suite uses Android API 35 and a manifest-verified foreground
 Linux Agent. The server and Agent share a network namespace with only loopback.
 Only the local TLS proxy and bootstrap listen on host loopback. No SSH fixture
@@ -87,7 +104,9 @@ at `221de1f` reached the online Agent but stopped on incomplete Android
 instrumentation for the headless viewer. No clipboard outcome or graphical
 login was verified. In the [comparison after #173](https://github.com/papajon123/meshpilot-android/issues/160#issuecomment-7973029547)
 both viewer writes reported `failed`. That result cannot identify where the
-write stopped. The new diagnostic label has synthetic coverage only.
+write stopped. The [1.3.2 comparison after #179](https://github.com/papajon123/meshpilot-android/issues/160#issuecomment-7974685502)
+confirmed two local viewer stops, two headless read timeouts, both X11 reads and the
+owner's X11 write. The headless owner acknowledgement had no independent readback.
 
 #### Earlier Xvfb comparison
 

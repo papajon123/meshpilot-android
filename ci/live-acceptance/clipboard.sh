@@ -4,7 +4,7 @@ set -euo pipefail
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test "${RUNNER_OS:-}" = Linux
 test "${LIVE_SUITE:-}" = clipboard-x11
-test "${MESH_VERSION:-}" = 1.3.2
+python3 ci/live-acceptance/verify_package.py "$LIVE_SUITE" "$MESH_VERSION" >/dev/null
 base=/opt/meshpilot-live-agent
 runtime=/run/meshpilot-clipboard
 namespace=/run/netns/mpclip
@@ -47,7 +47,7 @@ start_control() {
 
 bootstrap() {
   local state=$LIVE_STATE mc=$RUNNER_TEMP/meshcentral
-  node ci/live-acceptance/provision.cjs agent "$mc" "$state"
+  node ci/live-acceptance/provision.cjs agent "$mc" "$state" | tee -a "$GITHUB_STEP_SUMMARY"
   python3 -c '
 import json, sys
 from pathlib import Path
@@ -89,7 +89,9 @@ desktop() {
   sudo systemctl stop mpclip-control
   [[ ! -e "$xorg" && ! -L "$xorg" && ! -e "$entry" && ! -L "$entry" ]]
   if systemctl is-active --quiet display-manager; then return 1; fi
-  sudo DEBIAN_FRONTEND=noninteractive apt-get -qy install --no-install-recommends \
+  local extras=()
+  if [[ $MESH_VERSION == 1.3.3 ]]; then extras=(python3-tk libxtst6); fi
+  sudo DEBIAN_FRONTEND=noninteractive apt-get -qy install --no-install-recommends "${extras[@]}" \
     lightdm xserver-xorg-core xserver-xorg-video-dummy xclip openbox xauth dbus-x11 fonts-dejavu-core
   sudo systemctl stop lightdm
   publish_file ci/live-acceptance/xorg.conf "$xorg"

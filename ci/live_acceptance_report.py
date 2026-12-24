@@ -229,7 +229,7 @@ def main():
     versions = {}
     try:
         data = json.loads(args.versions.read_text())
-        for key in ('meshcentral', 'agentRelease', 'agentSha384', 'agentReportedVersion', 'agentCore',
+        for key in ('meshcentral', 'distribution', 'coreSource', 'agentRelease', 'agentSha384', 'agentReportedVersion', 'agentCore',
                     'node', 'openssh', 'mobileCompanion', 'runnerKernel'):
             if data.get(key) is not None:
                 versions[key] = safe_version(data[key])

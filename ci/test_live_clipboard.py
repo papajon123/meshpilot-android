@@ -33,6 +33,29 @@ class ClipboardComparisonTest(unittest.TestCase):
         viewer_control = owner_control.replace("Owner", "Viewer").replace("owner", "viewer")
         self.cases = [viewer_control, owner_control, viewer, self.output]
 
+    def test_desktop_requires_matching_frame_and_independent_field_readback(self):
+        output = (self.output.replace(clip.CLASS, clip.DESKTOP_CLASS)
+                  .replace("read exact", "desktop frame").replace("write acknowledged", "desktop queued"))
+        for raw, reply, passed in [
+            (output, b"M", True), (output, b"E", False), (output, b"O", False),
+            (output, b"", False), (output * 2, b"M", False), (self.output, b"M", False),
+            (output.replace("CODE: 0", "CODE: -2"), b"M", False),
+            (output.replace("desktop frame", "untrusted"), b"M", False),
+            (output.replace("desktop queued", "untrusted"), b"M", False),
+        ]:
+            channel = MagicMock()
+            channel.recv.side_effect = [b"R", reply]
+            with (patch.object(clip.sp, "check_output", return_value=raw) as adb,
+                  patch.object(clip, "report") as report):
+                if passed:
+                    clip.check_desktop("runner", channel)
+                    self.assertIn("X11 field matched", str(report.call_args_list))
+                else:
+                    with self.assertRaises(RuntimeError):
+                        clip.check_desktop("runner", channel)
+                self.assertNotIn("untrusted", str(report.call_args_list))
+                adb.assert_called_once()
+
     def test_require_complete_comparison(self):
         self.assertTrue(clip.accepted(self.rows))
         for case in self.rows:
@@ -75,7 +98,7 @@ class ClipboardComparisonTest(unittest.TestCase):
             for read, write in (("failed", "failed"), ("failed", "acknowledged"), ("timeout", "failed")):
                 self.assertFalse(clip.accepted({**self.rows, case: [read, write, "unavailable"]}))
 
-    def exercise(self, outputs=None, replies=None, control=None, setup=None, passes=False):
+    def exercise(self, outputs=None, replies=None, control=None, setup=None, passes=False, version="1.3.2"):
         channel = MagicMock()
         channel.__enter__.return_value = channel
         channel.recv.side_effect = replies or [b"R", b"S", b"R", b"W"]
@@ -83,7 +106,7 @@ class ClipboardComparisonTest(unittest.TestCase):
         cases = self.cases.copy()
         for index, value in (outputs or {}).items():
             cases[index] = value(cases[index]) if callable(value) else value
-        with (patch.dict(clip.os.environ, RUNNER_ENVIRONMENT="github-hosted", LIVE_SUITE="clipboard-x11"),
+        with (patch.dict(clip.os.environ, RUNNER_ENVIRONMENT="github-hosted", LIVE_SUITE="clipboard-x11", MESH_VERSION=version),
               patch.object(clip.socket, "socket") as listener, patch.object(clip.pwd, "getpwnam") as user,
               patch.object(clip.os, "chmod"), patch.object(clip, "control", side_effect=control),
               patch.object(clip.sp, "run", side_effect=setup), patch.object(clip.sp, "check_output", side_effect=[b"35", *cases]) as adb,
@@ -104,6 +127,14 @@ class ClipboardComparisonTest(unittest.TestCase):
                    ("headlessViewer", "headlessOwner", "x11Viewer", "x11Owner")]
         self.assertEqual(methods, started[:len(methods)])
         return rows, len(methods)
+
+    def test_new_target_runs_desktop_even_after_confirmed_local_stops(self):
+        local = lambda raw: raw.replace("write denied", "write local-restricted").replace("CODE: 0", "CODE: -2")
+        with patch.object(clip, "check_desktop") as check:
+            rows, count = self.exercise(outputs={0: local, 2: local}, version="1.3.3")
+            self.assertEqual(count, 4)
+            self.assertIn("local-restricted", rows[2])
+            check.assert_called_once()
 
     def test_synthetic_complete_comparison(self):
         self.assertEqual(self.exercise(passes=True)[1], 4)
@@ -315,7 +346,7 @@ fi
                 ["bash", "ci/live-acceptance/run-tests.sh", str(root / "out")],
                 cwd=path.resolve().parents[2], timeout=10, capture_output=True, text=True,
                 env=dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"],
-                         RUNNER_ENVIRONMENT="github-hosted", LIVE_SUITE=suite,
+                         RUNNER_ENVIRONMENT="github-hosted", LIVE_SUITE=suite, MESH_VERSION="1.3.2",
                          GITHUB_STEP_SUMMARY=str(summary), CALLS=str(root / "calls"), FAIL_AT=str(failure)))
             self.assertEqual(result.returncode, 1)
             self.assertEqual((root / "calls").read_text().splitlines(),

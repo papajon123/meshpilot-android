@@ -1,7 +1,8 @@
 {
-  "comment": "npm registry integrity of MeshCentral releases already checked by this workflow. A version listed here must match; other versions are installed with npm's own registry check and reported as not pinned.",
+  "comment": "Required npm SHA-512 integrity values for the allowed MeshCentral archives.",
   "versions": {
     "1.3.1": "sha512-adf9wyq+78RK6HTRNlF0OO9sPs6dzDaYlScaHRqs2w8xefm/QmS/zdrwuV2UuWWiOqh1RWPxgGNVwF/qvjL0Xg==",
-    "1.3.2": "sha512-m6QYZ0jsdIo1Ex4La2a4dvFIlDGYBal/LBNJ6Avt1Bs75ueMOTJ0ADLpYFwwthNf/pE+tB6aNBxtd4ddMew4TA=="
+    "1.3.2": "sha512-m6QYZ0jsdIo1Ex4La2a4dvFIlDGYBal/LBNJ6Avt1Bs75ueMOTJ0ADLpYFwwthNf/pE+tB6aNBxtd4ddMew4TA==",
+    "1.3.3": "sha512-ff29I9s1TXfmwSa1V7B78VxILxoyOWpzYPeSIQlDcop7bN/qZlH/MRYn2CvJynLwvJ9YfHg01fZA22z+/NjU/w=="
   }
 }

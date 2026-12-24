@@ -141,8 +141,14 @@ async function agent() {
     await s.ready;
     for (let attempt = 0; attempt < 90; attempt++) {
       const online = (await nodes(s)).filter(n => n.meshid === agentMeshId && (n.conn & 1));
-      if (online.length === 1) {
+      // Enrollment can precede coreinfo. Keep using the normal readiness deadline.
+      const requireCore = process.env.MESH_VERSION === '1.3.3';
+      const info = online[0]?.agent;
+      const coreReady = Number.isInteger(info?.ver) &&
+        /^(?:[A-Z][a-z]{2}  ?[0-9]{1,2} [0-9]{4}, -?[0-9]{1,10}|MeshCore v[0-9]+)$/.test(info?.core);
+      if (online.length === 1 && (!requireCore || coreReady)) {
         const node = online[0];
+        if (requireCore) console.log(`Linux Agent reported version ${info.ver}, core ${info.core}.`);
         writeJson('agent.json', {
           agentNodeId: node._id,
           agentName: node.name,
@@ -155,7 +161,7 @@ async function agent() {
         return;
       }
       if (online.length > 1) throw Error('More than one agent joined the agent group');
-      if (clipboard) throw Error('Expected the control agent online after the Android build');
+      if (clipboard) throw Error('Expected the control agent online with required version information after the Android build');
       await sleep(2000);
     }
     throw Error('The Linux agent did not come online within 3 minutes');
