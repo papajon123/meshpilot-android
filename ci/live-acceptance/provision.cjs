@@ -262,6 +262,20 @@ async function access() {
 }
 
 const commands = { groups, agent, 'x11-agent': () => agent(true), accounts, access, 'ssh-check': sshCheck };
+if (clipboard && process.env.MESH_VERSION === '1.3.3' && process.env.RUNNER_ENVIRONMENT === 'github-hosted'
+    && /^reference-(desktop|keys|unicode)$/.test(command)) {
+  let stage = 'control';
+  const failed = () => { console.log(stage); process.exit(1); };
+  process.on('uncaughtException', failed);
+  setTimeout(failed, 55000);
+  const reference = require('./reference.cjs');
+  reference(pkg, WebSocket, session, readJson('agent.json').agentNodeId, command.slice(10),
+    value => { stage = value; }).then(matched => {
+    console.log('tile received · text queued · delivery ' + (matched ? 'matched' : 'timeout'));
+    process.exit(0);
+  }, failed);
+  return;
+}
 if (!commands[command] || !mcDir || !stateDir) {
   console.error('Usage: node provision.cjs groups|agent|x11-agent|accounts|access|ssh-check <mc-dir> <state-dir>');
   process.exit(2);

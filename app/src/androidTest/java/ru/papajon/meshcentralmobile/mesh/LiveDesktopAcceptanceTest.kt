@@ -14,6 +14,13 @@ import org.junit.Test
 class LiveDesktopAcceptanceTest : IsolatedControlTest() {
     @Test fun x11Owner() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("desktopComparison") == "isolated")
+        val mode = InstrumentationRegistry.getArguments().getString("inputMode") ?: "desktop"
+        val marker = when (mode) {
+            "desktop" -> "meshpilot133"
+            "unicode" -> "éж"
+            "keys" -> "keypilot133"
+            else -> error("Unknown desktop control")
+        }
         scenario {
             client("owner") { client, _ ->
                 stage = "verify node and rights"
@@ -32,18 +39,25 @@ class LiveDesktopAcceptanceTest : IsolatedControlTest() {
                         Color.red(left) > 180 && Color.green(left) < 80 && Color.blue(left) < 80 &&
                             Color.red(right) < 80 && Color.green(right) < 80 && Color.blue(right) > 180
                     }
-                    publish("frame")
+                    publish(mode, "frame")
                     stage = "send desktop text"
                     check(client.desktopState.value.inputEnabled)
-                    val marker = "meshpilot133"
-                    check(client.sendUnicodeText(marker) == marker.length * 2)
-                    publish("queued")
+                    if (mode == "keys") {
+                        for (char in marker) {
+                            val key = char.uppercaseChar().code
+                            check(client.sendRemoteKey(key, true))
+                            check(client.sendRemoteKey(key, false))
+                        }
+                    } else {
+                        check(client.sendUnicodeText(marker) == marker.length * 2)
+                    }
+                    publish(mode, "queued")
                     stage = "wait for focused X11 field"
                     // The fixture waits up to eight seconds for the X11 entry, independently of KVM.
                     val matched = withTimeout(12_000) {
-                        withContext(Dispatchers.IO) { read("desktop").getBoolean("matched") }
+                        withContext(Dispatchers.IO) { read(mode).getBoolean("matched") }
                     }
-                    publish(if (matched) "matched" else "timeout")
+                    publish(mode, if (matched) "matched" else "timeout")
                     check(matched)
                 } finally {
                     client.disconnectDesktop()
@@ -52,9 +66,9 @@ class LiveDesktopAcceptanceTest : IsolatedControlTest() {
         }
     }
 
-    private fun publish(event: String) {
+    private fun publish(mode: String, event: String) {
         InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
-            putString("comparison", "x11-owner desktop $event")
+            putString("comparison", "x11-owner $mode $event")
         })
     }
 }

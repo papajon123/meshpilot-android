@@ -51,8 +51,9 @@ class ClipboardComparisonTest(unittest.TestCase):
             (output.replace("desktop queued", "untrusted"), b"M", False),
         ]:
             channel = MagicMock()
-            channel.recv.side_effect = [b"R", reply]
-            with (patch.object(clip.sp, "check_output", return_value=raw) as adb,
+            channel.recv.side_effect = [b"R", clip.FIELD.pack(b"K", reply, 12, 12, 0, 0) if reply else b""]
+            with (patch.object(clip, "TRIALS", {b"K": clip.TRIALS[b"K"]}),
+                  patch.object(clip.sp, "check_output", return_value=raw) as adb,
                   patch.object(clip, "report") as report):
                 if passed:
                     clip.check_desktop("runner", channel)
@@ -62,6 +63,55 @@ class ClipboardComparisonTest(unittest.TestCase):
                         clip.check_desktop("runner", channel)
                 self.assertNotIn("untrusted", str(report.call_args_list))
                 adb.assert_called_once()
+
+    def test_isolated_controls_continue_after_failed_delivery(self):
+        for failed in [None, "inject", "local", "reference", "android", "focus", "readback"]:
+            channel = MagicMock()
+            replies = []
+            for tag, (_, _, marker) in clip.TRIALS.items():
+                replies.append(b"F" if tag == b"L" and failed == "inject" else b"R")
+                result = b"O" if tag == b"R" and failed == "readback" else b"M"
+                lost = int(tag == b"K" and failed == "focus")
+                count = 0 if tag == b"L" and failed == "local" else len(marker)
+                data = clip.FIELD.pack(tag, result, count, count, lost, lost)
+                replies.extend([data[:3], data[3:]])
+            channel.recv.side_effect = replies
+            with (self.subTest(failed=failed), patch.object(clip, "report") as report,
+                  patch.object(clip, "android_input", return_value=failed != "android") as android,
+                  patch.object(clip, "reference_input", return_value=failed != "reference") as reference):
+                if failed:
+                    with self.assertRaisesRegex(RuntimeError, "delivery not verified"):
+                        clip.check_desktop("runner", channel)
+                else:
+                    clip.check_desktop("runner", channel)
+                modes = ["desktop", "unicode", "keys"]
+                self.assertEqual([call.args[1] for call in android.call_args_list], modes)
+                self.assertEqual([call.args[0] for call in reference.call_args_list], modes)
+                for _, _, marker in clip.TRIALS.values():
+                    self.assertNotIn(marker, str(report.call_args_list))
+
+    def test_wrong_or_incomplete_readback_cannot_satisfy_another_trial(self):
+        for data in [clip.FIELD.pack(b"R", b"M", 12, 12, 0, 0), b"K", b""]:
+            channel = MagicMock()
+            channel.recv.side_effect = [data, b""]
+            with self.assertRaises(RuntimeError):
+                clip.field_result(channel, b"K")
+
+    def test_reference_requires_success_and_exact_response_and_redacts_errors(self):
+        success = "tile received · text queued · delivery matched"
+        for status, output, passed in [
+            (0, success, True), (1, success, False), (0, "untrusted", False),
+            (0, success.replace("matched", "timeout"), False), (1, "relay", False),
+            (1, "untrusted", False), (None, None, False),
+        ]:
+            with (patch.dict(os.environ, RUNNER_TEMP="test", LIVE_STATE="test"),
+                  patch.object(clip.sp, "run") as run, patch.object(clip, "report") as report):
+                if status is None:
+                    run.side_effect = subprocess.TimeoutExpired("untrusted", 65)
+                else:
+                    run.return_value = subprocess.CompletedProcess([], status, output, "untrusted")
+                self.assertEqual(clip.reference_input("keys"), passed)
+                self.assertNotIn("untrusted", str(report.call_args_list))
 
     def test_only_exact_focused_text_wakes_the_waiter(self):
         with tempfile.TemporaryDirectory() as root:

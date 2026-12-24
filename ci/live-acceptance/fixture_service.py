@@ -5,7 +5,7 @@ bodies, credentials or raw URLs are logged. No root privileges are required.
 """
 import argparse
 import base64
-from contextlib import nullcontext
+from contextlib import ExitStack
 import hmac
 import http.server
 import json
@@ -67,7 +67,7 @@ def wait_for_field(pipe, timeout=8):
     return {"matched": bool(ready) and pipe.read(1) == b"M"}
 
 
-def live_handler(config, desktop_pipe=None):
+def live_handler(config, desktop_pipes=None):
     if "access" in config:
         access = config["access"]
         seeds = access.pop("authenticators")
@@ -76,9 +76,9 @@ def live_handler(config, desktop_pipe=None):
             ("GET", "/ordinary"): lambda: current_code(seeds["ordinary"]),
             ("GET", "/trusted"): lambda: current_code(seeds["trusted"]),
         }
-        if desktop_pipe is not None:
-            os.set_blocking(desktop_pipe.fileno(), False)
-            routes["GET", "/desktop"] = lambda: wait_for_field(desktop_pipe)
+        for name, pipe in (desktop_pipes or {}).items():
+            os.set_blocking(pipe.fileno(), False)
+            routes["GET", "/" + name] = lambda pipe=pipe: wait_for_field(pipe)
     else:
         routes = {("GET", "/fixture"): lambda: config["liveFixture"]}
 
@@ -101,10 +101,17 @@ def main():
     with open(args.config, encoding="utf-8") as handle:
         config = json.load(handle)
     # Keep the FIFO open before typing starts, even if delivery precedes the GET.
-    field = open(config["desktopPipe"], "r+b", buffering=0) if "desktopPipe" in config else nullcontext()
-    with field as pipe, ThreadingHttp(("127.0.0.1", LIVE_PORT), live_handler(config, pipe)) as server:
-        log("Fixture service listening on loopback")
-        server.serve_forever()
+    with ExitStack() as stack:
+        pipes = {}
+        if "desktopDir" in config:
+            for prefix in ("", "reference-"):
+                for mode in ("desktop", "keys", "unicode"):
+                    name = prefix + mode
+                    path = os.path.join(config["desktopDir"], name)
+                    pipes[name] = stack.enter_context(open(path, "r+b", buffering=0))
+        with ThreadingHttp(("127.0.0.1", LIVE_PORT), live_handler(config, pipes)) as server:
+            log("Fixture service listening on loopback")
+            server.serve_forever()
 
 
 if __name__ == "__main__":

@@ -17,13 +17,32 @@ match its SHA-384. For 1.3.3, record both its release tag and the online node's
 reported version and core identifier. A reported version of zero is a value,
 not a substitute for the release tag.
 
-For [#183](https://github.com/papajon123/meshpilot-android/issues/183), select
-`1.3.3` once with `ordinary` and once with `clipboard-x11` at the same revision.
-The latter also tests the owner's native desktop after the four clipboard cases.
-Android must decode a red/blue test pattern before sending text. The focused
-X11 entry must independently contain the exact marker after instrumentation.
-Queued packets alone cannot establish delivery. Neither UI navigation nor
-Windows, the slim package or minified cores are covered by this comparison.
+For [#183](https://github.com/papajon123/meshpilot-android/issues/183), record the
+revision of each suite separately. To isolate desktop input on 1.3.3, select
+only `clipboard-x11`. After the four clipboard cases the same LightDM session,
+display and Linux Agent serve all input trials.
+
+1. Local XTEST types into a dedicated entry. The final value and both event
+   counts must match. Destroy this entry and start each subsequent trial with
+   a new empty, focused entry and an independent one-shot signal.
+2. Compare the owner using MeshCentral and MeshPilot in pairs. `desktop` sends
+   the original ASCII marker as Unicode key events, `unicode` sends non-ASCII
+   BMP characters, and `keys` sends ordinary key down/up pairs separately.
+   The reference runs the pinned npm package's unmodified web desktop and
+   relay scripts under Node with a minimal canvas adapter. It waits for a
+   tile before calling `SendStringUnicode` or `SendKeyMsgKC`. It does not
+   render the image or automate the web interface. MeshPilot must decode the
+   red/blue pattern before sending each input.
+3. Keep each connection open for up to eight seconds for a focused exact match.
+   Independently read the entry after the client exits and a one-second drain.
+   A timeout, mismatch, focus loss or failed control fails the job. Continue
+   subsequent trials after a completed negative result. Report only fixed
+   outcomes and entry-local press, release and focus counts. Initial focus
+   acquisition precedes counting. Setup events such as modifier releases can
+   contribute to the remote totals.
+
+The clipboard criteria below still apply. Windows, the slim package and
+minified cores remain outside this comparison.
 
 For `ordinary`, the job summary and `live-acceptance-report` JSON artifact give the actual server, agent and
 emulator/WebView versions, and the outcome of each of the seven ordinary acceptance cases in
@@ -65,7 +84,7 @@ Select **clipboard-x11** explicitly with MeshCentral **1.3.2** or **1.3.3** on t
 Ubuntu runner. This suite uses Android API 35 and a manifest-verified foreground
 Linux Agent. The server and Agent share a network namespace with only loopback.
 Only the local TLS proxy and bootstrap listen on host loopback. No SSH fixture
-is started. The job summary contains fixed outcome labels only. No raw artifact
+is started. The job summary contains fixed outcomes and synthetic event counts. No raw artifact
 is uploaded.
 
 The control runs first without a display or login. LightDM then starts Xorg
