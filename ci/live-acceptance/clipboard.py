@@ -319,11 +319,33 @@ def finished(output, row):
     return terminal is not None
 
 
+# Fixed categories only. A missing restriction does not establish permission.
+RIGHTS = {"restricted", "no-stop", "not-ready", "account-missing", "account-invalid", "groups-stale",
+          "policy-unknown", "node-uncertain", "mesh-uncertain", "node-missing", "view-unresolved"}
+UNKNOWN_DECISION = ("unknown",) * 4
+
+
+def decision(output, row):
+    events, _ = comparison_events(output, row)
+    prefix = f"{row} decision "
+    entries = [line for line in statuses(output, "comparison") if line.startswith(prefix)]
+    if len(entries) != 1 or len(events) < 2 or events[1] != entries[0]:
+        return UNKNOWN_DECISION
+    fields = entries[0][len(prefix):].split(" ")
+    if (len(fields) != 4 or fields[0] not in RIGHTS or fields[1] not in RIGHTS
+            or fields[2] not in {"gap", "no-gap-seen"} or fields[3] not in {"queued", "not-queued"}):
+        return UNKNOWN_DECISION
+    return tuple(fields)
+
+
 def parse(output, row):
     read, write = observations(output, row)
     events, terminal = comparison_events(output, row)
+    before, at_write, continuity, queue = decision(output, row)
     require(terminal == "0" and read in READS and write in WRITES
-            and events == [f"{row} read {read}", f"{row} write {write}"],
+            and queue == "queued" and continuity == "no-gap-seen" and at_write != "restricted"
+            and events == [f"{row} read {read}", f"{row} decision {before} {at_write} {continuity} {queue}",
+                           f"{row} write {write}"],
             "incomplete instrumentation")
     return [read, write]
 
@@ -361,12 +383,15 @@ class Observation:
     write: str = "skipped"
     after: str = "skipped"
     status: str = "skipped"
+    decision: tuple = UNKNOWN_DECISION
 
     def publish(self, row):
         if row == CASES[0]:
-            report("\n| Session and rights | Seed | Android read | Android write | xclip after | Evidence |\n"
-                   "| --- | --- | --- | --- | --- | --- |")
-        report(f"| {row} | {self.seed} | {self.read} | {self.write} | {self.after} | {self.status} |")
+            report("\n| Session and rights | Seed | Android read | Android write | xclip after | Evidence | "
+                   "Rights at read | Rights at write | Readiness | Write queue |\n"
+                   "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+        report(f"| {row} | {self.seed} | {self.read} | {self.write} | {self.after} | {self.status} | "
+               + " | ".join(self.decision) + " |")
 
 
 def measure(runner, row, result, channel=None):
@@ -393,9 +418,11 @@ def measure(runner, row, result, channel=None):
         if isinstance(output, bytes):
             output = output.decode(errors="replace").replace("\r\n", "\n")
         result.read, result.write = observations(output, row)
+        result.decision = decision(output, row)
         result.status = "adb timeout" if isinstance(error, sp.TimeoutExpired) else "adb error"
         raise RuntimeError(result.status) from None
 
+    result.decision = decision(output, row)
     try:
         result.read, result.write = parse(output, row)
         status = "complete"
@@ -576,7 +603,8 @@ def compare(runner):
             result.publish(row)
     report("\nLightDM · local X11 · active logind user session and Agent in its scope "
            "verified before and after each graphical case. Control without login or display.")
-    require(len(rows) == 4, "incomplete Android observations")
+    missing = [row for row in CASES if row not in rows]
+    require(not missing, "incomplete Android observations: " + ", ".join(missing))
     require(accepted(rows), "full readback or explicit view-only denial not verified")
 
 

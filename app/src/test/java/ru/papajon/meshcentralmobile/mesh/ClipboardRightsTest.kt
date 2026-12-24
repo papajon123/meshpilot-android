@@ -125,6 +125,33 @@ class ClipboardRightsTest {
         ))).restricted())
     }
 
+    @Test fun lastNodeEvidenceMattersEvenWhenDisplayedRightsStayViewOnly() {
+        val viewer = current.copy(devices = listOf(node.copy(rights = MeshRights.REMOTE_VIEW)))
+        fun MeshClientState.update(links: String): MeshClientState {
+            val event = MeshControlParser.parse("""{"action":"event","event":{"action":"changenode",
+                "node":{"_id":"node//one","meshid":"mesh//one","name":"First"$links}}}""") as MeshControlEvent.NodeUpdated
+            return copy(clipboardRights = clipboardRights.changed(event))
+        }
+        val complete = ""","links":{}"""
+        val stale = viewer.update(complete).update("")
+        val restored = viewer.update("").update(complete)
+        assertEquals(stale.devices.single().rights, restored.devices.single().rights)
+        assertFalse(stale.restricted())
+        assertTrue(restored.restricted())
+    }
+
+    @Test fun retainedViewOnlyRowsCannotRestoreEvidenceOnANewSocket() {
+        val retained = current.copy(devices = listOf(node.copy(rights = MeshRights.REMOTE_VIEW)),
+            clipboardRights = ClipboardRights())
+        assertFalse(retained.restricted())
+        val accountFirst = retained.copy(clipboardRights = ClipboardRights(account = user))
+        val meshesFirst = retained.copy(clipboardRights = ClipboardRights(meshesCurrent = true))
+        assertFalse(accountFirst.restricted())
+        assertFalse(meshesFirst.restricted())
+        assertTrue(accountFirst.copy(clipboardRights = accountFirst.clipboardRights.copy(meshesCurrent = true)).restricted())
+        assertTrue(meshesFirst.copy(clipboardRights = meshesFirst.clipboardRights.copy(account = user)).restricted())
+    }
+
     @Test fun eventsInvalidateUncertainEvidenceAndApplyCommittedAccountChanges() {
         fun changed(frame: String): MeshClientState {
             val update = MeshControlParser.parse("""{"action":"event","event":$frame}""") as MeshControlEvent.NodeUpdated
