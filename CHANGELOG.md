@@ -1,3 +1,28 @@
+# 0.15.1
+
+- **Terminal input.** Returning to an Agent or SSH terminal after switching tabs or rotating the
+  screen clears stale Ctrl state and restores keyboard focus. Fixed cases where switching tabs lost
+  the next keystroke, reconnecting during composition dropped text in the new session, or confirming
+  multiline text lost both the text and the following character.
+  ([#172](https://github.com/papajon123/meshpilot-android/pull/172),
+  [#191](https://github.com/papajon123/meshpilot-android/pull/191))
+- **Switching shells.** Before switching shells in an active Agent terminal, MeshPilot asks for
+  confirmation. Switching ends the session and clears the visible history in that tab.
+  ([#180](https://github.com/papajon123/meshpilot-android/pull/180))
+- **Cancelled downloads.** A cancelled download stays cancelled even if Android grants access to the
+  destination later. ([#178](https://github.com/papajon123/meshpilot-android/pull/178))
+- **Damaged downloads.** If the saved bytes differ from the download, MeshPilot reports whether it deleted the
+  damaged copy, marked it with `.partial` or left it in place. Delete any damaged copy before retrying.
+  ([#177](https://github.com/papajon123/meshpilot-android/pull/177))
+- **Clipboard permissions.** When your permissions clearly rule out writing to the remote clipboard,
+  MeshPilot explains why and stops the write locally. You can still request the clipboard contents.
+  ([#173](https://github.com/papajon123/meshpilot-android/pull/173))
+  ([#179](https://github.com/papajon123/meshpilot-android/pull/179))
+
+An Agent acknowledgement does not confirm that the remote clipboard changed. A locally blocked write sends
+no request, so it cannot confirm a server denial. [MeshCentral 1.3.3 compatibility
+checks](https://github.com/papajon123/meshpilot-android/issues/183) remain incomplete.
+
 # 0.15.0
 
 - Tap the first button on the terminal key strip to access Home, End, PgUp, PgDn, Delete and F1–F12. The panel
