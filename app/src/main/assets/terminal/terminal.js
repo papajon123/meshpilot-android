@@ -88,8 +88,13 @@
   input.addEventListener('keypress', () => { keyPress = true; }, true);
   input.addEventListener('keyup', () => { keyDown = false; keyPress = false; imeValue = null; }, true);
   input.addEventListener('compositionstart', () => {
-    composition = {epoch: enabled ? inputEpoch : null, data: null, sent: null};
+    composition = {epoch: enabled ? inputEpoch : null, update: null, data: null, sent: null};
     imeValue = null;
+  });
+  input.addEventListener('compositionupdate', event => {
+    // Chromium can split one update into many inputs, including null for a line
+    // break. Keep the whole update, but only count it as edited once input fires.
+    if (composition) composition.update = event.data;
   });
   input.addEventListener('compositionend', event => {
     // xterm queued a read even for an end from a discarded editor. Cancel that
@@ -110,7 +115,7 @@
       // Android can set a composing region over already-sent text without editing it.
       // Only a composing input event distinguishes an edit from that selection.
       if (enabled && (event.isComposing || event.inputType === 'insertCompositionText')) {
-        composition.data = event.data;
+        composition.data = composition.update ?? event.data;
         return;
       }
       // Enter or Backspace may silently end the IME session. After flushing

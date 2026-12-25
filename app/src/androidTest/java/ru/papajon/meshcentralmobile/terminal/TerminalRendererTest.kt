@@ -541,6 +541,31 @@ class TerminalRendererTest {
         verifySingleKeyAfterComposition("after-single-virtual-system-key-a")
     }
 
+    @Test fun multilineCompositionAndFollowingPlainInputArriveOnce() {
+        setup()
+        val editor = readyInputConnection("multiline-composition")
+        installImeEventProbe()
+        // Keep the keyboard from reacting to the temporary composing range between IME calls.
+        editor.onEditorThread {
+            assertTrue(beginBatchEdit())
+            try {
+                assertTrue(setComposingText("n", 1))
+                assertTrue(commitText("a\nb", 1))
+                assertTrue(commitText("z", 1))
+            } finally {
+                endBatchEdit()
+            }
+        }
+        compose.waitUntil(5000) {
+            evaluate("terminalTestImeEvents.some(e => e.type === 'input' && e.inputType === 'insertText')") == "true"
+        }
+        val order = evaluate("terminalTestImeEvents.map(e => e.type + (e.dataLength ?? '-')).join(',')")
+        Log.i("TerminalImeEvent", "Multiline commit, events=$order")
+        compose.runOnIdle {
+            assertEquals(order, listOf(0x61, 0x0a, 0x62, 0x7a), relay.inputBytes())
+        }
+    }
+
     @Test fun bundledXtermKeepsEditingAfterArrowAndIgnoresAnUnrelatedEnd() {
         setup()
         readyInputConnection("continued-composition")

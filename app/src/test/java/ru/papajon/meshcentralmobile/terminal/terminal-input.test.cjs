@@ -16,6 +16,7 @@ function renderer() {
   class Terminal {
     constructor(options) {
       this.options = options;
+      this.modes = {applicationCursorKeysMode: false};
       this.parser = {registerOscHandler: noop, registerCsiHandler: noop};
       this.textarea = editor = {
         value: '',
@@ -103,6 +104,7 @@ test('a replaced composing range commits once, even if the IME immediately marks
   events.compositionend({data: '中文'});
   // setComposingRegion may surround old text without an edit. No new bytes.
   events.compositionstart();
+  events.compositionupdate({data: 'cd'});
   events.compositionend({data: 'cd'});
   type('d');
   assert.deepEqual(frames, [[1, 0x63], [1, 0x64], [1, ...Buffer.from('中文')], [1, 0x64]]);
@@ -218,4 +220,51 @@ test('Enter can terminate composition without an end before plain IME input', ()
   events.keyup();
   type('中文');
   assert.deepEqual(frames, [[1, ...Buffer.from('中')], [1, ...Buffer.from('中文')]]);
+});
+
+function composingUpdate(events, data) {
+  events.compositionupdate({data});
+  // Blink delivers a separate input for each line and a null payload for each break.
+  for (const part of data.split(/(\n)/).filter(Boolean)) {
+    events.input({inputType: 'insertCompositionText', isComposing: true, data: part === '\n' ? null : part});
+  }
+}
+
+for (const text of ['a\nb', '你\n好', 'a\n\nb', '\nb', 'b\n', '\n']) {
+  test(`one IME update split across inputs commits ${JSON.stringify(text)} once before Enter`, () => {
+    const {api, events, frames, type, handleKey} = renderer();
+    api.enable(true, 1);
+    events.compositionstart();
+    composingUpdate(events, 'n');
+    composingUpdate(events, text);
+    assert.deepEqual(frames, []);
+    events.compositionend({data: text});
+    type('z');
+    const expected = [[1, ...Buffer.from(text)], [1, 0x7a]];
+    assert.deepEqual(frames, expected);
+    assert.equal(handleKey({type: 'keydown', keyCode: 13}), true);
+    api.key('\r', 1); // Stand in for xterm's Enter handler.
+    events.keyup();
+    type('q');
+    assert.deepEqual(frames, [...expected, [1, 0x0d], [1, 0x71]]);
+  });
+}
+
+test('split edits stay on their own relay even when the previous end matches the last fragment', () => {
+  const {api, events, frames, type} = renderer();
+  api.enable(true, 1);
+  events.compositionstart();
+  composingUpdate(events, 'old\n');
+  events.compositionend({data: 'old\n'});
+  events.compositionstart();
+  composingUpdate(events, 'b');
+  api.enable(false, 0);
+  api.enable(true, 2);
+  events.compositionstart();
+  composingUpdate(events, 'a\nb');
+  events.compositionend({data: 'b'});
+  assert.deepEqual(frames, [[1, ...Buffer.from('old\n')]]);
+  events.compositionend({data: 'a\nb'});
+  type('z');
+  assert.deepEqual(frames, [[1, ...Buffer.from('old\n')], [2, 0x61, 0x0a, 0x62], [2, 0x7a]]);
 });
