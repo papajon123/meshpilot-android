@@ -11,6 +11,7 @@ function renderer() {
   const frames = [];
   let focused = false;
   let editor;
+  let handleKey;
   const noop = () => {};
   class Terminal {
     constructor(options) {
@@ -26,7 +27,7 @@ function renderer() {
     open() {}
     loadAddon() {}
     onBinary() {}
-    attachCustomKeyEventHandler() {}
+    attachCustomKeyEventHandler(handler) { handleKey = handler; }
     onData(handler) { this.input = handler; }
     focus() { focused = true; }
   }
@@ -37,7 +38,7 @@ function renderer() {
     document: {getElementById: noop, addEventListener: noop, documentElement: {}},
     TerminalBridge: {ready: noop, input: (text, epoch) => frames.push([epoch, ...Buffer.from(text)])},
   });
-  return {api: window.meshTerminal, editor, events, frames, focused: () => focused,
+  return {api: window.meshTerminal, editor, events, frames, handleKey, focused: () => focused,
     type: data => { editor.value += data; events.input({inputType: 'insertText', data}); }};
 }
 
@@ -77,7 +78,7 @@ for (const state of ['unfinished', 'finishing']) {
     type('中');
     // Blur need not emit compositionend. It can also arrive just before disconnect,
     // leaving xterm's finalization task pending when the new session starts.
-    if (state === 'finishing') events.compositionend();
+    if (state === 'finishing') events.compositionend({data: '中'});
     api.enable(false, 0);
     assert.equal(editor.value, '');
     api.enable(true, 2);
@@ -87,3 +88,81 @@ for (const state of ['unfinished', 'finishing']) {
     assert.deepEqual(frames, [[2, 0x63], [2, 0x64]]);
   });
 }
+
+test('a replaced composing range commits once, even if the IME immediately marks old text again', () => {
+  const {api, editor, events, frames, type} = renderer();
+  api.enable(true, 1);
+  type('c');
+  type('d');
+  events.compositionstart();
+  for (const data of ['中', '中文']) {
+    editor.value = data; // Android can replace the entire previously sent "cd".
+    events.input({inputType: 'insertCompositionText', isComposing: true, data});
+  }
+  assert.deepEqual(frames, [[1, 0x63], [1, 0x64]]);
+  events.compositionend({data: '中文'});
+  // setComposingRegion may surround old text without an edit. No new bytes.
+  events.compositionstart();
+  events.compositionend({data: 'cd'});
+  type('d');
+  assert.deepEqual(frames, [[1, 0x63], [1, 0x64], [1, ...Buffer.from('中文')], [1, 0x64]]);
+});
+
+test('host reset without compositionend releases both composition and Ctrl', () => {
+  const {api, editor, events, frames, type} = renderer();
+  api.enable(true, 1);
+  api.focus();
+  type('c');
+  events.compositionstart();
+  api.control(true, 1);
+  api.resetHostInput();
+  api.focus();
+  type('c');
+  assert.equal(editor.value, 'c');
+  assert.deepEqual(frames, [[1, 0x63], [1, 0x63]]);
+});
+
+test('cancelled and stale edits never escape, consecutive identical commits both arrive', () => {
+  const {api, events, frames} = renderer();
+  const edit = data => {
+    events.compositionstart();
+    events.input({inputType: 'insertCompositionText', isComposing: true, data});
+  };
+  api.enable(true, 1);
+  edit('中');
+  events.compositionend({data: ''});
+  edit('中');
+  api.enable(false, 0);
+  api.enable(true, 2);
+  events.compositionend({data: '中'});
+  for (const data of ['文', '文']) {
+    edit(data);
+    events.compositionend({data});
+  }
+  assert.deepEqual(frames, [[2, ...Buffer.from('文')], [2, ...Buffer.from('文')]]);
+});
+
+test('a hardware key finalizes the pending edit once, modifiers and Process do not', () => {
+  const {api, events, frames, handleKey} = renderer();
+  api.enable(true, 1);
+  events.compositionstart();
+  events.input({inputType: 'insertCompositionText', isComposing: true, data: '中'});
+  for (const keyCode of [229, 16, 17, 18]) handleKey({type: 'keydown', keyCode});
+  assert.deepEqual(frames, []);
+  assert.equal(handleKey({type: 'keydown', keyCode: 13}), true);
+  assert.deepEqual(frames, [[1, ...Buffer.from('中')]]);
+  events.compositionend({data: '中'});
+  assert.deepEqual(frames, [[1, ...Buffer.from('中')]]);
+});
+
+test('a late composition started with input disabled cannot block the next editor', () => {
+  const {api, events, frames, type} = renderer();
+  api.enable(true, 1);
+  api.enable(false, 0);
+  events.compositionstart();
+  events.input({inputType: 'insertCompositionText', isComposing: true, data: '中'});
+  api.enable(true, 2);
+  type('c');
+  events.compositionend({data: '中'});
+  assert.deepEqual(frames, [[2, 0x63]]);
+});
