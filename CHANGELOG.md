@@ -1,8 +1,11 @@
 # 0.15.1
 
-- **Terminal input.** Returning to an Agent or SSH terminal or rotating the screen clears stale Ctrl state
-  and restores keyboard focus. Reconnecting while the keyboard is composing text no longer causes the next
-  session to drop input. ([#172](https://github.com/papajon123/meshpilot-android/pull/172))
+- **Terminal input.** Returning to an Agent or SSH terminal after switching tabs or rotating the
+  screen clears stale Ctrl state and restores keyboard focus. Fixed cases where switching tabs lost
+  the next keystroke, reconnecting during composition dropped text in the new session, or confirming
+  multiline text lost both the text and the following character.
+  ([#172](https://github.com/papajon123/meshpilot-android/pull/172),
+  [#191](https://github.com/papajon123/meshpilot-android/pull/191))
 - **Switching shells.** Before switching shells in an active Agent terminal, MeshPilot asks for
   confirmation. Switching ends the session and clears the visible history in that tab.
   ([#180](https://github.com/papajon123/meshpilot-android/pull/180))
