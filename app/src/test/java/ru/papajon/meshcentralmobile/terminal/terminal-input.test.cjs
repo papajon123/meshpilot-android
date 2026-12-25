@@ -166,3 +166,56 @@ test('a late composition started with input disabled cannot block the next edito
   events.compositionend({data: '中'});
   assert.deepEqual(frames, [[2, 0x63]]);
 });
+
+for (const finalText of ['你', 'n', '']) {
+  test(`IME continues after ArrowLeft without another start: ${finalText || 'cancel'}`, () => {
+    const {api, events, frames, handleKey, type} = renderer();
+    const update = data => events.input({inputType: 'insertCompositionText', isComposing: true, data});
+    api.enable(true, 1);
+    events.compositionstart();
+    update('n');
+    assert.equal(handleKey({type: 'keydown', keyCode: 37, isComposing: true}), true);
+    assert.deepEqual(frames, [[1, 0x6e]]);
+    events.keyup();
+    update(finalText);
+    assert.deepEqual(frames, [[1, 0x6e]]);
+    events.compositionend({data: finalText});
+    type('z');
+    const changed = finalText === '你' ? [[1, ...Buffer.from('你')]] : [];
+    assert.deepEqual(frames, [[1, 0x6e], ...changed, [1, 0x7a]]);
+  });
+}
+
+for (const boundary of ['reset', 'reconnect']) {
+  test(`a delayed end after ${boundary} cannot commit or consume the next draft`, () => {
+    const {api, events, frames} = renderer();
+    const draft = data => {
+      events.compositionstart();
+      events.input({inputType: 'insertCompositionText', isComposing: true, data});
+    };
+    api.enable(true, 1);
+    draft('旧');
+    if (boundary === 'reset') api.resetHostInput();
+    else {
+      api.enable(false, 0);
+      api.enable(true, 2);
+    }
+    api.focus();
+    draft('新');
+    events.compositionend({data: '旧'});
+    assert.deepEqual(frames, []);
+    events.compositionend({data: '新'});
+    assert.deepEqual(frames, [[boundary === 'reset' ? 1 : 2, ...Buffer.from('新')]]);
+  });
+}
+
+test('Enter can terminate composition without an end before plain IME input', () => {
+  const {api, events, frames, handleKey, type} = renderer();
+  api.enable(true, 1);
+  events.compositionstart();
+  events.input({inputType: 'insertCompositionText', isComposing: true, data: '中'});
+  handleKey({type: 'keydown', keyCode: 13, isComposing: true});
+  events.keyup();
+  type('中文');
+  assert.deepEqual(frames, [[1, ...Buffer.from('中')], [1, ...Buffer.from('中文')]]);
+});

@@ -541,6 +541,86 @@ class TerminalRendererTest {
         verifySingleKeyAfterComposition("after-single-virtual-system-key-a")
     }
 
+    @Test fun bundledXtermKeepsEditingAfterArrowAndIgnoresAnUnrelatedEnd() {
+        setup()
+        readyInputConnection("continued-composition")
+        // Force both event orderings on the bundled xterm, including its deferred reads.
+        // Native IMEs do not provide a way to dispatch an arbitrary compositionend payload.
+        assertEquals("true", evaluate("""
+            (() => {
+              const field = document.activeElement;
+              const signal = (type, data) => field.dispatchEvent(new CompositionEvent(type, {data, bubbles:true}));
+              const edit = data => {
+                signal('compositionupdate', data);
+                field.value = data;
+                field.dispatchEvent(new InputEvent('input',
+                  {inputType:'insertCompositionText', data, isComposing:true, bubbles:true}));
+              };
+              signal('compositionstart', '');
+              edit('n');
+              for (const type of ['keydown', 'keyup']) field.dispatchEvent(new KeyboardEvent(type,
+                {key:'ArrowLeft', code:'ArrowLeft', keyCode:37, isComposing:true, bubbles:true}));
+              edit('你');
+              signal('compositionend', '你');
+              signal('compositionstart', '');
+              edit('旧');
+              meshTerminal.resetHostInput();
+              meshTerminal.focus();
+              signal('compositionstart', '');
+              edit('新');
+              signal('compositionend', '旧');
+              edit('新稿');
+              signal('compositionend', '新稿');
+              setTimeout(() => window.terminalTestSequenceDone = true, 0);
+              return true;
+            })()
+        """.trimIndent()))
+        val expected = "n\u001b[D你新稿".toByteArray().map { it.toInt() and 0xff }
+        compose.waitUntil(5000) { evaluate("window.terminalTestSequenceDone") == "true" && relay.inputBytes().size >= expected.size }
+        compose.runOnIdle { assertEquals(expected, relay.inputBytes()) }
+    }
+
+    @Test fun finishingOldInputConnectionAfterNewDraftCannotReplayOldText() {
+        val fresh = FakeRelay()
+        setup { fresh }
+        relay.startShell("history-old")
+        val old = readyInputConnection("before-late-finish")
+        installImeEventProbe()
+        old.onEditorThread { assertTrue(beginBatchEdit()) }
+        try {
+            old.onEditorThread { assertTrue(setComposingText("旧", 1)) }
+            compose.waitUntil(5000) { evaluate("document.activeElement.value") == "旧" }
+            assertEquals("false", evaluate("terminalTestImeEvents.some(e => e.type === 'compositionend')"))
+            compose.runOnIdle {
+                controller.disconnect()
+                assertTrue(controller.reconnect("fresh shell"))
+            }
+            fresh.startShell("history-new")
+            compose.waitUntil(10000) { controller.state.value.ready && evaluate("meshTerminal.sessionSerial") == "1" }
+        } finally {
+            old.onEditorThread { endBatchEdit() }
+        }
+        val current = readyInputConnection("after-late-finish-reconnect")
+        current.onEditorThread { assertTrue(beginBatchEdit()) }
+        try {
+            current.onEditorThread { assertTrue(setComposingText("新稿", 1)) }
+            compose.waitUntil(5000) { evaluate("document.activeElement.value") == "新稿" }
+            // WebView may reuse the connection or reject a stale handle. In either
+            // case only the new draft may be finished, exactly once.
+            old.onEditorThread { finishComposingText() }
+            current.onEditorThread { assertTrue(finishComposingText()) }
+        } finally {
+            current.onEditorThread { endBatchEdit() }
+        }
+        compose.waitUntil(5000) { fresh.inputBytes().isNotEmpty() }
+        val order = evaluate("terminalTestImeEvents.map(e => e.type + (e.dataLength ?? '')).join(',')")
+        Log.i("TerminalImeEvent", "Late finish, same connection=${old === current}, events=$order")
+        compose.runOnIdle {
+            assertEquals(order, emptyList<Int>(), relay.inputBytes())
+            assertEquals(order, "新稿".toByteArray().map { it.toInt() and 0xff }, fresh.inputBytes())
+        }
+    }
+
     @Test fun agentDiscardsUnfinishedCompositionOnReconnect() =
         checkCompositionReconnect(RelayProtocol.AgentTerminal)
 

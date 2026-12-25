@@ -44,32 +44,43 @@
   // at the old textarea length. WebView can replace that entire range or mark another
   // range before the timer runs. Finish xterm synchronously with stdin muted so only
   // the actual IME commit below can reach the shell. The neutral key carries no text.
-  const finishComposition = data => {
-    const edited = composition && composition.epoch === inputEpoch && composition.edited;
-    composition = null;
+  const neutralKey = new KeyboardEvent('keydown', {key: 'Unidentified'});
+  const finishPreview = () => {
     const wasDown = keyDown;
     const disabled = terminal.options.disableStdin;
     terminal.options.disableStdin = true;
     try {
-      input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Unidentified'}));
+      input.dispatchEvent(neutralKey);
     } finally {
       terminal.options.disableStdin = disabled;
       keyDown = wasDown;
     }
-    if (enabled && edited && data) terminal.input(data, true);
+  };
+  const sendEdit = () => {
+    if (enabled && composition.epoch === inputEpoch && composition.data && composition.data !== composition.sent) {
+      terminal.input(composition.data, true);
+    }
+  };
+  const discardComposition = () => {
+    if (composition) finishPreview();
+    composition = null;
   };
   // Android commitText can wrap insertText in synthetic key 229. xterm's fallback for that
   // key samples textarea.value in a zero-delay task, which can run BEFORE the native insert.
   // Own only this non-composition fallback, using the actual input event instead of a timer.
   // Suppressing xterm's task also prevents duplicate data when it would run AFTER the insert.
   terminal.attachCustomKeyEventHandler(event => {
-    if (event.type !== 'keydown') return true;
-    if (composition) {
-      // CompositionHelper would flush the preview before a real non-modifier key.
-      if (![229, 16, 17, 18].includes(event.keyCode)) finishComposition(composition.data);
-    } else if (event.keyCode === 229) {
-      imeValue = input.value;
+    if (event.type !== 'keydown' || event === neutralKey) return true;
+    if (event.keyCode === 229) {
+      if (!composition || composition.sent !== null) imeValue = input.value;
       return false;
+    }
+    if (composition && ![16, 17, 18].includes(event.keyCode)) {
+      // Preserve xterm's ordering before a hardware key. Chromium may continue
+      // the same composition afterwards, without another compositionstart.
+      finishPreview();
+      sendEdit();
+      composition.sent = composition.data || '';
     }
     return true;
   });
@@ -77,12 +88,20 @@
   input.addEventListener('keypress', () => { keyPress = true; }, true);
   input.addEventListener('keyup', () => { keyDown = false; keyPress = false; imeValue = null; }, true);
   input.addEventListener('compositionstart', () => {
-    composition = {epoch: enabled ? inputEpoch : null, edited: false, data: ''};
+    composition = {epoch: enabled ? inputEpoch : null, data: null, sent: null};
     imeValue = null;
   });
-  input.addEventListener('compositionend', event => finishComposition(event.data));
+  input.addEventListener('compositionend', event => {
+    // xterm queued a read even for an end from a discarded editor. Cancel that
+    // read, but never let a mismatched end send or consume the current edit.
+    finishPreview();
+    if (!composition) return;
+    if (event.data && composition.data !== null && event.data !== composition.data) return;
+    if (event.data) sendEdit();
+    composition = null;
+  });
   input.addEventListener('blur', () => {
-    if (composition) finishComposition();
+    discardComposition();
     keyDown = keyPress = false;
     imeValue = null;
   });
@@ -91,10 +110,12 @@
       // Android can set a composing region over already-sent text without editing it.
       // Only a composing input event distinguishes an edit from that selection.
       if (enabled && (event.isComposing || event.inputType === 'insertCompositionText')) {
-        composition.edited = true;
         composition.data = event.data;
+        return;
       }
-      return;
+      // Enter or Backspace may silently end the IME session. After flushing
+      // the preview, leave ordinary input available even without an end event.
+      if (composition.sent === null) return;
     }
     if (enabled && terminal.options.screenReaderMode && !event.isComposing && !keyDown && !keyPress) {
       if (event.inputType === 'insertText' && event.data) {
@@ -140,7 +161,7 @@
     control = false;
     // A detached editor may never receive blur or compositionend. Discard its draft
     // even if blur synchronously commits it while the same relay is still enabled.
-    if (composition) finishComposition();
+    discardComposition();
     input.blur();
     input.value = '';
     imeValue = null;
