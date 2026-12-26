@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">கட்டுப்பாட்டு சேனல் இணைக்கப்படவில்லை.</string>
     <string name="runtime_clipboard_fetch_timeout">முகவர் கிளிப்போர்டு கோரிக்கைக்குப் பதிலளிக்கவில்லை.</string>
     <string name="runtime_clipboard_send_unconfirmed">முகவர் கிளிப்போர்டு புதுப்பிப்பை உறுதிப்படுத்தவில்லை.</string>
+    <string name="runtime_clipboard_send_invalid_reply">முகவர் பதிலில் பூலியன் வெற்றி மதிப்பு இல்லை. கிளிப்போர்டு புதுப்பிப்பு உறுதிப்படுத்தப்படவில்லை.</string>
     <string name="runtime_clipboard_received">கிளிப்போர்டு பெறப்பட்டது.</string>
     <string name="runtime_clipboard_rejected">முகவர் கிளிப்போர்டு கோரிக்கையை நிராகரித்தது.</string>
     <string name="runtime_clipboard_empty_response">பதிலில் கிளிப்போர்டு உரைப் புலம் இல்லை.</string>

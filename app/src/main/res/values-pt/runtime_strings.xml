@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">O canal de controle não está conectado.</string>
     <string name="runtime_clipboard_fetch_timeout">O agente não respondeu à solicitação da área de transferência.</string>
     <string name="runtime_clipboard_send_unconfirmed">O agente não confirmou a atualização da área de transferência.</string>
+    <string name="runtime_clipboard_send_invalid_reply">A resposta do agente não incluía um valor booleano de sucesso. A atualização da área de transferência não foi confirmada.</string>
     <string name="runtime_clipboard_received">Área de transferência recebida.</string>
     <string name="runtime_clipboard_rejected">O agente rejeitou a solicitação da área de transferência.</string>
     <string name="runtime_clipboard_empty_response">A resposta não inclui o campo de texto da área de transferência.</string>

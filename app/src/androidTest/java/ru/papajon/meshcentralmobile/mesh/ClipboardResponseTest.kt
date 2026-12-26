@@ -18,6 +18,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import ru.papajon.meshcentralmobile.R
@@ -102,6 +103,38 @@ class ClipboardResponseTest {
         val result = transfer(ClipboardKind.Send, JSONObject().put("success", false))
         failed(result, R.string.runtime_clipboard_rejected)
         assertEquals("rejected", result.comparisonOutcome(started = true))
+    }
+
+    private fun unacknowledgedWrite(reply: JSONObject) {
+        val result = transfer(ClipboardKind.Send, reply)
+        failed(result, R.string.runtime_clipboard_send_invalid_reply)
+        assertEquals(ClipboardKind.Send, result.kind)
+        assertNull(result.text)
+        assertEquals("failed", result.comparisonOutcome(started = true))
+    }
+
+    @Test fun writeReplyWithMissingSuccessIsNotAcknowledged() =
+        unacknowledgedWrite(JSONObject().put("tag", "android-1"))
+
+    @Test fun writeReplyWithNullSuccessIsNotAcknowledged() =
+        unacknowledgedWrite(JSONObject().put("success", JSONObject.NULL))
+
+    @Test fun writeReplyWithStringSuccessIsNotAcknowledged() =
+        unacknowledgedWrite(JSONObject().put("success", "true"))
+
+    @Test fun writeReplyWithNumericSuccessIsNotAcknowledged() =
+        unacknowledgedWrite(JSONObject().put("success", 1))
+
+    @Test fun malformedSuccessDoesNotAffectReads() {
+        for (success in listOf<Any>(JSONObject.NULL, "true", 1)) {
+            val result = transfer(ClipboardKind.Fetch, JSONObject().put("data", "synthetic").put("success", success))
+            assertTrue(result.isUsableRead())
+            assertEquals("synthetic", result.text)
+            assertEquals(
+                UiText.resource(R.string.runtime_clipboard_received_chars, "synthetic".length),
+                result.detail,
+            )
+        }
     }
 
     @Test fun writeAcknowledgementIsNotAReadback() {

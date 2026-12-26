@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">制御チャネルが接続されていません。</string>
     <string name="runtime_clipboard_fetch_timeout">エージェントがクリップボード要求に応答しませんでした。</string>
     <string name="runtime_clipboard_send_unconfirmed">エージェントがクリップボードの更新を確認しませんでした。</string>
+    <string name="runtime_clipboard_send_invalid_reply">エージェントの応答にブール値の成功値が含まれていませんでした。クリップボードの更新は確認されていません。</string>
     <string name="runtime_clipboard_received">クリップボードを受信しました。</string>
     <string name="runtime_clipboard_rejected">エージェントがクリップボード要求を拒否しました。</string>
     <string name="runtime_clipboard_empty_response">応答にクリップボードのテキスト欄がありません。</string>

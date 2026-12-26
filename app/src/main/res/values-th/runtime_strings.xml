@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">ช่องทางควบคุมไม่ได้เชื่อมต่อ</string>
     <string name="runtime_clipboard_fetch_timeout">เอเจนต์ไม่ตอบสนองต่อคำขอคลิปบอร์ด</string>
     <string name="runtime_clipboard_send_unconfirmed">เอเจนต์ไม่ได้ยืนยันการอัปเดตคลิปบอร์ด</string>
+    <string name="runtime_clipboard_send_invalid_reply">คำตอบของเอเจนต์ไม่มีค่าความสำเร็จแบบบูลีน การอัปเดตคลิปบอร์ดยังไม่ได้รับการยืนยัน</string>
     <string name="runtime_clipboard_received">ได้รับคลิปบอร์ดแล้ว</string>
     <string name="runtime_clipboard_rejected">เอเจนต์ปฏิเสธคำขอคลิปบอร์ด</string>
     <string name="runtime_clipboard_empty_response">ไม่มีช่องข้อความคลิปบอร์ดในคำตอบ</string>
