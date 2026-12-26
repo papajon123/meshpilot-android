@@ -69,7 +69,7 @@ class PhoneRemoteControlUiTest {
         } }
         screenshot("phone-control-panel")
         PhoneNavigationKey.entries.forEach { compose.onNodeWithTag("phone_control_${it.name}").performClick() }
-        compose.runOnIdle { assertEquals(listOf(27, 36, 120, 121, 122).flatMap { listOf(it to true, it to false) }, input.keys) }
+        compose.runOnIdle { assertEquals(listOf(27, 36, 93, 201, 202).flatMap { listOf(it to true, it to false) }, input.keys) }
         compose.onNodeWithTag("phone_control_text").performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.phone_control_text_hint)).assertIsDisplayed()
         compose.onNodeWithTag("phone_control_text_field").performTextInput("Привет 😀")

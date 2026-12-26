@@ -8,7 +8,7 @@ import ru.papajon.meshcentralmobile.input.NativeRemoteInputSink
 /** Golden bytes audited against agent c2872c9 RemoteInputProtocol.parse and MeshInputService.key. */
 class PhoneInputPacketsTest {
     @Test fun allNavigationKeysHaveExactDownAndUpPackets() {
-        val expected = listOf("1b", "24", "78", "79", "7a")
+        val expected = listOf("1b", "24", "5d", "c9", "ca")
         PhoneNavigationKey.entries.forEachIndexed { index, key ->
             assertEquals("0001000600${expected[index]}", KvmInputEncoder.key(key.code, true).hex())
             assertEquals("0001000601${expected[index]}", KvmInputEncoder.key(key.code, false).hex())

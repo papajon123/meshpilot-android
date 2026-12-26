@@ -674,9 +674,9 @@ Panel keys use KVM 1: `00 01 00 06 action key`, down `action=00`, up `01`:
 | --- | --- | --- |
 | Back | Esc / 27 | `1B` |
 | Home | Home / 36 | `24` |
-| Recents | F9 / 120 | `78` |
-| Notifications | F10 / 121 | `79` |
-| Quick settings | F11 / 122 | `7A` |
+| Recents | Menu / 93 | `5D` |
+| Notifications | 201 | `C9` |
+| Quick settings | 202 | `CA` |
 
 Text uses KVM 85: `00 55 00 07 action codeunit:u16`, down/up for **each UTF-16 code unit**. For example
 😀 produces `D83D` then `DE00`; the agent combines the surrogate pair. Text appends using

@@ -3,8 +3,9 @@ package ru.papajon.meshcentralmobile.mesh
 import kotlinx.coroutines.delay
 import ru.papajon.meshcentralmobile.input.NativeRemoteInputSink
 
+/** Key codes the MeshCentral web client sends to Android agents. */
 enum class PhoneNavigationKey(val code: Int) {
-    Back(27), Home(36), Recents(120), Notifications(121), QuickSettings(122)
+    Back(27), Home(36), Recents(93), Notifications(201), QuickSettings(202)
 }
 
 data class PhoneTouchPoint(val x: Int, val y: Int, val elapsedMillis: Long)
