@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">قناة التحكم غير متصلة.</string>
     <string name="runtime_clipboard_fetch_timeout">لم يستجب الوكيل لطلب الحافظة.</string>
     <string name="runtime_clipboard_send_unconfirmed">لم يؤكّد الوكيل تحديث الحافظة.</string>
+    <string name="runtime_clipboard_send_invalid_reply">لم يتضمن رد الوكيل قيمة منطقية للنجاح. تحديث الحافظة غير مؤكَّد.</string>
     <string name="runtime_clipboard_received">تم استلام الحافظة.</string>
     <string name="runtime_clipboard_rejected">رفض الوكيل طلب الحافظة.</string>
     <string name="runtime_clipboard_empty_response">حقل نص الحافظة مفقود في الرد.</string>

@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">নিয়ন্ত্রণ চ্যানেল সংযুক্ত নয়।</string>
     <string name="runtime_clipboard_fetch_timeout">এজেন্ট ক্লিপবোর্ড অনুরোধের উত্তর দেয়নি।</string>
     <string name="runtime_clipboard_send_unconfirmed">এজেন্ট ক্লিপবোর্ড আপডেট নিশ্চিত করেনি।</string>
+    <string name="runtime_clipboard_send_invalid_reply">এজেন্টের উত্তরে বুলিয়ান সফলতার মান ছিল না। ক্লিপবোর্ড আপডেট নিশ্চিত হয়নি।</string>
     <string name="runtime_clipboard_received">ক্লিপবোর্ড পাওয়া গেছে।</string>
     <string name="runtime_clipboard_rejected">এজেন্ট ক্লিপবোর্ড অনুরোধ প্রত্যাখ্যান করেছে।</string>
     <string name="runtime_clipboard_empty_response">উত্তরে ক্লিপবোর্ডের টেক্সট ফিল্ড নেই।</string>

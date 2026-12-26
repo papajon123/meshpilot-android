@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">Der Steuerkanal ist nicht verbunden.</string>
     <string name="runtime_clipboard_fetch_timeout">Der Agent hat die Zwischenablage-Anfrage nicht beantwortet.</string>
     <string name="runtime_clipboard_send_unconfirmed">Der Agent hat die Aktualisierung der Zwischenablage nicht bestätigt.</string>
+    <string name="runtime_clipboard_send_invalid_reply">Die Antwort des Agenten enthielt keinen booleschen Erfolgswert. Die Aktualisierung der Zwischenablage ist nicht bestätigt.</string>
     <string name="runtime_clipboard_received">Zwischenablage empfangen.</string>
     <string name="runtime_clipboard_rejected">Der Agent hat die Zwischenablage-Anfrage abgelehnt.</string>
     <string name="runtime_clipboard_empty_response">In der Antwort fehlt das Textfeld der Zwischenablage.</string>

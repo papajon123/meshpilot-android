@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">کانال کنترل متصل نیست.</string>
     <string name="runtime_clipboard_fetch_timeout">عامل به درخواست کلیپ‌بورد پاسخ نداد.</string>
     <string name="runtime_clipboard_send_unconfirmed">عامل به‌روزرسانی کلیپ‌بورد را تأیید نکرد.</string>
+    <string name="runtime_clipboard_send_invalid_reply">پاسخ عامل مقدار بولی موفقیت را نداشت. به‌روزرسانی کلیپ‌بورد تأیید نشده است.</string>
     <string name="runtime_clipboard_received">کلیپ‌بورد دریافت شد.</string>
     <string name="runtime_clipboard_rejected">عامل درخواست کلیپ‌بورد را رد کرد.</string>
     <string name="runtime_clipboard_empty_response">پاسخ فاقد فیلد متن کلیپ‌بورد است.</string>

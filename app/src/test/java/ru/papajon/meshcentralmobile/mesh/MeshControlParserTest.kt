@@ -252,6 +252,22 @@ class MeshControlParserTest {
     }
 
     @Test
+    fun clipboardSuccessIsKeptOnlyForExplicitBooleans() {
+        fun success(json: String): Boolean? =
+            (MeshControlParser.parse(json) as MeshControlEvent.ClipMessage).success
+
+        assertNull(success("""{"action":"msg","type":"setclip"}"""))
+        assertNull(success("""{"action":"msg","type":"setclip","success":null}"""))
+        assertNull(success("""{"action":"msg","type":"setclip","success":"true"}"""))
+        assertNull(success("""{"action":"msg","type":"setclip","success":"false"}"""))
+        assertNull(success("""{"action":"msg","type":"setclip","success":1}"""))
+        assertNull(success("""{"action":"msg","type":"setclip","success":0}"""))
+        assertNull(success("""{"action":"msg","type":"setclip","success":[true]}"""))
+        assertEquals(true, success("""{"action":"msg","type":"setclip","success":true}"""))
+        assertEquals(false, success("""{"action":"msg","type":"setclip","success":false}"""))
+    }
+
+    @Test
     fun parsesRoutingFailure() {
         val event = MeshControlParser.parse(
             """{"action":"msg","result":"Unable to route","responseid":"android-tunnel","tag":"t"}""",

@@ -476,6 +476,11 @@ Routing and replies in the 1.3.2 npm package
   null `data` fails. An explicit `data:""` is valid zero-length text. After 15 seconds of
   silence the client reports a read timeout or an unconfirmed write. Neither identifies
   the cause. See the [isolated comparison](VALIDATION.md#clipboard-comparison).
+- In a pending write, only an explicit boolean `success:true` acknowledges the request.
+  `success:false` is a rejection. A matching `setclip` reply with a missing, null or
+  non-boolean `success` is reported as an invalid reply: the write remains unconfirmed
+  and is neither an acknowledgement nor a permission denial. Pending reads still accept
+  returned `data` unless `success` is explicitly `false`.
 
 ### Local clipboard write restriction
 

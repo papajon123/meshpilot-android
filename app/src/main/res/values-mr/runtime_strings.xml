@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">नियंत्रण चॅनेल कनेक्ट केलेले नाही.</string>
     <string name="runtime_clipboard_fetch_timeout">एजंटने क्लिपबोर्ड विनंतीला उत्तर दिले नाही.</string>
     <string name="runtime_clipboard_send_unconfirmed">एजंटने क्लिपबोर्ड अद्यतनाची पुष्टी केली नाही.</string>
+    <string name="runtime_clipboard_send_invalid_reply">एजंटच्या प्रतिसादात बुलियन यश मूल्य नव्हते. क्लिपबोर्ड अद्यतनाची पुष्टी झाली नाही.</string>
     <string name="runtime_clipboard_received">क्लिपबोर्ड मिळाला.</string>
     <string name="runtime_clipboard_rejected">एजंटने क्लिपबोर्ड विनंती नाकारली.</string>
     <string name="runtime_clipboard_empty_response">प्रतिसादात क्लिपबोर्ड मजकुराचे फील्ड नाही.</string>

@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">Denetim kanalı bağlı değil.</string>
     <string name="runtime_clipboard_fetch_timeout">Aracı pano isteğine yanıt vermedi.</string>
     <string name="runtime_clipboard_send_unconfirmed">Aracı pano güncellemesini onaylamadı.</string>
+    <string name="runtime_clipboard_send_invalid_reply">Aracının yanıtında boole başarı değeri yoktu. Pano güncellemesi onaylanmadı.</string>
     <string name="runtime_clipboard_received">Pano alındı.</string>
     <string name="runtime_clipboard_rejected">Aracı pano isteğini reddetti.</string>
     <string name="runtime_clipboard_empty_response">Yanıtta pano metni alanı eksik.</string>
