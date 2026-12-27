@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">Le canal de contrôle n’est pas connecté.</string>
     <string name="runtime_clipboard_fetch_timeout">L’agent n’a pas répondu à la demande de presse-papiers.</string>
     <string name="runtime_clipboard_send_unconfirmed">L’agent n’a pas confirmé la mise à jour du presse-papiers.</string>
+    <string name="runtime_clipboard_send_invalid_reply">La réponse de l’agent n’incluait pas de valeur booléenne de réussite. La mise à jour du presse-papiers n’est pas confirmée.</string>
     <string name="runtime_clipboard_received">Presse-papiers reçu.</string>
     <string name="runtime_clipboard_rejected">L’agent a refusé la demande de presse-papiers.</string>
     <string name="runtime_clipboard_empty_response">La réponse ne contient pas le champ de texte du presse-papiers.</string>

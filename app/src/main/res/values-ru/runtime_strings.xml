@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">Канал управления не\u00A0подключён.</string>
     <string name="runtime_clipboard_fetch_timeout">Агент не\u00A0ответил на\u00A0запрос буфера обмена.</string>
     <string name="runtime_clipboard_send_unconfirmed">Агент не\u00A0подтвердил отправку в\u00A0буфер обмена.</string>
+    <string name="runtime_clipboard_send_invalid_reply">В ответе агента нет логического значения успеха. Отправка в буфер обмена не подтверждена.</string>
     <string name="runtime_clipboard_received">Буфер обмена получен.</string>
     <string name="runtime_clipboard_rejected">Агент отклонил запрос буфера обмена.</string>
     <string name="runtime_clipboard_empty_response">В ответе агента нет поля с текстом буфера обмена.</string>

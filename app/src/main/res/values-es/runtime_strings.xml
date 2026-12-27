@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">El canal de control no está conectado.</string>
     <string name="runtime_clipboard_fetch_timeout">El agente no respondió a la solicitud del portapapeles.</string>
     <string name="runtime_clipboard_send_unconfirmed">El agente no confirmó la actualización del portapapeles.</string>
+    <string name="runtime_clipboard_send_invalid_reply">La respuesta del agente no incluyó un valor booleano de éxito. La actualización del portapapeles no está confirmada.</string>
     <string name="runtime_clipboard_received">Portapapeles recibido.</string>
     <string name="runtime_clipboard_rejected">El agente rechazó la solicitud del portapapeles.</string>
     <string name="runtime_clipboard_empty_response">Falta el campo de texto del portapapeles en la respuesta.</string>

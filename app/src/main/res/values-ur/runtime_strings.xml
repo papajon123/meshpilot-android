@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">کنٹرول چینل منسلک نہیں ہے۔</string>
     <string name="runtime_clipboard_fetch_timeout">ایجنٹ نے کلپ بورڈ کی درخواست کا جواب نہیں دیا۔</string>
     <string name="runtime_clipboard_send_unconfirmed">ایجنٹ نے کلپ بورڈ کی تازہ کاری کی تصدیق نہیں کی۔</string>
+    <string name="runtime_clipboard_send_invalid_reply">ایجنٹ کے جواب میں بولین کامیابی کی قدر شامل نہیں تھی۔ کلپ بورڈ کی تازہ کاری کی تصدیق نہیں ہوئی۔</string>
     <string name="runtime_clipboard_received">کلپ بورڈ موصول ہو گیا۔</string>
     <string name="runtime_clipboard_rejected">ایجنٹ نے کلپ بورڈ کی درخواست مسترد کر دی۔</string>
     <string name="runtime_clipboard_empty_response">جواب میں کلپ بورڈ کے متن کا خانہ موجود نہیں ہے۔</string>

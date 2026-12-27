@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">Kênh điều khiển chưa được kết nối.</string>
     <string name="runtime_clipboard_fetch_timeout">Agent không phản hồi yêu cầu bộ nhớ tạm.</string>
     <string name="runtime_clipboard_send_unconfirmed">Agent không xác nhận cập nhật bộ nhớ tạm.</string>
+    <string name="runtime_clipboard_send_invalid_reply">Phản hồi của Agent không có giá trị thành công kiểu boolean. Cập nhật bộ nhớ tạm chưa được xác nhận.</string>
     <string name="runtime_clipboard_received">Đã nhận bộ nhớ tạm.</string>
     <string name="runtime_clipboard_rejected">Agent đã từ chối yêu cầu bộ nhớ tạm.</string>
     <string name="runtime_clipboard_empty_response">Phản hồi thiếu trường văn bản của bộ nhớ tạm.</string>

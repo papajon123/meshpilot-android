@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">Kanal kontrol tidak terhubung.</string>
     <string name="runtime_clipboard_fetch_timeout">Agen tidak menjawab permintaan papan klip.</string>
     <string name="runtime_clipboard_send_unconfirmed">Agen tidak mengonfirmasi pembaruan papan klip.</string>
+    <string name="runtime_clipboard_send_invalid_reply">Balasan agen tidak menyertakan nilai keberhasilan boolean. Pembaruan papan klip belum dikonfirmasi.</string>
     <string name="runtime_clipboard_received">Papan klip diterima.</string>
     <string name="runtime_clipboard_rejected">Agen menolak permintaan papan klip.</string>
     <string name="runtime_clipboard_empty_response">Respons tidak menyertakan kolom teks papan klip.</string>

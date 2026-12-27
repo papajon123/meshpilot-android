@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">Il canale di controllo non è connesso.</string>
     <string name="runtime_clipboard_fetch_timeout">L\'agente non ha risposto alla richiesta degli appunti.</string>
     <string name="runtime_clipboard_send_unconfirmed">L\'agente non ha confermato l\'aggiornamento degli appunti.</string>
+    <string name="runtime_clipboard_send_invalid_reply">La risposta dell\'agente non includeva un valore booleano di successo. L\'aggiornamento degli appunti non è confermato.</string>
     <string name="runtime_clipboard_received">Appunti ricevuti.</string>
     <string name="runtime_clipboard_rejected">L\'agente ha rifiutato la richiesta degli appunti.</string>
     <string name="runtime_clipboard_empty_response">Nella risposta manca il campo di testo degli appunti.</string>

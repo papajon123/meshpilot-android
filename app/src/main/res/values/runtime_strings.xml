@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">The control channel is not connected.</string>
     <string name="runtime_clipboard_fetch_timeout">The agent did not respond to the clipboard request in time.</string>
     <string name="runtime_clipboard_send_unconfirmed">The agent did not confirm the clipboard update.</string>
+    <string name="runtime_clipboard_send_invalid_reply">The agent\'s reply did not include a boolean success value. The clipboard update is unconfirmed.</string>
     <string name="runtime_clipboard_received">Clipboard received.</string>
     <string name="runtime_clipboard_rejected">The agent rejected the clipboard request.</string>
     <string name="runtime_clipboard_empty_response">The clipboard response contained no text field.</string>

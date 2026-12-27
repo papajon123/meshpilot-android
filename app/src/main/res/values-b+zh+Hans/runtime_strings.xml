@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">控制通道未连接。</string>
     <string name="runtime_clipboard_fetch_timeout">代理未响应剪贴板请求。</string>
     <string name="runtime_clipboard_send_unconfirmed">代理未确认剪贴板更新。</string>
+    <string name="runtime_clipboard_send_invalid_reply">代理的回复中没有布尔类型的成功值。剪贴板更新未确认。</string>
     <string name="runtime_clipboard_received">已收到剪贴板。</string>
     <string name="runtime_clipboard_rejected">代理拒绝了剪贴板请求。</string>
     <string name="runtime_clipboard_empty_response">响应中缺少剪贴板文本字段。</string>

@@ -2373,16 +2373,7 @@ class MeshCentralClient(
             val pending = clipboardRequest
             if (pending != null && pending.tag == request.tag) {
                 clipboardRequest = null
-                _clipboardState.value = ClipboardTransfer(
-                    kind = pending.kind,
-                    nodeId = pending.nodeId,
-                    status = ClipboardStatus.Failed,
-                    detail = if (pending.kind == ClipboardKind.Fetch) {
-                        UiText.Resource(R.string.runtime_clipboard_fetch_timeout)
-                    } else {
-                        UiText.Resource(R.string.runtime_clipboard_send_unconfirmed)
-                    },
-                )
+                _clipboardState.value = ClipboardReply.timeout(pending.kind, pending.nodeId)
             }
         }
         return true
@@ -2402,49 +2393,10 @@ class MeshCentralClient(
             }
             return
         }
-        val matchesKind = when (pending.kind) {
-            ClipboardKind.Fetch -> message.type == "getclip"
-            ClipboardKind.Send -> message.type == "setclip"
-        }
-        if (!matchesKind) return
+        val resolved = ClipboardReply.resolve(pending.kind, pending.nodeId, pending.text, message) ?: return
         clipboardTimeoutJob?.cancel()
         clipboardRequest = null
-        _clipboardState.value = when {
-            message.success == false -> ClipboardTransfer(
-                kind = pending.kind,
-                nodeId = pending.nodeId,
-                status = ClipboardStatus.Failed,
-                detail = UiText.Resource(R.string.runtime_clipboard_rejected),
-            )
-
-            pending.kind == ClipboardKind.Fetch -> {
-                val text = message.data
-                if (text == null) {
-                    ClipboardTransfer(
-                        kind = pending.kind,
-                        nodeId = pending.nodeId,
-                        status = ClipboardStatus.Failed,
-                        detail = UiText.Resource(R.string.runtime_clipboard_empty_response),
-                    )
-                } else {
-                    ClipboardTransfer(
-                        kind = pending.kind,
-                        nodeId = pending.nodeId,
-                        text = text,
-                        status = ClipboardStatus.Success,
-                        detail = UiText.resource(R.string.runtime_clipboard_received_chars, text.length),
-                    )
-                }
-            }
-
-            else -> ClipboardTransfer(
-                kind = pending.kind,
-                nodeId = pending.nodeId,
-                text = pending.text,
-                status = ClipboardStatus.Success,
-                detail = UiText.Resource(R.string.runtime_clipboard_sent),
-            )
-        }
+        _clipboardState.value = resolved
     }
 
     // endregion

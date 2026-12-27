@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">నియంత్రణ ఛానెల్ కనెక్ట్ కాలేదు.</string>
     <string name="runtime_clipboard_fetch_timeout">ఏజెంట్ క్లిప్బోర్డ్ అభ్యర్థనకు స్పందించలేదు.</string>
     <string name="runtime_clipboard_send_unconfirmed">ఏజెంట్ క్లిప్బోర్డ్ నవీకరణను నిర్ధారించలేదు.</string>
+    <string name="runtime_clipboard_send_invalid_reply">ఏజెంట్ ప్రతిస్పందనలో బూలియన్ విజయ విలువ లేదు. క్లిప్‌బోర్డ్ నవీకరణ నిర్ధారించబడలేదు.</string>
     <string name="runtime_clipboard_received">క్లిప్బోర్డ్ స్వీకరించబడింది.</string>
     <string name="runtime_clipboard_rejected">ఏజెంట్ క్లిప్బోర్డ్ అభ్యర్థనను తిరస్కరించింది.</string>
     <string name="runtime_clipboard_empty_response">ప్రతిస్పందనలో క్లిప్‌బోర్డ్ టెక్స్ట్ ఫీల్డ్ లేదు.</string>

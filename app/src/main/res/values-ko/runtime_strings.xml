@@ -48,6 +48,7 @@
     <string name="runtime_control_channel_not_connected">제어 채널이 연결되어 있지 않습니다.</string>
     <string name="runtime_clipboard_fetch_timeout">에이전트가 클립보드 요청에 응답하지 않았습니다.</string>
     <string name="runtime_clipboard_send_unconfirmed">에이전트가 클립보드 업데이트를 확인하지 않았습니다.</string>
+    <string name="runtime_clipboard_send_invalid_reply">에이전트 응답에 불리언 성공 값이 없었습니다. 클립보드 업데이트가 확인되지 않았습니다.</string>
     <string name="runtime_clipboard_received">클립보드를 받았습니다.</string>
     <string name="runtime_clipboard_rejected">에이전트가 클립보드 요청을 거부했습니다.</string>
     <string name="runtime_clipboard_empty_response">응답에 클립보드 텍스트 필드가 없습니다.</string>
