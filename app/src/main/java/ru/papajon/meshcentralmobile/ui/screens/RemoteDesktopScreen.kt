@@ -145,6 +145,7 @@ import ru.papajon.meshcentralmobile.ui.screens.session.SessionConnectionControls
 import ru.papajon.meshcentralmobile.ui.screens.session.SessionTopBar
 import ru.papajon.meshcentralmobile.ui.screens.session.SessionRefreshAction
 import ru.papajon.meshcentralmobile.ui.screens.session.TextSheet
+import ru.papajon.meshcentralmobile.ui.screens.session.PhoneAgentNotice
 import ru.papajon.meshcentralmobile.ui.screens.session.PhoneControlPanel
 import ru.papajon.meshcentralmobile.ui.screens.session.PhoneSessionCanvas
 import ru.papajon.meshcentralmobile.ui.theme.MeshTheme
@@ -360,6 +361,7 @@ fun RemoteDesktopScreen(
                     onHideChrome = { chromeVisible = false })
                 else TextButton(onClick = { chromeVisible = true }) { Text(stringResource(R.string.session_action_show_controls)) }
                 ru.papajon.meshcentralmobile.ui.screens.session.PhoneViewOnlyNotice(device, Modifier.padding(8.dp))
+                desktopState.phoneAgentNotice?.let { PhoneAgentNotice(it) }
                 PhoneSessionCanvas(desktopState, zoom, panX, panY,
                     onViewportChanged = { z, x, y -> zoom = z; panX = x; panY = y },
                     onCanvasSizeChanged = { canvasSize = it }, input = meshClient.remoteInputSink,

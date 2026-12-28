@@ -10,6 +10,11 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -19,6 +24,7 @@ import ru.papajon.meshcentralmobile.mesh.*
 import ru.papajon.meshcentralmobile.mesh.MouseButton
 import ru.papajon.meshcentralmobile.model.ConnectionState
 import ru.papajon.meshcentralmobile.model.RemoteControlMode
+import ru.papajon.meshcentralmobile.security.SecureVault
 import ru.papajon.meshcentralmobile.ui.screens.session.*
 import ru.papajon.meshcentralmobile.ui.theme.MeshCentralMobileTheme
 import java.io.File
@@ -30,6 +36,40 @@ class PhoneRemoteControlUiTest {
         rights = 8, remoteInput = PhoneRemoteInput.Enabled)
     private fun state(device: MeshDevice = phone) = RemoteDesktopState(device = device,
         connectionState = ConnectionState.Connected, handshakeComplete = true)
+
+    @Test fun agentNoticeIsPlainTextAlongsideLocalViewOnlyReasonAndLiveCanvas() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val client = MeshCentralClient(SecureVault(compose.activity, "phone-notice-fixture"), scope)
+        try {
+            val current = client.desktopState as MutableStateFlow<RemoteDesktopState>
+            val notice = "View only: <b>Remote touch</b> was declined."
+            current.value = state(phone.copy(remoteInput = PhoneRemoteInput.Unknown)).copy(
+                framebuffer = Bitmap.createBitmap(100, 200, Bitmap.Config.ARGB_8888),
+                remoteWidth = 100, remoteHeight = 200)
+            compose.setContent { MeshCentralMobileTheme {
+                RemoteDesktopScreen(client, {}, {}, shortcutProfileId = "phone-notice-fixture")
+            } }
+            compose.onNodeWithTag("phone_control_canvas").assertIsDisplayed()
+            compose.onNodeWithTag("phone_view_only").assertIsDisplayed()
+            compose.onNodeWithTag("phone_control_panel").assertDoesNotExist()
+            screenshot("phone-before-notice")
+            compose.runOnIdle { current.value = current.value.copy(phoneAgentNotice = notice) }
+            compose.onNodeWithText(notice).assertIsDisplayed()
+            compose.onNodeWithTag("phone_view_only").assertIsDisplayed()
+            compose.onNodeWithTag("phone_control_canvas").assertIsDisplayed()
+            compose.onNodeWithTag("phone_control_panel").assertDoesNotExist()
+            screenshot("phone-agent-notice")
+            compose.runOnIdle { current.value = current.value.copy(device = phone) }
+            compose.onNodeWithText(notice).assertIsDisplayed()
+            compose.onNodeWithTag("phone_control_panel").assertIsDisplayed()
+            compose.runOnIdle { current.value = current.value.copy(phoneAgentNotice = null) }
+            compose.onNodeWithText(notice).assertDoesNotExist()
+            compose.onNodeWithTag("phone_control_canvas").assertIsDisplayed()
+        } finally {
+            client.close()
+            scope.cancel()
+        }
+    }
 
     @Test fun panelRequiresEnabledCapabilityAndCurrentUnrestrictedSession() {
         val current = mutableStateOf(state())

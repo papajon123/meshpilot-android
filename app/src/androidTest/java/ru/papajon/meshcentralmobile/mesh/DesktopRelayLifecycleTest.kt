@@ -43,7 +43,7 @@ class DesktopRelayLifecycleTest {
         fun fail() = listener.onFailure(this, IOException("Synthetic drop"), null)
     }
 
-    private class Fixture(scope: TestScope, consent: Boolean = true) : WebSocket.Factory {
+    private class Fixture(scope: TestScope, consent: Boolean = true, agentId: Int = 3) : WebSocket.Factory {
         val sockets = mutableListOf<Socket>()
         val state = MutableStateFlow(RemoteDesktopState())
         val relay = MeshDesktopRelay(this, scope.backgroundScope, consentTimeoutMillis = 12_000,
@@ -54,10 +54,101 @@ class DesktopRelayLifecycleTest {
 
         init {
             relay.connect("https://server.example.com/".toHttpUrl(),
-                MeshDevice("node//fixture", "mesh//fixture", "Fixture", conn = 1, agentId = 3), consent)
+                MeshDevice("node//fixture", "mesh//fixture", "Fixture", conn = 1, agentId = agentId), consent)
         }
 
         fun pair() = sockets.last().apply { open(); text("c") }
+    }
+
+    @Test fun phoneNoticesSurviveFramesWithoutChangingInputOrConsent() = runTest {
+        val f = Fixture(this, agentId = 14)
+        val socket = f.pair()
+        socket.console(1)
+        socket.console(0, "\"Waiting for remote touch\"")
+        assertEquals(UiText.Resource(R.string.consent_waiting), f.state.value.message)
+        assertFalse(f.state.value.inputEnabled)
+        socket.console(0)
+        assertNull(f.state.value.phoneAgentNotice)
+        socket.frame()
+        for (text in listOf("Waiting for remote touch", "Remote touch allowed", "View only: declined",
+            "View only: permission withdrawn", "Screen sharing paused", "<b>plain text</b>")) {
+            socket.console(0, "\"$text\"")
+            socket.frame()
+            assertEquals(text, f.state.value.phoneAgentNotice)
+            assertFalse(f.state.value.inputEnabled)
+            assertTrue(f.state.value.hasFrame)
+            assertEquals(ConnectionState.Connected, f.state.value.connectionState)
+        }
+        socket.console(0)
+        assertNull(f.state.value.phoneAgentNotice)
+        for (msg in listOf("\"\"", "\"   \"", "false", "42", "{}", "[]")) {
+            socket.console(0, msg)
+            assertNull(f.state.value.phoneAgentNotice)
+        }
+        socket.console(1)
+        socket.console(2)
+        assertEquals(UiText.Resource(R.string.consent_denied), f.state.value.message)
+        assertFalse(f.relay.hasActiveSession())
+    }
+
+    @Test fun phoneNoticeDeadlineInSecondsBelongsOnlyToTheLatestNotice() = runTest {
+        val f = Fixture(this, agentId = 14)
+        val socket = f.pair()
+        socket.frame()
+        fun timedNotice() = socket.text(
+            """{"ctrlChannel":"102938","type":"console","msgid":0,"msg":"View only","timeout":2}""")
+        timedNotice()
+        advanceTimeBy(1_000)
+        timedNotice()
+        advanceTimeBy(1_999)
+        assertEquals("View only", f.state.value.phoneAgentNotice)
+        advanceTimeBy(2)
+        assertNull(f.state.value.phoneAgentNotice)
+        timedNotice()
+        socket.console(0, "\"Paused\"")
+        advanceTimeBy(10_000)
+        assertEquals("Paused", f.state.value.phoneAgentNotice)
+        socket.console(0, "\"\"")
+        assertNull(f.state.value.phoneAgentNotice)
+        f.relay.disconnect()
+    }
+
+    @Test fun retiredPhoneNoticesCannotFollowReconnectDisconnectOrDeviceChange() = runTest {
+        val f = Fixture(this, agentId = 14)
+        val old = f.pair()
+        old.frame()
+        old.console(0, "\"First\"")
+        assertEquals("First", f.state.value.phoneAgentNotice)
+        f.relay.reconnect()
+        assertNull(f.state.value.phoneAgentNotice)
+        val current = f.pair()
+        current.frame()
+        current.console(0, "\"Second\"")
+        old.console(0, "\"Late\"")
+        old.console(0)
+        assertEquals("Second", f.state.value.phoneAgentNotice)
+        current.end()
+        assertNull(f.state.value.phoneAgentNotice)
+        f.relay.connect("https://server.example.com/".toHttpUrl(),
+            MeshDevice("node//other", "mesh//fixture", "Other", conn = 1, agentId = 14))
+        val other = f.pair()
+        other.frame()
+        current.console(0, "\"Late\"")
+        assertNull(f.state.value.phoneAgentNotice)
+        other.console(0, "\"Other\"")
+        f.relay.disconnect(resetState = false)
+        other.console(0, "\"Late\"")
+        assertNull(f.state.value.phoneAgentNotice)
+    }
+
+    @Test fun computerIgnoresPhoneNotices() = runTest {
+        val f = Fixture(this)
+        val socket = f.pair()
+        socket.frame()
+        socket.console(0, "\"View only\"")
+        assertNull(f.state.value.phoneAgentNotice)
+        assertTrue(f.state.value.hasFrame)
+        f.relay.disconnect()
     }
 
     @Test fun acceptanceBeforeAnyFrameCancelsTheDeadline() = runTest {

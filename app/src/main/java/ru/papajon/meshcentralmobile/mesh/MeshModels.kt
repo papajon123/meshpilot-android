@@ -352,6 +352,8 @@ data class RemoteDesktopState(
     val transport: DesktopTransport = DesktopTransport.Agent,
     /** The server announced that it records this session (Intel AMT `0xF0`). */
     val recorded: Boolean = false,
+    /** Plain text from this Android relay only. Never a source of input permissions. */
+    val phoneAgentNotice: String? = null,
 ) {
     val hasFrame: Boolean
         get() = framebuffer != null && remoteWidth > 0 && remoteHeight > 0

@@ -67,6 +67,7 @@ class MeshDesktopRelay(
     private var reconnectJob: Job? = null
     private var keepAliveJob: Job? = null
     private var consentWaitJob: Job? = null
+    private var phoneNoticeJob: Job? = null
     private var requestConsentForSession = false
     private var resumeWatchdogJob: Job? = null
     @Volatile private var quality = DesktopQuality()
@@ -739,9 +740,18 @@ class MeshDesktopRelay(
                 endRelay(webSocket, UiText.Resource(R.string.runtime_desktop_relay_closed))
             }
             "console" -> when (json.optInt("msgid", -1)) {
-                0 -> if (json.optText("msg").isEmpty()) consentAccepted()
-                -1 -> if (json.opt("msg") == JSONObject.NULL) consentAccepted()
+                0 -> {
+                    if (currentDevice?.isAndroidAgent == true) {
+                        setPhoneNotice(json.opt("msg") as? String, json.optLong("timeout"))
+                    }
+                    if (json.optText("msg").isEmpty()) consentAccepted()
+                }
+                -1 -> if (json.opt("msg") == JSONObject.NULL) {
+                    setPhoneNotice(null)
+                    consentAccepted()
+                }
                 1 -> {
+                    setPhoneNotice(null)
                     _desktopState.update { it.copy(connectionState = ConnectionState.LoadingRemoteDesktop,
                         message = UiText.Resource(R.string.consent_waiting)) }
                     startConsentTimeout(webSocket)
@@ -765,6 +775,26 @@ class MeshDesktopRelay(
                 }
             }
             else -> Unit
+        }
+    }
+
+    // Agent text is independent of the connection message, which the next frame clears.
+    private fun setPhoneNotice(text: String?, timeoutSeconds: Long = 0) {
+        phoneNoticeJob?.cancel()
+        phoneNoticeJob = null
+        val notice = text?.trim()?.takeIf { it.isNotEmpty() }?.take(1024)
+        if (notice == null && _desktopState.value.phoneAgentNotice == null) return
+        _desktopState.update { it.copy(phoneAgentNotice = notice) }
+        if (notice == null || timeoutSeconds <= 0) return
+        val socket = relaySocket
+        phoneNoticeJob = scope.launch {
+            delay(java.util.concurrent.TimeUnit.SECONDS.toMillis(timeoutSeconds))
+            synchronized(this@MeshDesktopRelay) {
+                if (relaySocket === socket && phoneNoticeJob === coroutineContext[Job]) {
+                    phoneNoticeJob = null
+                    _desktopState.update { it.copy(phoneAgentNotice = null) }
+                }
+            }
         }
     }
 
@@ -798,6 +828,7 @@ class MeshDesktopRelay(
     }
 
     private fun stopKeepAlive() {
+        setPhoneNotice(null)
         resumeWatchdogJob?.cancel()
         resumeWatchdogJob = null
         consentWaitJob?.cancel()
