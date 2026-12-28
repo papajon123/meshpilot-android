@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="phone_agent_name" translatable="false">Mesh Agent</string>
     <string name="phone_control_disabled">Remote control accessibility service is turned off on the phone</string>
     <string name="phone_control_unsupported">Android on this phone does not support remote input</string>
     <string name="phone_control_unknown">The agent does not report input support</string>
