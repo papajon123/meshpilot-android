@@ -28,6 +28,8 @@ class HardwareKeyboardController(
         if (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP) return false
         val physical = PhysicalKey(event.deviceId, event.scanCode, event.keyCode)
         if (event.action == KeyEvent.ACTION_DOWN) {
+            // Consume stale repeats before they can alter composition or synthesize modifiers.
+            if (event.repeatCount > 0 && physical !in held && physical !in unicodeHeld) return true
             printableText(event)?.let { text ->
                 // A printable character is one Unicode event, not a virtual key pair. Releasing
                 // modifiers that only existed implicitly also keeps the text unmodified.

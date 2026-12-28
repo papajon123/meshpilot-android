@@ -20,7 +20,7 @@ class RemoteKeyboardMapTest {
         instrumentation.runOnMainSync {
             val field = RemoteInputField(instrumentation.targetContext, RecordingSink())
             org.junit.Assert.assertNotNull(field.onCreateInputConnection(EditorInfo()))
-            field.updateInput(null, useRemoteKeyboardMap = false)
+            field.updateInput(null)
             org.junit.Assert.assertFalse(field.onCheckIsTextEditor())
             org.junit.Assert.assertNull(field.onCreateInputConnection(EditorInfo()))
         }
@@ -43,7 +43,8 @@ class RemoteKeyboardMapTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val sink = RecordingSink()
         instrumentation.runOnMainSync {
-            val field = RemoteInputField(instrumentation.targetContext, sink, useRemoteKeyboardMap = true)
+            val field = RemoteInputField(instrumentation.targetContext, sink,
+                HardwareKeyboardController(sink, useRemoteKeyboardMap = true))
             field.onKeyDown(KeyEvent.KEYCODE_Z, key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z))
             field.onWindowFocusChanged(false)
         }
@@ -82,7 +83,7 @@ class RemoteKeyboardMapTest {
         val sink = RecordingSink()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
-            val field = RemoteInputField(instrumentation.targetContext, sink, useRemoteKeyboardMap = false)
+            val field = RemoteInputField(instrumentation.targetContext, sink, HardwareKeyboardController(sink))
             val connection = field.onCreateInputConnection(EditorInfo())!!
             connection.commitText("\u00fc", 1)
             connection.commitText("\u044f", 1)
@@ -147,7 +148,8 @@ class RemoteKeyboardMapTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val sink = RecordingSink()
         instrumentation.runOnMainSync {
-            val field = RemoteInputField(instrumentation.targetContext, sink, useRemoteKeyboardMap = true)
+            val field = RemoteInputField(instrumentation.targetContext, sink,
+                HardwareKeyboardController(sink, useRemoteKeyboardMap = true))
             val connection = field.onCreateInputConnection(EditorInfo())!!
             connection.commitText("z", 1)
             connection.setComposingText("\u044f", 1)
@@ -201,13 +203,14 @@ class RemoteKeyboardMapTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val sink = RecordingSink()
         instrumentation.runOnMainSync {
-            val field = RemoteInputField(instrumentation.targetContext, sink, useRemoteKeyboardMap = true)
+            val field = RemoteInputField(instrumentation.targetContext, sink,
+                HardwareKeyboardController(sink, useRemoteKeyboardMap = true))
             assertTrue(field.onKeyDown(
                 KeyEvent.KEYCODE_Z,
                 key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 'z'.code, scanCode = 44),
             ))
             assertEquals(listOf(SentKey(90, down = true, extended = false)), sink.keys)
-            field.updateInput(sink, useRemoteKeyboardMap = false)
+            field.updateInput(sink, HardwareKeyboardController(sink))
         }
 
         assertEquals(
@@ -222,7 +225,7 @@ class RemoteKeyboardMapTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val sink = RecordingSink()
         instrumentation.runOnMainSync {
-            val field = RemoteInputField(instrumentation.targetContext, sink, useRemoteKeyboardMap = false)
+            val field = RemoteInputField(instrumentation.targetContext, sink, HardwareKeyboardController(sink))
             val down = key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 'z'.code, scanCode = 44)
             val up = key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z, 'z'.code, scanCode = 44)
             assertTrue(field.onKeyDown(KeyEvent.KEYCODE_Z, down))

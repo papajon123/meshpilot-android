@@ -2,6 +2,7 @@ package ru.papajon.meshcentralmobile.ui.screens
 
 import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -19,12 +20,156 @@ import org.junit.runner.RunWith
 import ru.papajon.meshcentralmobile.input.HardwareKeyboardController
 import ru.papajon.meshcentralmobile.input.NativeRemoteInputSink
 import ru.papajon.meshcentralmobile.mesh.MouseButton
-import ru.papajon.meshcentralmobile.ui.screens.session.HardwareKeyboardCapture
+import ru.papajon.meshcentralmobile.ui.screens.session.rememberHardwareKeyboardCapture
+import ru.papajon.meshcentralmobile.ui.screens.session.NativeKeyboardCapture
+import ru.papajon.meshcentralmobile.ui.screens.session.RemoteInputField
 
 @RunWith(AndroidJUnit4::class)
 class HardwareKeyboardTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun captureOffBlocksPhysicalKeysWithAndWithoutTheEditorButKeepsImeInput() {
+        val sink = RecordingSink()
+        val captured = mutableStateOf(true)
+        val active = mutableStateOf(false)
+        compose.setContent {
+            val hardware = rememberHardwareKeyboardCapture(sink, captured.value)
+            NativeKeyboardCapture(sink, active.value, hardware = hardware)
+        }
+        waitForWindowFocus()
+        val down = key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C, KeyEvent.META_CTRL_ON)
+        val letter = key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A)
+        fun sendBoth(dispatch: (KeyEvent) -> Boolean) {
+            for (event in listOf(down, letter)) {
+                dispatch(event)
+                dispatch(KeyEvent.changeAction(event, KeyEvent.ACTION_UP))
+            }
+        }
+        compose.runOnIdle {
+            compose.activity.window.callback.dispatchKeyEvent(down)
+            captured.value = false
+        }
+        val released = listOf("17+", "67+", "67-", "17-")
+        compose.runOnIdle {
+            sendBoth(compose.activity.window.callback::dispatchKeyEvent)
+            assertEquals(released, sink.events)
+            active.value = true
+        }
+        compose.waitUntil(5_000) { compose.activity.currentFocus is RemoteInputField }
+        compose.runOnIdle {
+            val field = compose.activity.currentFocus as RemoteInputField
+            val callback = compose.activity.window.callback
+            sendBoth(callback::dispatchKeyEvent)
+            callback.dispatchKeyShortcutEvent(down)
+            assertEquals("Window with focused editor", released, sink.events)
+            sendBoth(field::dispatchKeyEvent)
+            val ime = field.onCreateInputConnection(EditorInfo())!!
+            ime.commitText("я", 1)
+            ime.sendKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, flags = KeyEvent.FLAG_SOFT_KEYBOARD))
+            assertEquals(released + listOf("я", "13+", "13-"), sink.events)
+        }
+    }
+
+    @Test fun fieldAndWindowShareOnePressAcrossCaptureChanges() {
+        val sink = RecordingSink()
+        val captured = mutableStateOf(true)
+        compose.setContent {
+            val hardware = rememberHardwareKeyboardCapture(sink, captured.value)
+            NativeKeyboardCapture(sink, true, hardware = hardware)
+        }
+        waitForWindowFocus()
+        compose.waitUntil(5_000) { compose.activity.currentFocus is RemoteInputField }
+        val ctrlC = key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C, KeyEvent.META_CTRL_ON)
+        val repeat = KeyEvent.changeTimeRepeat(ctrlC, 1L, 1)
+        compose.runOnIdle {
+            (compose.activity.currentFocus as RemoteInputField).dispatchKeyEvent(ctrlC)
+            compose.activity.window.callback.dispatchKeyEvent(repeat)
+            captured.value = false
+        }
+        val released = listOf("17+", "67+", "67+", "67-", "17-")
+        compose.runOnIdle {
+            assertEquals(released, sink.events)
+            (compose.activity.currentFocus as RemoteInputField).dispatchKeyEvent(repeat)
+            captured.value = true
+        }
+        compose.runOnIdle {
+            val field = compose.activity.currentFocus as RemoteInputField
+            field.dispatchKeyEvent(repeat)
+            field.dispatchKeyEvent(KeyEvent.changeAction(ctrlC, KeyEvent.ACTION_UP))
+            assertEquals(released, sink.events)
+            field.dispatchKeyEvent(ctrlC)
+            compose.activity.window.callback.dispatchKeyEvent(KeyEvent.changeAction(ctrlC, KeyEvent.ACTION_UP))
+            assertEquals(released + listOf("17+", "67+", "67-", "17-"), sink.events)
+        }
+    }
+
+    @Test fun focusAndSessionChangesRejectOrphanedTextAndShortcuts() {
+        val first = RecordingSink()
+        val second = RecordingSink()
+        val current = mutableStateOf(first)
+        val session = mutableStateOf(1)
+        compose.setContent {
+            val hardware = androidx.compose.runtime.key(session.value) {
+                rememberHardwareKeyboardCapture(current.value, true)
+            }
+            NativeKeyboardCapture(current.value, true, hardware = hardware)
+        }
+        waitForWindowFocus()
+        compose.waitUntil(5_000) { compose.activity.currentFocus is RemoteInputField }
+        val down = key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A)
+        val repeat = KeyEvent.changeTimeRepeat(down, 1L, 1)
+        val chord = key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON, repeatCount = 2)
+        compose.runOnIdle {
+            val callback = compose.activity.window.callback
+            callback.dispatchKeyEvent(down)
+            callback.dispatchKeyEvent(repeat)
+            callback.onWindowFocusChanged(false)
+            callback.onWindowFocusChanged(true)
+            callback.dispatchKeyEvent(repeat)
+            callback.dispatchKeyShortcutEvent(chord)
+            assertEquals(listOf("a", "a"), first.events)
+            callback.dispatchKeyEvent(down)
+            session.value = 2
+        }
+        compose.runOnIdle {
+            val field = compose.activity.currentFocus as RemoteInputField
+            field.dispatchKeyEvent(repeat)
+            compose.activity.window.callback.dispatchKeyEvent(chord)
+            assertEquals(listOf("a", "a", "a"), first.events)
+            field.dispatchKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON))
+            current.value = second
+        }
+        compose.runOnIdle {
+            val field = compose.activity.currentFocus as RemoteInputField
+            compose.activity.window.callback.dispatchKeyEvent(repeat)
+            field.dispatchKeyEvent(chord)
+            field.dispatchKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP))
+            field.dispatchKeyEvent(down)
+            field.dispatchKeyEvent(repeat)
+            assertEquals(listOf("a", "a", "a", "17+", "65+", "65-", "17-"), first.events)
+            assertEquals(listOf("a", "a"), second.events)
+        }
+    }
+
+    @Test fun resetRejectsRepeatsBeforeApplyingModifiersOrComposingText() {
+        val sink = RecordingSink()
+        val controller = HardwareKeyboardController(sink, unicodeForKey = { 'я'.code })
+        val down = key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, scanCode = 30)
+        val repeat = KeyEvent.changeTimeRepeat(down, 1L, 1)
+        controller.handle(down)
+        controller.handle(repeat)
+        controller.handle(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, repeatCount = 1, scanCode = 31))
+        controller.releaseAll()
+        controller.handle(repeat)
+        controller.handle(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON, 2, 30))
+        controller.handle(KeyEvent.changeAction(down, KeyEvent.ACTION_UP))
+        assertEquals(listOf("я", "я"), sink.events)
+        controller.handle(down)
+        controller.handle(KeyEvent.changeAction(down, KeyEvent.ACTION_UP))
+        controller.handle(repeat)
+        assertEquals(listOf("я", "я", "я"), sink.events)
+    }
 
     @Test fun nonWindowsKeysAndImplicitModifiersNeverUseWindowsExtendedActions() {
         val sink = RecordingSink()
@@ -74,7 +219,7 @@ class HardwareKeyboardTest {
     @Test
     fun windowDispatchForwardsPairsAndRepeats() {
         val sink = RecordingSink()
-        compose.setContent { HardwareKeyboardCapture(sink, enabled = true, useRemoteKeyboardMap = true) }
+        compose.setContent { rememberHardwareKeyboardCapture(sink, enabled = true, useRemoteKeyboardMap = true) }
         waitForWindowFocus()
 
         val handled = BooleanArray(3)
@@ -101,7 +246,7 @@ class HardwareKeyboardTest {
     @Test
     fun windowShortcutDispatchClosesItsKeyPair() {
         val sink = RecordingSink()
-        compose.setContent { HardwareKeyboardCapture(sink, enabled = true, useRemoteKeyboardMap = true) }
+        compose.setContent { rememberHardwareKeyboardCapture(sink, enabled = true, useRemoteKeyboardMap = true) }
         waitForWindowFocus()
 
         val handled = booleanArrayOf(false)
@@ -276,7 +421,8 @@ class HardwareKeyboardTest {
         val captured = mutableStateOf(true)
         var opened = 0
         compose.setContent {
-            HardwareKeyboardCapture(sink, captured.value, useRemoteKeyboardMap = true, onReleaseCapture = { captured.value = false })
+            val hardware = rememberHardwareKeyboardCapture(sink, captured.value, useRemoteKeyboardMap = true,
+                onReleaseCapture = { captured.value = false })
             androidx.compose.foundation.layout.Column {
                 androidx.compose.material3.Button(onClick = { opened++ }, modifier = Modifier.testTag("local_menu")) {
                     androidx.compose.material3.Text("Menu")
@@ -284,7 +430,7 @@ class HardwareKeyboardTest {
                 androidx.compose.material3.Button(onClick = {}, modifier = Modifier.testTag("second_local_control")) {
                     androidx.compose.material3.Text("Second")
                 }
-                ru.papajon.meshcentralmobile.ui.screens.session.NativeKeyboardCapture(sink, captured.value)
+                NativeKeyboardCapture(sink, captured.value, hardware = hardware)
             }
         }
         waitForWindowFocus()
@@ -303,7 +449,7 @@ class HardwareKeyboardTest {
         // Releasing capture clears the hidden field's focus and hides the IME asynchronously; a Tab sent
         // before that settles is still consumed by the field (no person types that fast after the chord).
         compose.waitUntil(5_000) {
-            compose.activity.currentFocus !is ru.papajon.meshcentralmobile.ui.screens.session.RemoteInputField &&
+            compose.activity.currentFocus !is RemoteInputField &&
                 !(compose.activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
                     as android.view.inputmethod.InputMethodManager).isAcceptingText &&
                 androidx.core.view.ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
@@ -324,8 +470,8 @@ class HardwareKeyboardTest {
     @Test fun hardwareChordWithImeActiveDoesNotDuplicateText() {
         val sink = RecordingSink()
         compose.setContent {
-            HardwareKeyboardCapture(sink, true, useRemoteKeyboardMap = true)
-            ru.papajon.meshcentralmobile.ui.screens.session.NativeKeyboardCapture(sink, true)
+            val hardware = rememberHardwareKeyboardCapture(sink, true, useRemoteKeyboardMap = true)
+            NativeKeyboardCapture(sink, true, hardware = hardware)
         }
         waitForWindowFocus()
         compose.runOnUiThread {
@@ -355,7 +501,7 @@ class HardwareKeyboardTest {
     fun disablingCaptureReleasesHeldKeysAndStopsInterception() {
         val sink = RecordingSink()
         val enabled = mutableStateOf(true)
-        compose.setContent { HardwareKeyboardCapture(sink, enabled = enabled.value, useRemoteKeyboardMap = true) }
+        compose.setContent { rememberHardwareKeyboardCapture(sink, enabled = enabled.value, useRemoteKeyboardMap = true) }
         waitForWindowFocus()
 
         compose.runOnUiThread {
@@ -378,7 +524,7 @@ class HardwareKeyboardTest {
     @Test
     fun focusLossReleasesHeldKeysAndStopsInterception() {
         val sink = RecordingSink()
-        compose.setContent { HardwareKeyboardCapture(sink, enabled = true, useRemoteKeyboardMap = true) }
+        compose.setContent { rememberHardwareKeyboardCapture(sink, enabled = true, useRemoteKeyboardMap = true) }
         waitForWindowFocus()
 
         compose.runOnUiThread {
@@ -489,6 +635,7 @@ class HardwareKeyboardTest {
 
     private class RecordingSink : NativeRemoteInputSink {
         private val sent = mutableListOf<SentKey>()
+        val events = mutableListOf<String>()
         var unicodeCalls = 0
             private set
         var failDownCode: Int? = null
@@ -499,12 +646,14 @@ class HardwareKeyboardTest {
         @Synchronized
         override fun sendRemoteKey(remoteKeyCode: Int, down: Boolean, extended: Boolean): Boolean {
             if (down && remoteKeyCode == failDownCode) return false
+            events += remoteKeyCode.toString() + if (down) "+" else "-"
             sent += SentKey(remoteKeyCode, down, extended)
             return true
         }
 
         @Synchronized
         override fun sendUnicodeText(text: String): Int {
+            events += text
             unicodeCalls++
             return text.length
         }
