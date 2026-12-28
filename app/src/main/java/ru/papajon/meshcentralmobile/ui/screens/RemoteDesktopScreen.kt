@@ -26,7 +26,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -146,7 +145,7 @@ import ru.papajon.meshcentralmobile.ui.screens.session.SessionConnectionControls
 import ru.papajon.meshcentralmobile.ui.screens.session.SessionTopBar
 import ru.papajon.meshcentralmobile.ui.screens.session.SessionRefreshAction
 import ru.papajon.meshcentralmobile.ui.screens.session.TextSheet
-import ru.papajon.meshcentralmobile.ui.screens.session.PhoneAgentNotice
+import ru.papajon.meshcentralmobile.ui.screens.session.PhoneSessionLayout
 import ru.papajon.meshcentralmobile.ui.screens.session.PhoneControlPanel
 import ru.papajon.meshcentralmobile.ui.screens.session.PhoneSessionCanvas
 import ru.papajon.meshcentralmobile.ui.theme.MeshTheme
@@ -349,6 +348,11 @@ fun RemoteDesktopScreen(
         panY = result.panY
     }
 
+    val showConnection = !desktopState.hasFrame || desktopState.connectionState == ConnectionState.Reconnecting
+    val closeSession = {
+        if (onCloseSession != null) onCloseSession() else { meshClient.disconnectDesktop(); onBrowseDevices() }
+    }
+
     Box(
         modifier = modifier
             .testTag(if (fullscreen) "remote-desktop-fullscreen" else "remote-desktop")
@@ -357,30 +361,38 @@ fun RemoteDesktopScreen(
             .background(MeshTheme.colors.canvas),
     ) {
         if (device.isAndroidAgent) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                if (chromeVisible) SessionTopBar(desktopState, debugDetails = debugDetails, onMinimize = onMinimize,
-                    onBack = { if (onCloseSession != null) onCloseSession() else { meshClient.disconnectDesktop(); onBrowseDevices() } },
-                    onSelectDisplay = ::chooseDisplay,
-                    onRefresh = { meshClient.requestRemoteRefresh() }, onReconnect = meshClient::reconnectDesktop,
-                    onHideChrome = { chromeVisible = false })
-                else TextButton(onClick = { chromeVisible = true }) { Text(stringResource(R.string.session_action_show_controls)) }
-                ru.papajon.meshcentralmobile.ui.screens.session.PhoneViewOnlyNotice(device, Modifier.padding(8.dp))
-                desktopState.phoneAgentNotice?.let { PhoneAgentNotice(it) }
-                PhoneSessionCanvas(desktopState, zoom, panX, panY,
-                    onViewportChanged = { z, x, y -> zoom = z; panX = x; panY = y },
-                    onCanvasSizeChanged = { canvasSize = it }, input = meshClient.remoteInputSink,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    stylusPrecisionEnabled = stylusPrecisionEnabled, onStylusUsed = stylusHint.onUse,
-                    twoFingerAction = twoFingerAction, pinchEnabled = pinchEnabled)
-                PhoneControlPanel(desktopState, meshClient.remoteInputSink,
-                    Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState()))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    TextButton(onClick = { zoom = 1f; panX = 0f; panY = 0f }) {
-                        Text(stringResource(R.string.common_action_fit_to_screen))
+            PhoneSessionLayout(
+                device = device,
+                notice = desktopState.phoneAgentNotice,
+                toolbar = {
+                    if (chromeVisible) SessionTopBar(desktopState, debugDetails = debugDetails, onMinimize = onMinimize,
+                        onBack = closeSession, onSelectDisplay = ::chooseDisplay,
+                        onRefresh = { meshClient.requestRemoteRefresh() }, onReconnect = meshClient::reconnectDesktop,
+                        onHideChrome = { chromeVisible = false })
+                    else TextButton(onClick = { chromeVisible = true }) { Text(stringResource(R.string.session_action_show_controls)) }
+                },
+                viewport = {
+                    PhoneSessionCanvas(desktopState, zoom, panX, panY,
+                        onViewportChanged = { z, x, y -> zoom = z; panX = x; panY = y },
+                        onCanvasSizeChanged = { canvasSize = it }, input = meshClient.remoteInputSink,
+                        modifier = Modifier.fillMaxSize(),
+                        stylusPrecisionEnabled = stylusPrecisionEnabled, onStylusUsed = stylusHint.onUse,
+                        twoFingerAction = twoFingerAction, pinchEnabled = pinchEnabled)
+                    if (showConnection) ConnectionOverlay(desktopState, meshClient::reconnectDesktop, closeSession,
+                        Modifier.verticalScroll(rememberScrollState()))
+                },
+                controls = {
+                    PhoneControlPanel(desktopState, meshClient.remoteInputSink, Modifier.horizontalScroll(rememberScrollState()))
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            DockAction(Icons.Outlined.FitScreen, stringResource(R.string.common_action_fit_to_screen), true,
+                                { zoom = 1f; panX = 0f; panY = 0f }, modifier = Modifier.width(48.dp))
+                            DockAction(Icons.Outlined.MoreHoriz, stringResource(R.string.session_dock_more), true,
+                                { sheet = SessionSheet.Options }, modifier = Modifier.width(48.dp))
+                        }
                     }
-                    TextButton(onClick = { sheet = SessionSheet.Options }) { Text(stringResource(R.string.session_dock_more)) }
-                }
-            }
+                },
+            )
         } else SessionCanvas(
             desktopState = desktopState,
             mode = if (device.supportsRemoteInput) mode else RemoteControlMode.PanZoom,
@@ -406,15 +418,8 @@ fun RemoteDesktopScreen(
             doubleClickRequests = doubleClickRequests,
         )
 
-        if (!desktopState.hasFrame || desktopState.connectionState == ConnectionState.Reconnecting) {
-            ConnectionOverlay(
-                state = desktopState,
-                onRetry = meshClient::reconnectDesktop,
-                onCancel = {
-                    if (onCloseSession != null) onCloseSession() else { meshClient.disconnectDesktop(); onBrowseDevices() }
-                },
-                modifier = Modifier.align(Alignment.Center),
-            )
+        if (!device.isAndroidAgent && showConnection) {
+            ConnectionOverlay(desktopState, meshClient::reconnectDesktop, closeSession, Modifier.align(Alignment.Center))
         }
 
         if (!device.isAndroidAgent) Column(
@@ -869,11 +874,12 @@ internal fun ConnectionOverlay(
         add(stringResource(R.string.session_stage_first_frame) to state.hasFrame)
     }
     val failed = state.connectionState == ConnectionState.Failed
+    val phone = state.device?.isAndroidAgent == true
 
     MeshCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp),
+            .padding(horizontal = if (phone) 8.dp else 32.dp),
         container = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(
@@ -929,7 +935,7 @@ internal fun ConnectionOverlay(
                     color = MeshTheme.colors.warning,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (failed || state.connectionState == ConnectionState.Reconnecting) {
                     androidx.compose.material3.Button(onClick = onRetry, shape = PillShape) {
                         Text(stringResource(R.string.common_action_retry))

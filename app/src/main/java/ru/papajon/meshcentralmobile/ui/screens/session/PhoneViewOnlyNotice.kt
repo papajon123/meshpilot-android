@@ -3,6 +3,8 @@ package ru.papajon.meshcentralmobile.ui.screens.session
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -20,15 +22,15 @@ import ru.papajon.meshcentralmobile.mesh.MeshDevice
 import ru.papajon.meshcentralmobile.mesh.PhoneRemoteInput
 
 @Composable
-internal fun PhoneAgentNotice(text: String) {
+internal fun PhoneAgentNotice(text: String, modifier: Modifier = Modifier) {
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 8.dp)
+        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = MaterialTheme.shapes.medium,
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
             Text(stringResource(R.string.phone_agent_name), style = MaterialTheme.typography.labelMedium)
             Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
@@ -36,7 +38,7 @@ internal fun PhoneAgentNotice(text: String) {
 }
 
 @Composable
-fun PhoneViewOnlyNotice(device: MeshDevice, modifier: Modifier = Modifier) {
+fun PhoneViewOnlyNotice(device: MeshDevice, modifier: Modifier = Modifier, compact: Boolean = false) {
     if (!device.isAndroidAgent || device.phoneInputAllowed) return
     val reason = when (device.remoteInput) {
         PhoneRemoteInput.Disabled -> R.string.phone_control_disabled
@@ -48,7 +50,9 @@ fun PhoneViewOnlyNotice(device: MeshDevice, modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.tertiaryContainer,
         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         shape = MaterialTheme.shapes.medium) {
-        Text(stringResource(reason), Modifier.padding(12.dp),
-            style = MaterialTheme.typography.bodyMedium)
+        val textModifier = if (compact) {
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)
+        } else Modifier.padding(12.dp)
+        Text(stringResource(reason), textModifier, style = MaterialTheme.typography.bodyMedium)
     }
 }
