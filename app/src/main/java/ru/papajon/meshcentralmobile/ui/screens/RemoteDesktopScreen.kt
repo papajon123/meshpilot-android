@@ -137,6 +137,7 @@ import ru.papajon.meshcentralmobile.ui.components.StatusPill
 import ru.papajon.meshcentralmobile.ui.components.connectionStateLabel
 import ru.papajon.meshcentralmobile.ui.components.remoteControlModeShortLabel
 import ru.papajon.meshcentralmobile.ui.screens.session.ClipboardSheet
+import ru.papajon.meshcentralmobile.ui.screens.session.rememberHardwareKeyboardCapture
 import ru.papajon.meshcentralmobile.ui.screens.session.KeyboardSheet
 import ru.papajon.meshcentralmobile.ui.screens.session.MouseModeSheet
 import ru.papajon.meshcentralmobile.ui.screens.session.NativeKeyboardCapture
@@ -230,15 +231,18 @@ fun RemoteDesktopScreen(
         onDispose { pip?.configure(false) }
     }
     val stylusHint = rememberStylusHint(stylusHintSeen, onStylusHintSeen, desktopState.device?.isAndroidAgent == true)
-    androidx.compose.runtime.key(desktopState.device?.nodeId, desktopState.remoteWidth, desktopState.remoteHeight) {
-    ru.papajon.meshcentralmobile.ui.screens.session.HardwareKeyboardCapture(
-        input = meshClient.remoteInputSink,
-        isWindows = desktopState.device?.isWindows == true,
-        enabled = hardwareKeyboardCaptured && !inPip && desktopState.inputEnabled && desktopState.hasFrame &&
-            desktopState.device?.isAndroidAgent != true && sheet == SessionSheet.None,
-        onReleaseCapture = { hardwareKeyboardCaptured = false; keyboardActive = false; sheet = SessionSheet.Options },
-        useRemoteKeyboardMap = useRemoteKeyboardMap,
-    )
+    val hardware = androidx.compose.runtime.key(
+        shortcutProfileId, desktopState.device?.nodeId, desktopState.transport, desktopState.attempt,
+        desktopState.remoteWidth, desktopState.remoteHeight,
+    ) {
+        rememberHardwareKeyboardCapture(
+            input = meshClient.remoteInputSink,
+            isWindows = desktopState.device?.isWindows == true,
+            enabled = hardwareKeyboardCaptured && !inPip && desktopState.inputEnabled && desktopState.hasFrame &&
+                desktopState.device?.isAndroidAgent != true && sheet == SessionSheet.None,
+            onReleaseCapture = { hardwareKeyboardCaptured = false; keyboardActive = false; sheet = SessionSheet.Options },
+            useRemoteKeyboardMap = useRemoteKeyboardMap,
+        )
     }
 
     BackHandler(enabled = !inPip) {
@@ -510,8 +514,7 @@ fun RemoteDesktopScreen(
             input = meshClient.remoteInputSink,
             active = !device.isAndroidAgent && keyboardActive && desktopState.inputEnabled,
             modifier = Modifier.align(Alignment.BottomStart),
-            useRemoteKeyboardMap = useRemoteKeyboardMap,
-            isWindows = device.isWindows,
+            hardware = hardware,
         )
         androidx.compose.material3.SnackbarHost(stylusHint.host,
             Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing))
