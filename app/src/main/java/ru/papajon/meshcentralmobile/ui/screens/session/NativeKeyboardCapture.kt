@@ -38,8 +38,7 @@ fun NativeKeyboardCapture(
     input: NativeRemoteInputSink?,
     active: Boolean,
     modifier: Modifier = Modifier,
-    useRemoteKeyboardMap: Boolean = false,
-    isWindows: Boolean = true,
+    hardware: HardwareKeyboardController? = null,
 ) {
     val field = remember { mutableStateOf<RemoteInputField?>(null) }
     val hostContext = LocalContext.current
@@ -82,12 +81,7 @@ fun NativeKeyboardCapture(
     AndroidView(
         modifier = modifier,
         factory = { context: Context ->
-            RemoteInputField(
-                context,
-                if (active) input else null,
-                useRemoteKeyboardMap,
-                isWindows,
-            ).also { view ->
+            RemoteInputField(context, if (active) input else null).also { view ->
                 view.layoutParams = ViewGroup.LayoutParams(2, 2)
                 // Almost invisible rather than fully transparent: some ROMs refuse to raise the
                 // keyboard for a view with alpha 0.
@@ -101,7 +95,7 @@ fun NativeKeyboardCapture(
         },
         update = { view ->
             // An inactive invisible editor must not take Tab focus or forward a late IME event.
-            view.updateInput(if (active) input else null, useRemoteKeyboardMap, isWindows)
+            view.updateInput(if (active) input else null, hardware)
             view.isFocusable = active
             view.isFocusableInTouchMode = active
         },
@@ -114,20 +108,9 @@ private const val IME_RETRY_DELAY_MILLIS = 150L
 /** Invisible text field whose input connection is rewritten to remote key packets. */
 internal class RemoteInputField(
     context: Context,
-    initialSink: NativeRemoteInputSink?,
-    useRemoteKeyboardMap: Boolean = false,
-    isWindows: Boolean = true,
+    private var sink: NativeRemoteInputSink?,
+    private var hardware: HardwareKeyboardController? = null,
 ) : EditText(context) {
-
-    private var currentSink = initialSink
-    var sink: NativeRemoteInputSink?
-        get() = currentSink
-        set(value) { updateInput(value, remoteKeyboardMap, windowsInput) }
-    private var remoteKeyboardMap = useRemoteKeyboardMap
-    private var windowsInput = isWindows
-    private var hardware: HardwareKeyboardController? = initialSink?.let {
-        HardwareKeyboardController(it, isWindows, useRemoteKeyboardMap)
-    }
 
     val forwarder = ImeTextDelta(
         onText = ::typeUnicode,
@@ -135,7 +118,6 @@ internal class RemoteInputField(
         onDelete = { sendVirtualKey(46) },
     )
 
-    /** Releases every physical key this field owns before the sink or mode changes. */
     fun releaseHardwareKeys() {
         hardware?.releaseAll()
     }
@@ -155,18 +137,13 @@ internal class RemoteInputField(
         super.onDetachedFromWindow()
     }
 
-    fun updateInput(
-        nextSink: NativeRemoteInputSink?,
-        useRemoteKeyboardMap: Boolean,
-        isWindows: Boolean = windowsInput,
-    ) {
-        if (nextSink === currentSink && useRemoteKeyboardMap == remoteKeyboardMap && isWindows == windowsInput) return
-        // Release against the old sink and old mode before replacing the owner.
-        hardware?.releaseAll()
-        currentSink = nextSink
-        remoteKeyboardMap = useRemoteKeyboardMap
-        windowsInput = isWindows
-        hardware = nextSink?.let { HardwareKeyboardController(it, isWindows, useRemoteKeyboardMap) }
+    fun updateInput(nextSink: NativeRemoteInputSink?, controller: HardwareKeyboardController? = null) {
+        // The IME remains active when hardware capture is off. Never create a second owner here.
+        val nextHardware = if (nextSink != null) controller else null
+        if (nextSink === sink && nextHardware === hardware) return
+        releaseHardwareKeys()
+        sink = nextSink
+        hardware = nextHardware
         if (nextSink == null && isAttachedToWindow) {
             // Hiding an EditText alone can leave its IME connection accepting Tab/Enter.
             // Re-query the now-inactive editor so local keyboard navigation resumes.
@@ -189,10 +166,10 @@ internal class RemoteInputField(
         setTextIsSelectable(false)
     }
 
-    override fun onCheckIsTextEditor(): Boolean = currentSink != null && super.onCheckIsTextEditor()
+    override fun onCheckIsTextEditor(): Boolean = sink != null && super.onCheckIsTextEditor()
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
-        if (currentSink == null) return null
+        if (sink == null) return null
         outAttrs.inputType = inputType
         outAttrs.imeOptions = imeOptions
         val base = super.onCreateInputConnection(outAttrs) ?: return null

@@ -7,7 +7,6 @@ import android.view.KeyEvent
 import android.view.Window
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
@@ -23,16 +22,18 @@ import ru.papajon.meshcentralmobile.input.NativeRemoteInputSink
  * The activity's window callback sees keys before the decor view, so a focused [EditText] or an
  * input method cannot also insert them locally. Soft-keyboard events keep their normal path, and
  * every held remote key is released when capture is disabled, the window loses focus, the activity
- * is paused or the composable leaves composition.
+ * is paused or the composable leaves composition. The focused IME editor receives the same
+ * controller so a press, its repeats and its release can arrive through either path.
  */
 @Composable
-fun HardwareKeyboardCapture(
+fun rememberHardwareKeyboardCapture(
     input: NativeRemoteInputSink,
     enabled: Boolean,
     isWindows: Boolean = true,
     onReleaseCapture: () -> Unit = {},
     useRemoteKeyboardMap: Boolean = false,
-) {
+): HardwareKeyboardController? {
+    if (!enabled) return null
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     // The activity may be a plain Activity without its own lifecycle property, so the lifecycle
@@ -41,7 +42,6 @@ fun HardwareKeyboardCapture(
     val controller = remember(input, isWindows, useRemoteKeyboardMap) {
         HardwareKeyboardController(input, isWindows, useRemoteKeyboardMap)
     }
-    val enabledState = rememberUpdatedState(enabled)
     val releaseCapture = rememberUpdatedState(onReleaseCapture)
 
     DisposableEffect(activity, controller, lifecycleOwner) {
@@ -54,7 +54,7 @@ fun HardwareKeyboardCapture(
             val callback = HardwareKeyboardWindowCallback(
                 delegate = previousCallback,
                 controller = controller,
-                enabled = { installed && enabledState.value },
+                enabled = { installed && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) },
                 windowHasFocus = { window.decorView.hasWindowFocus() },
                 releaseCapture = { releaseCapture.value() },
             )
@@ -79,9 +79,7 @@ fun HardwareKeyboardCapture(
         }
     }
 
-    LaunchedEffect(enabled, controller) {
-        if (!enabled) controller.releaseAll()
-    }
+    return controller
 }
 
 /**
@@ -110,7 +108,8 @@ internal class HardwareKeyboardWindowCallback(
             }
             return true
         }
-        if (captures() && event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.isCtrlPressed &&
+        if (captures() && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.isCtrlPressed &&
             event.isAltPressed && event.isShiftPressed && event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0) {
             controller.releaseAll()
             // Open the sheet after Escape UP, so that release cannot immediately dismiss it.
