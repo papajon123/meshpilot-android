@@ -7,6 +7,7 @@ import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
@@ -56,7 +57,9 @@ class CredentialRecoveryStartupTest {
                     compose.onNodeWithText(notice).isDisplayed()
                 }
                 compose.onNodeWithText(context.getString(R.string.login_username)).assertIsDisplayed()
-                compose.onNodeWithText(context.getString(R.string.login_password)).assertIsDisplayed()
+                // The software keyboard can leave the password field below the visible part of the form.
+                compose.onNodeWithText(context.getString(R.string.login_password))
+                    .performScrollTo().assertIsDisplayed()
                 assertFalse("The damaged record must be removed", prefs.contains(damagedKey))
                 assertEquals(affected, SettingsRepository(context).activeProfile)
                 assertTrue("The affected profile must retain its server access setting",
