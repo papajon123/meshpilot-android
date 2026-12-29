@@ -32,7 +32,8 @@
     <string name="parity2_output">Đầu ra lệnh</string>
     <string name="parity2_output_note">Tối đa 65536 ký tự. Đầu ra không chứng minh thành công; hãy kiểm tra thay đổi mong muốn.</string>
     <string name="parity2_seven_days">7 ngày qua</string>
-    <string name="parity2_history_note">Lịch sử nguồn và kết nối đã báo cáo. Khoảng trống là chưa rõ, không phải ngừng hoạt động. Bên dưới là tối đa 100 lần chuyển gần nhất.</string>
+    <string name="parity2_history_note">Chọn ngày để xem các khoảng thời gian theo giờ địa phương. Khi mất kết nối, không thể xác định trạng thái nguồn.</string>
+    <string name="history_rejected">Máy chủ đã từ chối yêu cầu này.</string>
     <string name="parity2_favorites">Lệnh yêu thích</string>
     <string name="parity2_favorites_hint">Tối đa 20 mỗi hồ sơ. Chọn để sửa bản nháp, rồi chèn không kèm Enter. Chỉ một dòng; không lưu bí mật.</string>
     <string name="parity2_insert">Chèn không kèm Enter</string>

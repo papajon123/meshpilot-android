@@ -32,7 +32,8 @@
     <string name="parity2_output">ผลลัพธ์คำสั่ง</string>
     <string name="parity2_output_note">สูงสุด 65536 อักขระ ผลลัพธ์ไม่ยืนยันความสำเร็จ ให้ตรวจสอบการเปลี่ยนแปลงที่ต้องการ</string>
     <string name="parity2_seven_days">7 วันที่ผ่านมา</string>
-    <string name="parity2_history_note">ประวัติพลังงานและการเชื่อมต่อที่รายงาน ช่องว่างหมายถึงไม่ทราบ ไม่ใช่หยุดทำงาน ด้านล่างแสดงการเปลี่ยนแปลงล่าสุดสูงสุด 100 รายการ</string>
+    <string name="parity2_history_note">เลือกวันเพื่อดูช่วงเวลาตามเวลาท้องถิ่น เมื่อขาดการเชื่อมต่อจะไม่ทราบสถานะการจ่ายไฟ</string>
+    <string name="history_rejected">เซิร์ฟเวอร์ปฏิเสธคำขอนี้</string>
     <string name="parity2_favorites">คำสั่งโปรด</string>
     <string name="parity2_favorites_hint">สูงสุด 20 คำสั่งต่อโปรไฟล์ เลือกเพื่อแก้ไขร่าง แล้วแทรกโดยไม่ส่ง Enter ใช้บรรทัดเดียวและอย่าบันทึกข้อมูลลับ</string>
     <string name="parity2_insert">แทรกโดยไม่ส่ง Enter</string>

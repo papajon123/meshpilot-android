@@ -32,7 +32,8 @@
     <string name="parity2_output">کمانڈ کا نتیجہ</string>
     <string name="parity2_output_note">زیادہ سے زیادہ 65536 حروف۔ آؤٹ پٹ کامیابی کا ثبوت نہیں؛ مطلوبہ تبدیلی چیک کریں۔</string>
     <string name="parity2_seven_days">گزشتہ 7 دن</string>
-    <string name="parity2_history_note">رپورٹ شدہ پاور اور رابطوں کی تاریخ۔ خالی حصے نامعلوم ہیں، بندش نہیں۔ نیچے زیادہ سے زیادہ 100 حالیہ تبدیلیاں ہیں۔</string>
+    <string name="parity2_history_note">مقامی وقت کے مطابق دورانیے دیکھنے کے لیے دن منتخب کریں۔ رابطہ منقطع ہونے پر بجلی کی حالت نامعلوم ہوتی ہے۔</string>
+    <string name="history_rejected">سرور نے درخواست مسترد کر دی۔</string>
     <string name="parity2_favorites">پسندیدہ کمانڈز</string>
     <string name="parity2_favorites_hint">ہر پروفائل میں زیادہ سے زیادہ 20۔ مسودہ بدلنے کے لیے منتخب کریں، پھر Enter کے بغیر داخل کریں۔ صرف ایک سطر؛ خفیہ معلومات محفوظ نہ کریں۔</string>
     <string name="parity2_insert">Enter کے بغیر داخل کریں</string>

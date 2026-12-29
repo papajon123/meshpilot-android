@@ -32,7 +32,8 @@
     <string name="parity2_output">आदेशाचे आउटपुट</string>
     <string name="parity2_output_note">कमाल 65536 अक्षरे. आउटपुट म्हणजे यशाचा पुरावा नाही; अपेक्षित बदल तपासा.</string>
     <string name="parity2_seven_days">मागील 7 दिवस</string>
-    <string name="parity2_history_note">नोंदवलेला वीज आणि संपर्क इतिहास. रिकामे भाग अज्ञात आहेत, बंद वेळ नव्हे. खाली कमाल 100 अलीकडील बदल आहेत.</string>
+    <string name="parity2_history_note">स्थानिक वेळेनुसार कालावधी पाहण्यासाठी दिवस निवडा. संपर्क तुटल्यास वीजपुरवठ्याची स्थिती अज्ञात असते.</string>
+    <string name="history_rejected">सर्व्हरने विनंती नाकारली.</string>
     <string name="parity2_favorites">आवडते आदेश</string>
     <string name="parity2_favorites_hint">प्रत्येक प्रोफाइलमध्ये कमाल 20. मसुदा बदलण्यासाठी निवडा, मग Enter शिवाय घाला. एकच ओळ; गुप्त माहिती साठवू नका.</string>
     <string name="parity2_insert">Enter शिवाय घाला</string>

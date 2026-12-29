@@ -32,7 +32,8 @@
     <string name="parity2_output">కమాండ్ అవుట్‌పుట్</string>
     <string name="parity2_output_note">గరిష్ఠంగా 65536 అక్షరాలు. అవుట్‌పుట్ విజయాన్ని నిరూపించదు; ఆశించిన మార్పును తనిఖీ చేయండి.</string>
     <string name="parity2_seven_days">గత 7 రోజులు</string>
-    <string name="parity2_history_note">నివేదించిన పవర్, కనెక్షన్ చరిత్ర. ఖాళీలు తెలియని సమాచారం, నిలిచిపోయిన సమయం కాదు. కింద గరిష్ఠంగా 100 ఇటీవలి మార్పులు ఉన్నాయి.</string>
+    <string name="parity2_history_note">స్థానిక సమయం ప్రకారం వ్యవధులను చూడటానికి రోజును ఎంచుకోండి. కనెక్షన్ పోతే పవర్ స్థితి తెలియదు.</string>
+    <string name="history_rejected">సర్వర్ అభ్యర్థనను తిరస్కరించింది.</string>
     <string name="parity2_favorites">ఇష్టమైన కమాండ్‌లు</string>
     <string name="parity2_favorites_hint">ప్రొఫైల్‌కు గరిష్ఠంగా 20. స్థానిక ముసాయిదా మార్చడానికి ఎంచుకుని, తర్వాత Enter లేకుండా చేర్చండి. ఒకే వరుస; రహస్యాలు దాచవద్దు.</string>
     <string name="parity2_insert">Enter లేకుండా చేర్చండి</string>

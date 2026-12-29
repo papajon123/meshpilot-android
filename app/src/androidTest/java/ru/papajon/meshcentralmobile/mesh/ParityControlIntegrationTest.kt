@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.last
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -51,7 +52,7 @@ class ParityControlIntegrationTest {
             await { !controller.state.value.loading && controller.state.value.metricsError }
             assertTrue(controller.state.value.error.toString().contains("Unable to route"))
 
-            controller.loadHistory()
+            val history = f.scope.async { controller.loadHistory().last() }
             val events = f.command("events")
             val timeline = f.command("powertimeline")
             assertFalse(controller.state.value.loading) // History must not block the other tabs.
@@ -59,8 +60,10 @@ class ParityControlIntegrationTest {
                 .put("events", org.json.JSONArray()).toString())
             f.send(JSONObject().put("action", "powertimeline").put("nodeid", "node//example").put("tag", timeline.getString("tag"))
                 .put("timeline", org.json.JSONArray()).toString())
-            await { !controller.state.value.historyLoading && controller.state.value.powerTimeline != null }
-            assertNull(controller.state.value.error) // A prior CPU refusal is not a history failure.
+            val result = runBlocking { withTimeout(5000) { history.await() } }
+            // A prior CPU refusal is not a history failure.
+            assertTrue((result.power as HistorySection.Records).items.isEmpty())
+            assertTrue((result.events as HistorySection.Records).items.isEmpty())
 
             controller.runCommand("echo PARITY_OK")
             val command = f.command("runcommands")

@@ -32,7 +32,8 @@
     <string name="parity2_output">கட்டளை வெளியீடு</string>
     <string name="parity2_output_note">அதிகபட்சம் 65536 எழுத்துகள். வெளியீடு வெற்றியை நிரூபிக்காது; எதிர்பார்த்த மாற்றத்தைச் சரிபார்க்கவும்.</string>
     <string name="parity2_seven_days">கடந்த 7 நாட்கள்</string>
-    <string name="parity2_history_note">அறிவிக்கப்பட்ட மின்சக்தி மற்றும் இணைப்பு வரலாறு. இடைவெளிகள் தெரியாத தரவு; செயலிழப்பு நேரமல்ல. கீழே அதிகபட்சம் 100 சமீபத்திய மாற்றங்கள் உள்ளன.</string>
+    <string name="parity2_history_note">உள்ளூர் நேரப்படி இடைவெளிகளைக் காண ஒரு நாளைத் தேர்ந்தெடுக்கவும். இணைப்பு துண்டிக்கப்பட்டால் மின் நிலை தெரியாது.</string>
+    <string name="history_rejected">சேவையகம் கோரிக்கையை நிராகரித்தது.</string>
     <string name="parity2_favorites">விருப்பக் கட்டளைகள்</string>
     <string name="parity2_favorites_hint">சுயவிவரத்திற்கு அதிகபட்சம் 20. வரைவைத் திருத்தத் தேர்ந்தெடுத்து, பிறகு Enter இன்றி செருகவும். ஒரே வரி மட்டும்; ரகசியங்களைச் சேமிக்க வேண்டாம்.</string>
     <string name="parity2_insert">Enter இன்றி செருகு</string>

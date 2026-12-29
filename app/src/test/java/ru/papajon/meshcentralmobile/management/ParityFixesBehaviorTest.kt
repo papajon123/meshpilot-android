@@ -3,6 +3,7 @@ package ru.papajon.meshcentralmobile.management
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.last
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,11 +16,11 @@ class ParityFixesBehaviorTest {
         }
         assertNull(ControlReplyPolicy.failure("wakedevices", JSONObject().put("result", "Used 2 device(s) to send wake packets")))
     }
-    @Test fun offlineSilenceIsEmptyButOnlineTimeoutAndTransportFailureAreErrors() = runBlocking {
+    @Test fun offlineSilenceAndOnlineTimeoutAreBothUnavailable() = runBlocking {
         val silent: suspend () -> JSONObject = { withTimeout(1) { delay(100); JSONObject() } }
-        assertTrue(DeviceHistoryLoader.powerTimeline(silent) { true }.isEmpty())
-        assertTrue(runCatching { DeviceHistoryLoader.powerTimeline(silent) { false } }.exceptionOrNull() is TimeoutCancellationException)
-        assertTrue(runCatching { DeviceHistoryLoader.powerTimeline({ throw java.io.IOException() }) { true } }.exceptionOrNull() is java.io.IOException)
+        val result = DeviceHistoryLoader.load(silent, silent).last()
+        assertEquals(HistorySection.NoReply, result.events)
+        assertEquals(HistorySection.NoReply, result.power)
     }
     @Test fun currentStateFallbackDoesNotInventATransition() {
         assertTrue(DeviceHistoryParser.timeline(JSONObject("""{"action":"powertimeline","nodeid":"node//example","timeline":[1,1793000000000,1],"tag":"example"}""")).isEmpty())

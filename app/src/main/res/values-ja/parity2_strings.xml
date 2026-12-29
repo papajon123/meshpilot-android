@@ -32,7 +32,8 @@
     <string name="parity2_output">コマンド出力</string>
     <string name="parity2_output_note">最大 65536 文字。出力は成功の証明ではありません。意図した変更を確認してください。</string>
     <string name="parity2_seven_days">過去 7 日間</string>
-    <string name="parity2_history_note">報告された電源と接続の履歴。空白は不明を意味し、停止ではありません。下に最近の遷移を最大 100 件表示します。</string>
+    <string name="parity2_history_note">日付を選ぶと現地時間で各区間を表示します。接続が切れると電源の状態は不明になります。</string>
+    <string name="history_rejected">サーバーがリクエストを拒否しました。</string>
     <string name="parity2_favorites">お気に入りのコマンド</string>
     <string name="parity2_favorites_hint">プロファイルごとに最大 20 件。選択して下書きを編集し、Enter なしで挿入します。1 行のみ。機密情報を保存しないでください。</string>
     <string name="parity2_insert">Enter なしで挿入</string>

@@ -18,9 +18,17 @@ object PowerHistoryWindow {
         }
     }
 
-    fun intervals(transitions: List<PowerTransition>, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): List<PowerInterval> {
+    /** Never extend the last observation beyond the reply, even after the local date changes. */
+    fun intervals(
+        transitions: List<PowerTransition>,
+        nowMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+        receivedAtMillis: Long = nowMillis,
+    ): List<PowerInterval> {
+        val end = minOf(nowMillis, receivedAtMillis)
         val start = days(nowMillis, zone).first().startMillis
-        val sorted = transitions.filter { it.timeMillis <= nowMillis }.sortedBy { it.timeMillis }
+        if (end <= start) return emptyList()
+        val sorted = transitions.filter { it.timeMillis <= end }.sortedBy { it.timeMillis }
         var state = sorted.lastOrNull { it.timeMillis <= start }?.current
         var cursor = start
         return buildList {
@@ -29,7 +37,16 @@ object PowerHistoryWindow {
                 state = event.current
                 cursor = event.timeMillis
             }
-            if (cursor < nowMillis) add(PowerInterval(cursor, nowMillis, state))
+            if (cursor < end) add(PowerInterval(cursor, end, state))
         }
     }
+
+    fun segments(day: PowerInterval, intervals: List<PowerInterval>): List<PowerInterval> =
+        intervals.mapNotNull { interval ->
+            // Null is a gap, unlike a reported loss of contact (0 or 7).
+            if (interval.power == null) return@mapNotNull null
+            val start = maxOf(day.startMillis, interval.startMillis)
+            val end = minOf(day.endMillis, interval.endMillis)
+            if (start < end) PowerInterval(start, end, interval.power) else null
+        }
 }

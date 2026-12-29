@@ -32,7 +32,8 @@
     <string name="parity2_output">خروجی فرمان</string>
     <string name="parity2_output_note">حداکثر 65536 نویسه. خروجی موفقیت را اثبات نمی‌کند؛ تغییر موردنظر را بررسی کنید.</string>
     <string name="parity2_seven_days">7 روز گذشته</string>
-    <string name="parity2_history_note">تاریخچه گزارش‌شده توان و اتصال‌ها. شکاف‌ها نامشخص‌اند، نه زمان خاموشی. حداکثر 100 تغییر اخیر در زیر نمایش داده می‌شود.</string>
+    <string name="parity2_history_note">برای دیدن بازه‌ها به وقت محلی، یک روز را انتخاب کنید. با قطع ارتباط، وضعیت برق نامشخص است.</string>
+    <string name="history_rejected">سرور این درخواست را رد کرد.</string>
     <string name="parity2_favorites">فرمان‌های برگزیده</string>
     <string name="parity2_favorites_hint">حداکثر 20 فرمان در هر نمایه. برای ویرایش پیش‌نویس انتخاب کنید، سپس بدون Enter درج کنید. فقط یک خط؛ اطلاعات محرمانه ذخیره نکنید.</string>
     <string name="parity2_insert">درج بدون Enter</string>

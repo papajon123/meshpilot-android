@@ -53,6 +53,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,7 +75,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import ru.papajon.meshcentralmobile.R
+import ru.papajon.meshcentralmobile.management.DeviceHistory
 import ru.papajon.meshcentralmobile.management.DevicePowerAction
 import ru.papajon.meshcentralmobile.management.DeviceSystemSnapshot
 import ru.papajon.meshcentralmobile.management.ManagedProcess
@@ -171,11 +177,8 @@ fun DeviceInspectorScreen(
     device: ru.papajon.meshcentralmobile.mesh.MeshDevice? = null,
     canSendToast: Boolean = false,
     onSendToast: (String, String) -> Unit = { _, _ -> },
-    events: List<ru.papajon.meshcentralmobile.management.DeviceHistoryEvent>? = null,
-    powerTimeline: List<ru.papajon.meshcentralmobile.management.PowerTransition>? = null,
-    eventsError: Boolean = false,
-    timelineError: Boolean = false,
-    onLoadHistory: () -> Unit = {},
+    historySession: Any? = null,
+    onLoadHistory: () -> Flow<DeviceHistory> = { emptyFlow() },
     software: List<ru.papajon.meshcentralmobile.management.InstalledProgram>? = null,
     softwareError: Boolean = false,
     onLoadSoftware: () -> Unit = {},
@@ -185,7 +188,6 @@ fun DeviceInspectorScreen(
     commandOutput: String? = null,
     commandUncertain: Boolean = false,
     commandOutputTruncated: Boolean = false,
-    historyLoading: Boolean = false,
     onRunCommand: (String, Boolean) -> Unit = { _, _ -> },
     onOpenTerminal: () -> Unit = {},
     onRemove: (ru.papajon.meshcentralmobile.management.DeviceRemovalAction, String) -> Unit = { _, _ -> },
@@ -208,12 +210,13 @@ fun DeviceInspectorScreen(
     val unknownLabel = stringResource(R.string.manage_not_reported)
     val busy = loading || pendingAction?.isNotBlank() == true
     val errorMessage = error?.takeIf { it.isNotBlank() }
+    var historyRevision by remember { mutableIntStateOf(0) }
     val refreshSelectedTab: () -> Unit = {
         when (activeTab) {
             DeviceInspectorTab.Details -> onRefresh()
             DeviceInspectorTab.Services -> onLoadServices()
             DeviceInspectorTab.Processes -> onLoadProcesses()
-            DeviceInspectorTab.History -> onLoadHistory()
+            DeviceInspectorTab.History -> historyRevision++
             DeviceInspectorTab.Software -> onLoadSoftware()
             DeviceInspectorTab.Command -> Unit
         }
@@ -238,7 +241,7 @@ fun DeviceInspectorScreen(
             DeviceInspectorTab.Details -> Unit
             DeviceInspectorTab.Services -> onLoadServices()
             DeviceInspectorTab.Processes -> onLoadProcesses()
-            DeviceInspectorTab.History -> onLoadHistory()
+            DeviceInspectorTab.History -> Unit
             DeviceInspectorTab.Software -> Unit
             DeviceInspectorTab.Command -> Unit
         }
@@ -277,7 +280,13 @@ fun DeviceInspectorScreen(
                     device?.let { ru.papajon.meshcentralmobile.management.RunCommand.allowed(it, devicesCurrent) } == true,
                     busy, commandOutput, commandUncertain, onRunCommand, onOpenTerminal, contentModifier,
                     outputTruncated = commandOutputTruncated, status = statusContent, windows = device?.isWindows == true)
-                DeviceInspectorTab.History -> DeviceHistoryContent(events, powerTimeline, eventsError, timelineError, historyLoading, statusContent, contentModifier)
+                DeviceInspectorTab.History -> key(device?.nodeId, historySession, historyRevision) {
+                    // A new selection owns a fresh state holder as well as a fresh collection.
+                    val history by produceState(DeviceHistory()) {
+                        onLoadHistory().collect { value = it }
+                    }
+                    DeviceHistoryContent(history, contentModifier)
+                }
                 DeviceInspectorTab.Details -> DetailsTab(
                     snapshot = snapshot,
                     loading = loading,

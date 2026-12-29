@@ -39,7 +39,14 @@ object DeviceHistoryParser {
                 require(time <= 4_102_444_800_000.0)
             }
             val current = power(items.opt(index))
-            if (previous != current) transitions.addLast(PowerTransition(time.toLong(), previous, current))
+            // Collapse ties in wire order, before reversing the list for display.
+            val millis = time.toLong()
+            if (transitions.lastOrNull()?.timeMillis == millis) {
+                val first = transitions.removeLast()
+                transitions.addLast(first.copy(current = current))
+            } else if (previous != current) {
+                transitions.addLast(PowerTransition(millis, previous, current))
+            }
             if (transitions.size > limit) transitions.removeFirst()
             previous = current
         }
