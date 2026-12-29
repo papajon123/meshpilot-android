@@ -32,7 +32,8 @@
     <string name="parity2_output">Befehlsausgabe</string>
     <string name="parity2_output_note">Bis zu 65536 Zeichen. Die Ausgabe beweist keinen Erfolg; die gewünschte Änderung prüfen.</string>
     <string name="parity2_seven_days">Letzte 7 Tage</string>
-    <string name="parity2_history_note">Gemeldeter Strom- und Verbindungsverlauf. Lücken sind unbekannt, keine Ausfallzeiten. Unten stehen bis zu 100 letzte Übergänge.</string>
+    <string name="parity2_history_note">Tag auswählen, um Zeiträume in Ortszeit zu sehen. Bei Verbindungsverlust ist der Betriebszustand unbekannt.</string>
+    <string name="history_rejected">Der Server hat die Anfrage abgelehnt.</string>
     <string name="parity2_favorites">Favoritenbefehle</string>
     <string name="parity2_favorites_hint">Bis zu 20 je Profil. Auswahl bearbeitet den lokalen Entwurf; anschließend ohne Enter einfügen. Nur eine Zeile; keine Geheimnisse speichern.</string>
     <string name="parity2_insert">Ohne Enter einfügen</string>

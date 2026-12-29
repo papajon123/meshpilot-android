@@ -2839,6 +2839,7 @@ class MeshCentralClient(
                     connectionState = ConnectionState.Authenticated,
                     message = UiText.Resource(R.string.runtime_control_authorized),
                     socketConnected = true,
+                    controlGeneration = sessionGeneration.get(),
                     clipboardRights = ClipboardRights(),
                     lastError = null,
                 )

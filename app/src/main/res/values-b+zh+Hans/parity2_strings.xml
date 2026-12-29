@@ -32,7 +32,8 @@
     <string name="parity2_output">命令输出</string>
     <string name="parity2_output_note">最多 65536 个字符。输出不代表成功；请验证预期更改。</string>
     <string name="parity2_seven_days">最近 7 天</string>
-    <string name="parity2_history_note">报告的电源和连接历史。空白表示未知，并非停机。下方最多显示最近 100 次状态转换。</string>
+    <string name="parity2_history_note">点按日期可查看当地时间段。连接中断时，电源状态未知。</string>
+    <string name="history_rejected">服务器拒绝了此请求。</string>
     <string name="parity2_favorites">收藏的命令</string>
     <string name="parity2_favorites_hint">每个配置最多 20 条。选择后先编辑本地草稿，再插入且不发送 Enter。仅限单行；请勿保存机密信息。</string>
     <string name="parity2_insert">插入但不发送 Enter</string>

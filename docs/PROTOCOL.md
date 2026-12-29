@@ -902,17 +902,22 @@ checks remain authoritative. Ctrl+Alt+Del retains its existing dedicated fixed a
 - `powertimeline`: `meshuser.js:7149-7184`, visible node required; response
   `{action:'powertimeline', nodeid, timeline:[oldPower,startTimeSeconds,newPower,deltaSeconds,power,...],tag}`.
   The no-records fallback incorrectly uses `Date.now()` milliseconds (`:7181`); the parser normalises
-  that first timestamp and still treats subsequent deltas as seconds. Equal previous/current states
-  (including `[p, Date.now(), p]`) are not transitions. Invalid shape, negative delta,
-  nonnumeric time or overflow fails the section. M5b retains up to 10,000 transitions for the chart;
-  only the newest 100 appear in the recent list. Earlier unobserved time stays unknown.
+  that first timestamp and still treats subsequent deltas as seconds. A current-state-only reply
+  `[p, Date.now(), p]` supplies no transition or historical interval. For changes at the same
+  timestamp the last reported state wins, including a return to the initial state. The chart keeps
+  that observation, while the recent list skips unchanged states before limiting to 100 changes.
+  The chart retains up to 10,000 observations. Both views exclude observations after the earlier
+  of local now and reply receipt. Earlier unobserved time stays unknown. Invalid shape, negative
+  delta, nonnumeric time or overflow fails the section.
   States follow `views/default.handlebars:6053-6054`: 1 on, 2/3/4 sleep S1/S2/S3, 5 hibernation,
   6/8 off, 0/7 unknown power status.
 - Both reads use unique tags and node-id matching through the existing broker; no events from another
-  device satisfy the request. Empty arrays, errors and missing replies are distinct. The server can
-  omit a reply when both retained power history and current connectivity are absent (`:7178-7182`;
-  default power-event retention is 10 days, `db.js:32`). A timeout with a still-current offline
-  device becomes **no data**; online/stale-state timeouts and transport/protocol errors remain errors.
+  device satisfy the request. An explicit empty array is a successful reply with no records.
+  A timeout is `NoReply` even for an offline computer. The server may stay silent for a node
+  invisible to the caller or when both retained power history and current connectivity are absent
+  (`:7178-7182`, default power-event retention is 10 days, `db.js:32`). Silence establishes
+  neither access rights nor an empty history. Explicit rejection and transport or protocol failures
+  are separate errors. Replacing the control connection invalidates both sections.
   Events and timeline load concurrently without locking the other inspector tabs. No background
   polling or mutation is used by history. Chart rows start at local midnight for today and six
   preceding dates, including 23/25-hour DST days (`views/default.handlebars:9069-9092`).

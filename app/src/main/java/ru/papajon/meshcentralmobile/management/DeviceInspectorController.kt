@@ -11,6 +11,7 @@ import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.companion.*
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
+import ru.papajon.meshcentralmobile.mesh.MeshControlMessages
 import ru.papajon.meshcentralmobile.mesh.MeshDevice
 
 data class InspectorState(
@@ -21,10 +22,6 @@ data class InspectorState(
     val companionAvailable: Boolean = false,
     val error: UiText? = null,
     val notice: UiText? = null,
-    val events: List<DeviceHistoryEvent>? = null,
-    val powerTimeline: List<PowerTransition>? = null,
-    val eventsError: Boolean = false,
-    val timelineError: Boolean = false,
     val software: List<InstalledProgram>? = null,
     val softwareError: Boolean = false,
     val metrics: MetricsSample? = null,
@@ -32,7 +29,6 @@ data class InspectorState(
     val commandOutput: String? = null,
     val commandUncertain: Boolean = false,
     val commandOutputTruncated: Boolean = false,
-    val historyLoading: Boolean = false,
 )
 
 class DeviceInspectorController(private val client: MeshCentralClient, val nodeId: String, scope: CoroutineScope) : AutoCloseable {
@@ -42,7 +38,6 @@ class DeviceInspectorController(private val client: MeshCentralClient, val nodeI
     private val mutable = MutableStateFlow(InspectorState())
     val state = mutable.asStateFlow()
     private var operation: Job? = null
-    private var historyOperation: Job? = null
     init {
         worker.launch {
             client.controlFailures.collect { failure ->
@@ -75,36 +70,11 @@ class DeviceInspectorController(private val client: MeshCentralClient, val nodeI
         }
         mutable.update { it.copy(notice = UiText.resource(R.string.phone_command_sent)) }
     }
-    fun loadHistory() {
-        if (historyOperation?.isActive == true) return
-        historyOperation = worker.launch {
-            mutable.update { it.copy(events = null, powerTimeline = null, eventsError = false, timelineError = false,
-                historyLoading = true, error = null, notice = null) }
-            try { coroutineScope {
-                launch {
-                    try {
-                        val reply = client.requestControl(ru.papajon.meshcentralmobile.mesh.MeshControlMessages.deviceEvents(nodeId), "events", nodeId)
-                        mutable.update { it.copy(events = DeviceHistoryParser.events(reply)) }
-                    } catch (_: TimeoutCancellationException) { mutable.update { it.copy(eventsError = true) } }
-                      catch (cancelled: CancellationException) { throw cancelled }
-                      catch (_: Exception) { mutable.update { it.copy(eventsError = true) } }
-                }
-                launch {
-                    try {
-                        val timeline = DeviceHistoryLoader.powerTimeline(
-                            request = { client.requestControl(ru.papajon.meshcentralmobile.mesh.MeshControlMessages.powerTimeline(nodeId), "powertimeline", nodeId) },
-                            freshOffline = {
-                                val current = client.clientState.value
-                                current.socketConnected && current.devicesCurrent && device?.let { it.connectivityKnown && it.conn == 0 } == true
-                            })
-                        mutable.update { it.copy(powerTimeline = timeline) }
-                    } catch (_: TimeoutCancellationException) { mutable.update { it.copy(timelineError = true) } }
-                      catch (cancelled: CancellationException) { throw cancelled }
-                      catch (_: Exception) { mutable.update { it.copy(timelineError = true) } }
-                }
-            } } finally { mutable.update { it.copy(historyLoading = false) } }
-        }
-    }
+    fun loadHistory() = DeviceHistoryLoader.load(
+        events = { client.requestControl(MeshControlMessages.deviceEvents(nodeId), "events", nodeId) },
+        power = { client.requestControl(MeshControlMessages.powerTimeline(nodeId), "powertimeline", nodeId) },
+    )
+
     fun sendToast(title: String, message: String) = perform {
         val target = device ?: throw MissingInfo()
         val current = client.clientState.value

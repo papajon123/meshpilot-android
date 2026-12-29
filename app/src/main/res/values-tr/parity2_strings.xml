@@ -32,7 +32,8 @@
     <string name="parity2_output">Komut çıktısı</string>
     <string name="parity2_output_note">En fazla 65536 karakter. Çıktı başarıyı kanıtlamaz; istenen değişikliği denetleyin.</string>
     <string name="parity2_seven_days">Son 7 gün</string>
-    <string name="parity2_history_note">Bildirilen güç ve bağlantı geçmişi. Boşluklar bilinmeyen veridir, kesinti değildir. Aşağıda en fazla 100 son geçiş gösterilir.</string>
+    <string name="parity2_history_note">Yerel saatle zaman aralıklarını görmek için bir gün seçin. Bağlantı kesildiğinde güç durumu bilinmez.</string>
+    <string name="history_rejected">Sunucu isteği reddetti.</string>
     <string name="parity2_favorites">Favori komutlar</string>
     <string name="parity2_favorites_hint">Profil başına en fazla 20. Yerel taslağı düzenlemek için seçin, ardından Enter olmadan ekleyin. Tek satır; gizli bilgi kaydetmeyin.</string>
     <string name="parity2_insert">Enter olmadan ekle</string>

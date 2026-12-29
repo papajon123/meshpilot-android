@@ -32,7 +32,8 @@
     <string name="parity2_output">Output del comando</string>
     <string name="parity2_output_note">Fino a 65536 caratteri. L’output non dimostra il successo; verifica la modifica desiderata.</string>
     <string name="parity2_seven_days">Ultimi 7 giorni</string>
-    <string name="parity2_history_note">Cronologia segnalata di alimentazione e connessioni. Le lacune sono sconosciute, non inattività. Sotto, fino a 100 transizioni recenti.</string>
+    <string name="parity2_history_note">Seleziona un giorno per vedere gli intervalli in ora locale. Se la connessione si interrompe, lo stato di alimentazione è sconosciuto.</string>
+    <string name="history_rejected">Il server ha rifiutato la richiesta.</string>
     <string name="parity2_favorites">Comandi preferiti</string>
     <string name="parity2_favorites_hint">Fino a 20 per profilo. Seleziona per modificare la bozza, poi inserisci senza Invio. Una sola riga; non salvare segreti.</string>
     <string name="parity2_insert">Inserisci senza Invio</string>

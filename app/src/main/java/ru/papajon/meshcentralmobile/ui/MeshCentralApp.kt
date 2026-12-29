@@ -78,6 +78,7 @@ import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.localization.asString
 import ru.papajon.meshcentralmobile.ui.components.SessionWorkspaceSheet
 import ru.papajon.meshcentralmobile.management.DeviceInspectorController
+import ru.papajon.meshcentralmobile.mesh.MeshClientState
 import ru.papajon.meshcentralmobile.ui.screens.management.DeviceInspectorScreen
 import ru.papajon.meshcentralmobile.ui.screens.companion.CompanionScreen
 import ru.papajon.meshcentralmobile.ui.screens.transfers.TransferQueueSheet
@@ -96,6 +97,13 @@ import ru.papajon.meshcentralmobile.ui.components.UpdateConsentDialog
 import ru.papajon.meshcentralmobile.ui.components.UpdateLifecycle
 import ru.papajon.meshcentralmobile.ui.components.UpdateNotice
 import ru.papajon.meshcentralmobile.ui.components.UpdateSettings
+
+@Composable
+internal fun rememberHistorySession(
+    inspector: DeviceInspectorController,
+    profileId: String,
+    state: MeshClientState,
+): Any = remember(inspector, profileId, state.userId, state.socketConnected, state.controlGeneration) { Any() }
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1001,10 +1009,7 @@ fun MeshCentralApp(
                                         device = device,
                                         canSendToast = ru.papajon.meshcentralmobile.management.ToastCommand.allowed(device, clientState.socketConnected && clientState.devicesCurrent),
                                         onSendToast = inspector::sendToast,
-                                        events = info.events,
-                                        powerTimeline = info.powerTimeline,
-                                        eventsError = info.eventsError,
-                                        timelineError = info.timelineError,
+                                        historySession = rememberHistorySession(inspector, activeProfileId, clientState),
                                         onLoadHistory = inspector::loadHistory,
                                         software = info.software,
                                         softwareError = info.softwareError,
@@ -1015,7 +1020,6 @@ fun MeshCentralApp(
                                         commandOutput = info.commandOutput,
                                         commandUncertain = info.commandUncertain,
                                         commandOutputTruncated = info.commandOutputTruncated,
-                                        historyLoading = info.historyLoading,
                                         onRunCommand = inspector::runCommand,
                                         onRemove = inspector::remove,
                                         onOpenTerminal = { sessionViewModel.selectDeviceTab(DeviceTab.Terminal) },

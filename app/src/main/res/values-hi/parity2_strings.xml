@@ -32,7 +32,8 @@
     <string name="parity2_output">कमांड आउटपुट</string>
     <string name="parity2_output_note">अधिकतम 65536 अक्षर। आउटपुट सफलता का प्रमाण नहीं है; इच्छित बदलाव जाँचें।</string>
     <string name="parity2_seven_days">पिछले 7 दिन</string>
-    <string name="parity2_history_note">रिपोर्ट किया गया पावर और कनेक्शन इतिहास। खाली हिस्से अज्ञात हैं, बंद रहने का समय नहीं। नीचे अधिकतम 100 हालिया बदलाव हैं।</string>
+    <string name="parity2_history_note">स्थानीय समय में अंतराल देखने के लिए दिन चुनें। कनेक्शन टूटने पर पावर की स्थिति अज्ञात होती है।</string>
+    <string name="history_rejected">सर्वर ने अनुरोध अस्वीकार कर दिया।</string>
     <string name="parity2_favorites">पसंदीदा कमांड</string>
     <string name="parity2_favorites_hint">हर प्रोफ़ाइल में अधिकतम 20। स्थानीय मसौदा बदलने के लिए चुनें, फिर Enter के बिना डालें। केवल एक पंक्ति; गोपनीय जानकारी न सहेजें।</string>
     <string name="parity2_insert">Enter के बिना डालें</string>

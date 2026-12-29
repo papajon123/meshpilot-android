@@ -284,6 +284,8 @@ data class MeshClientState(
     val serverCapabilities: MeshServerCapabilities = MeshServerCapabilities(),
     val agentInstallAllowed: Boolean = false,
     val savedSignInWriteFailed: Boolean = false,
+    /** Identifies the last opened control socket even when observers miss the disconnected state. */
+    val controlGeneration: Long = 0,
 ) {
     val authenticated: Boolean
         get() = connectionState == ConnectionState.Authenticated ||

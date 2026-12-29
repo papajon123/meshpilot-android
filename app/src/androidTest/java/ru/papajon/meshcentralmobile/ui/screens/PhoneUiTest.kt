@@ -191,7 +191,7 @@ class PhoneUiTest {
                 services = emptyList(), processes = emptyList(), loading = false, error = null,
                 availablePowerActions = emptySet(), canManageServices = false, onRefresh = { refreshes++ },
                 onLoadServices = {}, onLoadProcesses = {}, onPower = {}, onServiceAction = { _, _ -> }, onBack = {},
-                phoneDevice = selectedPhone.value, devicesCurrent = true, onLoadHistory = { historyLoads++ })
+                phoneDevice = selectedPhone.value, devicesCurrent = true, onLoadHistory = { historyLoads++; kotlinx.coroutines.flow.emptyFlow() })
         } }
         compose.onNodeWithTag("device_inspector_tab_history").performClick()
         compose.runOnIdle { assertEquals(1, historyLoads); selectedPhone.value = phone }

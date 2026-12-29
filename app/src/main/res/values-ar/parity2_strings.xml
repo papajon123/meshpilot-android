@@ -32,7 +32,8 @@
     <string name="parity2_output">خرج الأمر</string>
     <string name="parity2_output_note">حتى 65536 حرفًا. الخرج لا يثبت النجاح؛ تحقّق من التغيير المطلوب.</string>
     <string name="parity2_seven_days">آخر 7 أيام</string>
-    <string name="parity2_history_note">سجل الطاقة والاتصالات المُبلّغ عنه. الفجوات تعني بيانات مجهولة، وليس توقفًا. تظهر أدناه آخر 100 انتقال كحد أقصى.</string>
+    <string name="parity2_history_note">اختر يومًا لعرض الفترات بالتوقيت المحلي. عند انقطاع الاتصال تصبح حالة الطاقة غير معروفة.</string>
+    <string name="history_rejected">رفض الخادم هذا الطلب.</string>
     <string name="parity2_favorites">الأوامر المفضلة</string>
     <string name="parity2_favorites_hint">حتى 20 لكل ملف تعريف. اختر لتحرير المسودة، ثم أدرج دون Enter. سطر واحد فقط؛ لا تحفظ أسرارًا.</string>
     <string name="parity2_insert">إدراج دون Enter</string>

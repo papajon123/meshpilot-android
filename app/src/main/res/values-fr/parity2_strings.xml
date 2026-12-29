@@ -32,7 +32,8 @@
     <string name="parity2_output">Sortie de la commande</string>
     <string name="parity2_output_note">Jusqu’à 65536 caractères. La sortie ne prouve pas la réussite ; vérifiez le changement voulu.</string>
     <string name="parity2_seven_days">7 derniers jours</string>
-    <string name="parity2_history_note">Historique signalé de l’alimentation et des connexions. Les lacunes sont inconnues, pas des arrêts. Jusqu’à 100 transitions récentes ci-dessous.</string>
+    <string name="parity2_history_note">Sélectionnez un jour pour voir les plages horaires en heure locale. En cas de perte de connexion, l’état de l’alimentation est inconnu.</string>
+    <string name="history_rejected">Le serveur a refusé la demande.</string>
     <string name="parity2_favorites">Commandes favorites</string>
     <string name="parity2_favorites_hint">Jusqu’à 20 par profil. Sélectionnez pour modifier le brouillon, puis insérez sans Entrée. Une seule ligne ; ne conservez pas de secrets.</string>
     <string name="parity2_insert">Insérer sans Entrée</string>

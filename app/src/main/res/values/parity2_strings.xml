@@ -32,7 +32,8 @@
     <string name="parity2_output">Command output</string>
     <string name="parity2_output_note">Up to 65536 characters. Output does not prove success; verify the intended change.</string>
     <string name="parity2_seven_days">Last 7 days</string>
-    <string name="parity2_history_note">Reported power and connectivity history. Gaps are unknown, not downtime. The list below shows up to 100 recent transitions.</string>
+    <string name="parity2_history_note">Select a day for local times. A lost connection leaves the power state unknown.</string>
+    <string name="history_rejected">The server rejected this request.</string>
     <string name="parity2_favorites">Favorite commands</string>
     <string name="parity2_favorites_hint">Up to 20 per profile. Select to edit the local draft, then insert without Enter. Single line only; do not save secrets.</string>
     <string name="parity2_insert">Insert without Enter</string>

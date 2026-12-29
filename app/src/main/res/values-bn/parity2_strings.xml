@@ -32,7 +32,8 @@
     <string name="parity2_output">কমান্ডের আউটপুট</string>
     <string name="parity2_output_note">সর্বোচ্চ 65536 অক্ষর। আউটপুট সাফল্যের প্রমাণ নয়; কাঙ্ক্ষিত পরিবর্তন যাচাই করুন।</string>
     <string name="parity2_seven_days">গত 7 দিন</string>
-    <string name="parity2_history_note">জানানো বিদ্যুৎ ও সংযোগের ইতিহাস। ফাঁকা অংশ অজানা, বন্ধ থাকার সময় নয়। নিচে সর্বোচ্চ 100 সাম্প্রতিক পরিবর্তন দেখানো হয়।</string>
+    <string name="parity2_history_note">স্থানীয় সময়ে ব্যবধান দেখতে দিন বেছে নিন। সংযোগ বিচ্ছিন্ন হলে বিদ্যুতের অবস্থা অজানা থাকে।</string>
+    <string name="history_rejected">সার্ভার অনুরোধটি প্রত্যাখ্যান করেছে।</string>
     <string name="parity2_favorites">পছন্দের কমান্ড</string>
     <string name="parity2_favorites_hint">প্রতি প্রোফাইলে সর্বোচ্চ 20। খসড়া সম্পাদনার জন্য বাছুন, তারপর Enter ছাড়া ঢোকান। শুধু এক লাইন; গোপন তথ্য সংরক্ষণ করবেন না।</string>
     <string name="parity2_insert">Enter ছাড়া ঢোকান</string>

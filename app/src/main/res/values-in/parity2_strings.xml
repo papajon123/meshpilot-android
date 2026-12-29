@@ -32,7 +32,8 @@
     <string name="parity2_output">Keluaran perintah</string>
     <string name="parity2_output_note">Hingga 65536 karakter. Keluaran tidak membuktikan keberhasilan; periksa perubahan yang diinginkan.</string>
     <string name="parity2_seven_days">7 hari terakhir</string>
-    <string name="parity2_history_note">Riwayat daya dan koneksi yang dilaporkan. Celah berarti data tidak diketahui, bukan waktu mati. Hingga 100 perubahan terbaru ditampilkan di bawah.</string>
+    <string name="parity2_history_note">Pilih hari untuk melihat rentang waktu setempat. Jika koneksi terputus, status daya tidak diketahui.</string>
+    <string name="history_rejected">Server menolak permintaan ini.</string>
     <string name="parity2_favorites">Perintah favorit</string>
     <string name="parity2_favorites_hint">Hingga 20 per profil. Pilih untuk mengedit draf lokal, lalu sisipkan tanpa Enter. Hanya satu baris; jangan simpan rahasia.</string>
     <string name="parity2_insert">Sisipkan tanpa Enter</string>

@@ -42,6 +42,10 @@ class DeviceHistoryParserTest {
         }
         assertNull(DeviceHistoryParser.timeline(JSONObject("""{"timeline":[1,1700000000,99]}""")).single().current)
     }
+    @Test fun simultaneousChangesAreCollapsedBeforeTruncationAndReversal() {
+        val result = DeviceHistoryParser.timeline(JSONObject("""{"timeline":[0,1700000000,1,10,3,0,5,0,6]}"""), limit = 1)
+        assertEquals(listOf(PowerTransition(1700000010000, 1, 6)), result)
+    }
     @Test fun onlyLatestHundredTransitionsAreRetained() {
         val array = JSONArray().put(0).put(1700000000).put(1)
         repeat(120) { array.put(60).put(if (it % 2 == 0) 4 else 1) }

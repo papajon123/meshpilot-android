@@ -32,7 +32,8 @@
     <string name="parity2_output">Salida del comando</string>
     <string name="parity2_output_note">Hasta 65536 caracteres. La salida no demuestra el éxito; compruebe el cambio deseado.</string>
     <string name="parity2_seven_days">Últimos 7 días</string>
-    <string name="parity2_history_note">Historial informado de energía y conexiones. Los huecos son datos desconocidos, no inactividad. Abajo se muestran hasta 100 transiciones recientes.</string>
+    <string name="parity2_history_note">Selecciona un día para ver los intervalos en hora local. Si se pierde la conexión, se desconoce el estado de energía.</string>
+    <string name="history_rejected">El servidor rechazó la solicitud.</string>
     <string name="parity2_favorites">Comandos favoritos</string>
     <string name="parity2_favorites_hint">Hasta 20 por perfil. Seleccione para editar el borrador y luego inserte sin Enter. Una sola línea; no guarde secretos.</string>
     <string name="parity2_insert">Insertar sin Enter</string>

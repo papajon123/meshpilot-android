@@ -11,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -19,6 +21,11 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.Locale
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -73,13 +80,17 @@ class ParityUiTest {
         onToast: (String, String) -> Unit = { _, _ -> },
         onPower: (DevicePowerAction) -> Unit = {}, onHistory: () -> Unit = {},
         target: MeshDevice = device, current: Boolean = true, busy: Boolean = false,
+        history: Flow<DeviceHistory>? = null,
     ) {
         DeviceInspectorScreen(snapshot = null, services = emptyList(), processes = emptyList(), loading = false,
             error = null, availablePowerActions = setOf(DevicePowerAction.Sleep), canManageServices = false,
             onRefresh = {}, onLoadServices = {}, onLoadProcesses = {}, onPower = onPower,
             onServiceAction = { _, _ -> }, onBack = {}, device = target, devicesCurrent = current,
             pendingAction = if (busy) "pending" else null, canSendToast = ToastCommand.allowed(target, current),
-            onSendToast = onToast, onLoadHistory = onHistory, events = emptyList(), timelineError = true)
+            onSendToast = onToast, onLoadHistory = {
+                onHistory()
+                history ?: flowOf(DeviceHistory(HistorySection.Records(emptyList(), 0), HistorySection.Failed))
+            })
     }
 
     @Test fun securityRemainsVisibleWithoutSystemInfo() {
@@ -193,6 +204,96 @@ class ParityUiTest {
         compose.onNodeWithText("Access denied").assertIsDisplayed()
         compose.onNodeWithText(text(R.string.parity2_run_warning)).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.parity_fixes_run_warning)).assertIsDisplayed()
+    }
+
+    @Test fun historyReloadsWhenSwitchingComputers() {
+        val target = mutableStateOf(device)
+        val requests = mutableListOf<String>()
+        show {
+            val current = target.value
+            Inspector(target = current, onHistory = { requests += current.nodeId })
+        }
+        compose.onNodeWithTag(DeviceInspectorTestTags.tab(DeviceInspectorTab.History)).performScrollTo().performClick()
+        compose.runOnIdle { target.value = device.copy(nodeId = "node//second", name = "Second PC") }
+        compose.runOnIdle { assertEquals(listOf(device.nodeId, "node//second"), requests) }
+    }
+
+    @Test fun historyIgnoresOldDeviceRepliesAndKeepsEventsVisibleAcrossRefresh() {
+        fun records(name: String, power: HistorySection<PowerTransition>) = DeviceHistory(
+            HistorySection.Records(listOf(DeviceHistoryEvent(null, null, name)), 0), power)
+        val old = MutableStateFlow(records("First event", HistorySection.NoReply))
+        val next = MutableStateFlow(DeviceHistory())
+        val selection = mutableStateOf(device)
+        var requests = 0
+        show {
+            val replies = if (selection.value == device) old else next
+            Inspector(target = selection.value, history = replies, onHistory = { requests++ })
+        }
+        compose.onNodeWithTag(DeviceInspectorTestTags.tab(DeviceInspectorTab.History)).performScrollTo().performClick()
+        compose.onNodeWithText("First event").assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.runtime_error_timeout)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.parity_history_empty)).assertDoesNotExist()
+        compose.runOnIdle { selection.value = device.copy(nodeId = "node//second") }
+        compose.onNodeWithText("First event").assertDoesNotExist()
+        compose.runOnIdle {
+            old.value = records("Late event", HistorySection.Rejected)
+            next.value = records("Second event", HistorySection.Loading)
+        }
+        compose.onNodeWithText("Late event").assertDoesNotExist()
+        compose.onNodeWithText("Second event").assertIsDisplayed()
+        compose.runOnIdle { next.value = records("Second event", HistorySection.Rejected) }
+        compose.onNodeWithText(text(R.string.history_rejected)).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(2, requests) }
+        compose.onNodeWithTag(DeviceInspectorTestTags.Refresh).performClick()
+        compose.onNodeWithText("Second event").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(3, requests) }
+    }
+
+    @Test fun historyListsOnlyEffectiveChangesThroughTheReplyTime() {
+        val start = System.currentTimeMillis() - 180_000
+        val power = HistorySection.Records(listOf(
+            PowerTransition(start + 120_000, 1, 6),
+            PowerTransition(start + 30_000, 1, 1),
+            PowerTransition(start, 0, 1),
+        ), start + 60_000)
+        show { Inspector(history = flowOf(DeviceHistory(HistorySection.Records(emptyList(), start), power))) }
+        compose.onNodeWithTag(DeviceInspectorTestTags.tab(DeviceInspectorTab.History)).performScrollTo().performClick()
+        compose.onNodeWithTag("parity2_history_chart").assertExists()
+        val on = text(R.string.parity_power_on)
+        val change = "${text(R.string.parity_unknown)} → $on"
+        compose.onNodeWithTag(DeviceInspectorTestTags.ContentList).performScrollToNode(hasText(change))
+        compose.onNodeWithText(change).assertIsDisplayed()
+        compose.onNodeWithText("$on → $on").assertDoesNotExist()
+        compose.onNodeWithText("$on → ${text(R.string.parity_power_off)}").assertDoesNotExist()
+    }
+
+    @Test fun historyDayOpensLocalIntervalsIncludingRepeatedHourAndDisconnect() {
+        fun millis(time: String) = Instant.parse("2026-10-25T" + time + "Z").toEpochMilli()
+        val transitions = listOf(
+            PowerTransition(millis("00:00:00"), 0, 1),
+            PowerTransition(millis("00:57:00"), 1, 0),
+            PowerTransition(millis("01:00:00"), 0, 6),
+        )
+        show {
+            val rtl = LocalConfiguration.current.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
+            CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                androidx.compose.foundation.lazy.LazyColumn {
+                    item { PowerHistoryChart(transitions, millis("04:00:00"), millis("02:05:12"), ZoneId.of("Europe/Berlin")) }
+                }
+            }
+        }
+        compose.onNodeWithTag("parity2_history_chart").assertExists()
+        compose.onNodeWithTag("history_day_0").assertIsNotEnabled()
+        capture("power-chart")
+        compose.onNodeWithTag("history_day_6").performScrollTo().performClick()
+        compose.onNodeWithText(text(R.string.parity_power_on)).assertExists()
+        compose.onNodeWithTag("history_intervals").performScrollToNode(hasText(text(R.string.parity_power_off)))
+        compose.onNodeWithText("02:57:00 +02:00 –\n02:00:00 +01:00").assertExists()
+        compose.onNodeWithText("02:00:00 +01:00 –\n03:05:12 +01:00").assertExists()
+        compose.onNodeWithText(text(R.string.parity_power_off)).assertExists()
+        capture("power-intervals")
+        compose.onNodeWithText(text(R.string.common_action_close)).performClick()
+        compose.onNodeWithText(text(R.string.common_action_close)).assertDoesNotExist()
     }
 
     @Test fun historySeparatesEmptyEventsFromFailedPowerHistory() {

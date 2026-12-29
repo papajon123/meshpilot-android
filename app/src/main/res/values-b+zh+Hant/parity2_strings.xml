@@ -32,7 +32,8 @@
     <string name="parity2_output">命令輸出</string>
     <string name="parity2_output_note">最多 65536 個字元。輸出不代表成功；請驗證預期變更。</string>
     <string name="parity2_seven_days">最近 7 天</string>
-    <string name="parity2_history_note">回報的電源與連線歷史。空白表示未知，並非停機。下方最多顯示最近 100 次狀態轉換。</string>
+    <string name="parity2_history_note">點選日期可查看當地時間區間。連線中斷時，電源狀態不明。</string>
+    <string name="history_rejected">伺服器已拒絕此要求。</string>
     <string name="parity2_favorites">常用命令</string>
     <string name="parity2_favorites_hint">每個設定檔最多 20 條。選取後先編輯本機草稿，再插入且不傳送 Enter。僅限單行；請勿儲存機密資訊。</string>
     <string name="parity2_insert">插入但不傳送 Enter</string>
