@@ -24,6 +24,7 @@ import java.time.format.FormatStyle
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.management.DeviceHistory
 import ru.papajon.meshcentralmobile.management.HistorySection
+import ru.papajon.meshcentralmobile.management.PowerHistoryWindow
 import ru.papajon.meshcentralmobile.ui.theme.MeshTheme
 
 /** Rebase the calendar locally. Changing the clock must not start another server read. */
@@ -59,6 +60,9 @@ internal fun DeviceHistoryContent(history: DeviceHistory, modifier: Modifier) {
     }
     val timeline = history.power as? HistorySection.Records
     val now = remember(clock, timeline) { System.currentTimeMillis() }
+    val recent = remember(now, timeline) {
+        timeline?.let { PowerHistoryWindow.recentTransitions(it.items, now, it.receivedAtMillis) }.orEmpty()
+    }
     val events = history.events as? HistorySection.Records
     LazyColumn(modifier.testTag(DeviceInspectorTestTags.ContentList),
         contentPadding = PaddingValues(MeshTheme.spacing.lg), verticalArrangement = Arrangement.spacedBy(MeshTheme.spacing.sm)) {
@@ -77,7 +81,7 @@ internal fun DeviceHistoryContent(history: DeviceHistory, modifier: Modifier) {
         }
         item { Text(stringResource(R.string.parity_power_history), style = MaterialTheme.typography.titleMedium) }
         item { HistoryStatus(history.power) }
-        items(timeline?.items.orEmpty().take(100)) { transition ->
+        items(recent) { transition ->
             Column {
                 Text(dateTime.format(Instant.ofEpochMilli(transition.timeMillis)), style = MaterialTheme.typography.labelMedium)
                 Text("${powerLabel(transition.previous)} → ${powerLabel(transition.current)}")

@@ -6,6 +6,36 @@ import java.time.ZoneId
 import org.junit.Test
 
 class PowerHistoryWindowTest {
+    @Test fun simultaneousRoundTripsAreObservationsButNotChanges() {
+        val time = 1700000000000L
+        for (initial in listOf(0, 1)) {
+            val reply = org.json.JSONObject("""{"timeline":[$initial,1700000000,${1 - initial},0,$initial]}""")
+            val observations = DeviceHistoryParser.timeline(reply)
+            val end = time + 60_000
+            assertEquals(PowerInterval(time, end, initial), PowerHistoryWindow.intervals(observations, end).last())
+            assertTrue(PowerHistoryWindow.recentTransitions(observations, end, end).isEmpty())
+        }
+    }
+
+    @Test fun recentChangesUseTheSameInclusiveCutoffAsTheChart() {
+        val observations = DeviceHistoryParser.timeline(org.json.JSONObject("""{"timeline":[0,1700000000,1,120,6]}"""))
+        val time = 1700000000000L
+        val cutoff = time + 60_000
+        val later = time + 120_000
+        for ((now, received) in listOf(cutoff to later, later to cutoff)) {
+            assertEquals(PowerInterval(time, cutoff, 1),
+                PowerHistoryWindow.intervals(observations, now, receivedAtMillis = received).last())
+            assertEquals(listOf(PowerTransition(time, 0, 1)), PowerHistoryWindow.recentTransitions(observations, now, received))
+        }
+        assertEquals(observations, PowerHistoryWindow.recentTransitions(observations, later, later))
+    }
+
+    @Test fun excludedObservationsNeverUseUpTheHundredRecentRows() {
+        val changes = (100L downTo 0L).map { PowerTransition(it, 0, 1) }
+        val observations = listOf(PowerTransition(102, 1, 6), PowerTransition(101, 1, 1)) + changes
+        assertEquals(changes.take(100), PowerHistoryWindow.recentTransitions(observations, 101, 101))
+    }
+
     @Test fun clipsToSevenDaysAndKeepsUnobservedPastUnknown() {
         val now = 10 * PowerHistoryWindow.DAY
         val result = PowerHistoryWindow.intervals(listOf(PowerTransition(5 * PowerHistoryWindow.DAY, 0, 1), PowerTransition(9 * PowerHistoryWindow.DAY, 1, 6)), now, java.time.ZoneId.of("UTC"))

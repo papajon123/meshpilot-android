@@ -18,6 +18,19 @@ object PowerHistoryWindow {
         }
     }
 
+    /** Newest first, as returned by the parser. A tied observation can establish a state without changing it. */
+    fun recentTransitions(
+        transitions: List<PowerTransition>,
+        nowMillis: Long,
+        receivedAtMillis: Long,
+    ): List<PowerTransition> {
+        val end = minOf(nowMillis, receivedAtMillis)
+        return transitions.asSequence()
+            .filter { it.timeMillis <= end && it.previous != it.current }
+            .take(DeviceHistoryParser.TIMELINE_LIMIT)
+            .toList()
+    }
+
     /** Never extend the last observation beyond the reply, even after the local date changes. */
     fun intervals(
         transitions: List<PowerTransition>,
