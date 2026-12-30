@@ -49,13 +49,36 @@ The clipboard criteria below still apply. Windows, the slim package and
 minified cores remain outside this comparison.
 
 For `ordinary`, the job summary and `live-acceptance-report` JSON artifact give the actual server, agent and
-emulator/WebView versions, and the outcome of each of the seven ordinary acceptance cases in
-`LiveSessionAcceptanceTest` and `LiveWorkspaceAcceptanceTest`. All seven must finish and pass;
+emulator/WebView versions, and the outcome of each of the nine ordinary acceptance cases in
+`LiveSessionAcceptanceTest` and `LiveWorkspaceAcceptanceTest`. All nine must finish and pass;
 missing, skipped, duplicate, incomplete or failed cases fail the job. Preparation failures also
 fail the job, and tests not reached are explicitly marked not run. Raw logs and temporary
 credentials are not uploaded. The ordinary SFTP byte-transfer case is included; the separate
 `SftpLiveAcceptanceTest` filesystem denial/hazard scenarios, limited server rights and 2FA
 are outside the ordinary suite. Physical devices and live Windows hosts remain unverified.
+
+For [#89](https://github.com/papajon123/meshpilot-android/issues/89), the two upload safety
+cases use the queued controller API with a content URI and different original and copy bytes.
+On both Linux Agent and SFTP the open connection must return `files_exists` for the original
+and verify a 49,159-byte upload under a new name. The independent terminal waits for shell
+output and a successful command marker before either interruption test begins. SFTP holds
+the first real `uploadack` (16,380 bytes sent). Linux Agent holds the second (32,760 bytes
+sent) because a buffered writer can retain the tail of the first block. Both pauses leave
+at least one full block unsent. Within ten seconds the terminal must independently read
+all 16,380 bytes of block one and compare every visible byte against the expected prefix.
+A short, incorrect or oversized prefix fails. The test only interrupts a busy, connected
+transfer within 15 seconds of sending the held block, before the controller's 30-second
+idle deadline. Only an explicit test close can satisfy the disconnect check.
+
+Each disk probe also checks the exact size and SHA-256 of the original and, once uploaded,
+the completed copy. The report requires all four before/after pairs and directory cleanup.
+The after sample records absence or a verified prefix, which may grow when a writer closes.
+Deletion can be asynchronous. The structured probes contain fixed codes and bounded sizes
+(49,160 means at least that many bytes). Command text, paths, file hashes and terminal output
+stay out of the report. Cleanup is registered before directory creation. A fresh terminal
+checks the private ownership marker before unlinking listed files and verifying directory
+removal, even if the original command reply was lost. Unexpected entries fail cleanup.
+This does not test replacement, concurrent writers, physical network loss or atomic creation.
 
 Select **access** on 1.3.2 for eight separate `LiveAccessAcceptanceTest` cases instead.
 The same report rules apply. This exercises the Android client, controllers and action gates,
