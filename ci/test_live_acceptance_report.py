@@ -260,7 +260,7 @@ class ReportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as path:
             rows, success = collect(Path(path))
         self.assertFalse(success)
-        self.assertEqual(sum(len(row['tests']) for row in rows), 7)
+        self.assertEqual(sum(len(row['tests']) for row in rows), 9)
 
     def test_nonzero_adb_exit_fails_even_if_all_methods_pass(self):
         with tempfile.TemporaryDirectory() as path:
@@ -271,9 +271,30 @@ class ReportTest(unittest.TestCase):
                 (directory / f'instrument-{label}.txt').write_text(raw + 'INSTRUMENTATION_CODE: -1\n')
                 commands.append(f'{label} {cls} {124 if label == "session" else 0} 10')
             (directory / 'classes.txt').write_text('\n'.join(commands))
+            session = directory / 'instrument-session.txt'
+            passed = session.read_text()
+            for protocol, method in [('AgentFiles', 'agentPreservesOriginalDuringSeparateUploads'),
+                                     ('SshFiles', 'sftpPreservesOriginalDuringSeparateUploads')]:
+                start = self.event(method, 1)
+                observations = ''.join(
+                    f'INSTRUMENTATION_STATUS: meshpilotUpload={protocol} {action} {left}\nINSTRUMENTATION_STATUS_CODE: 2\n'
+                    for action, left in [('cancel', 'absent'), ('disconnect', '16380')])
+                passed = passed.replace(start, start + observations)
+            session.write_text(passed)
             rows, success = collect(directory)
             self.assertFalse(success)
             self.assertFalse(rows[0]['commandSucceeded'])
             (directory / 'classes.txt').write_text('\n'.join(commands).replace('124', '0'))
-            _, success = collect(directory)
+            rows, success = collect(directory)
             self.assertTrue(success)
+            self.assertEqual(rows[0]['uploadResidues']['AgentFiles'], {'cancel': 'absent', 'disconnect': '16380'})
+            session.write_text(passed.replace('AgentFiles cancel absent', 'SshFiles cancel absent'))
+            self.assertFalse(collect(directory)[1])
+            session.write_text(passed.replace(
+                'INSTRUMENTATION_STATUS: meshpilotUpload=AgentFiles cancel absent\nINSTRUMENTATION_STATUS_CODE: 2\n', ''))
+            self.assertFalse(collect(directory)[1])
+            for bad in ['16380 private-data', '49159', 'absent\nINSTRUMENTATION_STATUS: meshpilotUpload=AgentFiles cancel absent']:
+                session.write_text(passed.replace('absent', bad, 1))
+                rows, success = collect(directory)
+                self.assertFalse(success)
+                self.assertNotIn('private-data', json.dumps(rows))

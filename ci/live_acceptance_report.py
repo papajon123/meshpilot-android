@@ -11,12 +11,17 @@ from pathlib import Path
 import re
 
 PREFIX = 'ru.papajon.meshcentralmobile.'
+UPLOAD_CASES = {
+    'agentPreservesOriginalDuringSeparateUploads': 'AgentFiles',
+    'sftpPreservesOriginalDuringSeparateUploads': 'SshFiles',
+}
 EXPECTED = {
     'session': (PREFIX + 'mesh.session.LiveSessionAcceptanceTest', (
         'agentTerminalExecutesUniqueMarker',
         'sshTerminalAuthenticatesWithoutSavingAndWaitsForShell',
         'agentFilesBrowseUploadAndDownloadBytes',
         'sftpMarkerEmptyExactBlockAndUploadReadback',
+        *UPLOAD_CASES,
     )),
     'workspace': (PREFIX + 'workspace.LiveWorkspaceAcceptanceTest', (
         'twoSlotsSurviveNavigationCapacityAndScopeChanges',
@@ -52,7 +57,8 @@ WORKSPACE_READINESS = re.compile(
 )
 
 
-def parse(output, class_name, methods):
+def parse(output, class_name, methods, residues=None):
+    active = None
     fields = {}
     starts = Counter()
     results = {name: [] for name in methods}
@@ -61,7 +67,9 @@ def parse(output, class_name, methods):
     for line in output.splitlines():
         if line.startswith('INSTRUMENTATION_STATUS: '):
             key, sep, value = line.removeprefix('INSTRUMENTATION_STATUS: ').partition('=')
-            if sep and key in ('class', 'test'):
+            if sep and key in ('class', 'test', 'meshpilotUpload'):
+                if key == 'meshpilotUpload' and key in fields:
+                    invalid = True
                 fields[key] = value
         elif line.startswith('INSTRUMENTATION_STATUS_CODE: '):
             try:
@@ -71,11 +79,20 @@ def parse(output, class_name, methods):
                 fields.clear()
                 continue
             name = fields.get('test')
-            if fields.get('class') != class_name or name not in results:
+            if 'meshpilotUpload' in fields:
+                match = re.fullmatch(r'(AgentFiles|SshFiles) (cancel|disconnect) (absent|16380)', fields['meshpilotUpload'])
+                if (code != 2 or len(fields) != 1 or residues is None or not match or
+                        match[1] != active or match[2] in residues.get(active, {})):
+                    invalid = True
+                else:
+                    residues.setdefault(active, {})[match[2]] = match[3]
+            elif fields.get('class') != class_name or name not in results:
                 invalid = True
             elif code == 1:
+                active = UPLOAD_CASES.get(name)
                 starts[name] += 1
             elif code in TERMINAL:
+                active = None
                 results[name].append(TERMINAL[code])
             else:
                 invalid = True
@@ -196,7 +213,8 @@ def collect(directory, expected=EXPECTED):
             raw = (directory / f'instrument-{label}.txt').read_text(errors='replace')
         except OSError:
             raw = ''
-        statuses, ended = parse(raw, class_name, methods)
+        residues = {}
+        statuses, ended = parse(raw, class_name, methods, residues if label == 'session' else None)
         entries = [line.split() for line in class_lines if line.split()[:1] == [label]]
         command_ok = len(entries) == 1 and len(entries[0]) == 4 and entries[0][1:3] == [class_name, '0']
         duration = None
@@ -204,9 +222,11 @@ def collect(directory, expected=EXPECTED):
             duration = int(entries[0][3])
         complete &= ended and command_ok and all(status == 'passed' for status in statuses.values())
         details, readiness = failure_details(raw, class_name, methods)
+        if label == 'session':
+            complete &= all(len(residues.get(protocol, {})) == 2 for protocol in UPLOAD_CASES.values())
         rows.append({'class': class_name, 'durationSeconds': duration, 'commandSucceeded': command_ok,
                      'instrumentationFinished': ended, 'tests': statuses,
-                     'failureDetails': details, 'readinessDetails': readiness})
+                     'failureDetails': details, 'readinessDetails': readiness, 'uploadResidues': residues})
     return rows, complete and len(class_lines) == len(expected)
 
 
@@ -285,6 +305,11 @@ def main():
     if access:
         lines += ['', 'Control client and action gates only. No UI, notification delivery, physical devices or ordinary suite.', '']
     else:
+        lines += ['', '### Interrupted copies before test cleanup', '',
+                  '| Protocol | After cancellation (bytes) | After disconnect (bytes) |', '|---|---|---|']
+        for protocol in UPLOAD_CASES.values():
+            values = next((row['uploadResidues'][protocol] for row in rows if protocol in row['uploadResidues']), {})
+            lines.append(f"| {protocol} | {values.get('cancel', 'unknown')} | {values.get('disconnect', 'unknown')} |")
         lines += ['', 'Excluded: SFTP denial/hazard scenarios, limited server rights, 2FA, real computers and physical phones.', '']
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps({'success': success, 'versions': versions, 'classes': rows, 'counts': dict(counts)}, indent=2) + '\n')

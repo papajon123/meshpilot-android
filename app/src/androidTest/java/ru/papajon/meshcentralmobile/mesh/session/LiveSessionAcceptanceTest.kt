@@ -3,7 +3,9 @@ package ru.papajon.meshcentralmobile.mesh.session
 import android.content.Context
 import android.content.ContextWrapper
 import android.net.Uri
+import android.os.Bundle
 import android.util.Base64
+import androidx.core.content.FileProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.security.MessageDigest
@@ -13,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -34,9 +37,11 @@ import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
 import ru.papajon.meshcentralmobile.mesh.MeshDevice
+import ru.papajon.meshcentralmobile.mesh.files.AgentFilesProtocol
 import ru.papajon.meshcentralmobile.mesh.files.FilesController
 import ru.papajon.meshcentralmobile.model.ProfileCatalog
 import ru.papajon.meshcentralmobile.security.SecureVault
+import ru.papajon.meshcentralmobile.transfer.TransferOutcome
 
 /**
  * Explicit opt-in only: -e liveFixture http://10.0.2.2:19857/fixture.
@@ -129,9 +134,9 @@ class LiveSessionAcceptanceTest {
                 client.close()
                 vault.clearCredentials()
                 scope.cancel()
+                localFiles.forEach { it.delete() }
             }
         }
-        localFiles.forEach { it.delete() }
     }
 
     @Test fun agentTerminalExecutesUniqueMarker() = safeRun {
@@ -152,6 +157,145 @@ class LiveSessionAcceptanceTest {
         exerciseFiles(sftp = true)
     }
 
+    @Test fun agentPreservesOriginalDuringSeparateUploads() = safeRun {
+        exerciseUploadSafety(RelayProtocol.AgentFiles, RelayProtocol.AgentTerminal)
+    }
+
+    @Test fun sftpPreservesOriginalDuringSeparateUploads() = safeRun {
+        exerciseUploadSafety(RelayProtocol.SshFiles, RelayProtocol.SshTerminal)
+    }
+
+    private suspend fun exerciseUploadSafety(fileProtocol: RelayProtocol, terminal: RelayProtocol) {
+        val originalName = "original.bin"
+        val copyName = "complete.bin"
+        val interruptions = listOf("cancel", "disconnect")
+        val names = listOf(originalName, copyName) + interruptions.map { "$it.bin" }
+        val paths = fixturePaths(names)
+        val original = "original fixture contents\n".toByteArray()
+        val payload = ByteArray(3 * AgentFilesProtocol.CHUNK_SIZE + 19) { (it % 251).toByte() }
+        val prefix = payload.copyOf(AgentFilesProtocol.CHUNK_SIZE)
+        val source = File.createTempFile("live-copy-", ".bin", File(context.cacheDir, "updates").apply { mkdirs() })
+        localFiles += source
+        source.writeBytes(payload)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", source)
+
+        stage = "$fileProtocol reserve upload safety directory"
+        reserveDirectory(terminal, paths + "\n" + """
+            for path in files:
+                path.unlink(missing_ok=True)
+            root.rmdir()
+            if root.exists():
+                raise RuntimeError()
+        """.trimIndent())
+        stage = "$fileProtocol seed original"
+        runPython(terminal, paths + "\nfiles[0].write_bytes(base64.b64decode('${base64(original)}'))")
+        val verifyOriginal = paths + "\n" + """
+            import hashlib
+            def verify(path, size, digest):
+                if path.is_symlink() or path.stat().st_size != size or hashlib.sha256(path.read_bytes()).digest() != base64.b64decode(digest):
+                    raise ValueError()
+            verify(files[0], ${original.size}, '${base64(sha256(original))}')
+        """.trimIndent()
+        val gate = LiveUploadGate(create(fileProtocol))
+        val files = openFiles(gate)
+        assertTrue("Original missing from live listing", files.state.value.entries.any { it.name == originalName })
+        stage = "$fileProtocol refuse occupied name on open connection"
+        check(gate.state.value.phase == RelayPhase.Connected && files.state.value.connected)
+        val conflict = withTimeout(45_000) { files.uploadQueued(uri, originalName, testDirectory) }
+        assertTrue("Expected occupied name refusal", conflict == TransferOutcome.Failed(UiText.resource(R.string.files_exists)))
+        assertTrue("Connection ended during conflict", gate.state.value.phase == RelayPhase.Connected && files.state.value.connected)
+        runPython(terminal, verifyOriginal)
+
+        stage = "$fileProtocol verify distinct copy and original"
+        val success = withTimeout(90_000) { files.uploadQueued(uri, copyName, testDirectory) }
+        assertTrue("Separate copy did not pass readback", success == TransferOutcome.Success(payload.size.toLong()))
+        val verifyBoth = verifyOriginal + "\nverify(files[1], ${payload.size}, '${base64(sha256(payload))}')"
+        runPython(terminal, verifyBoth)
+
+        for (action in interruptions) {
+            val disconnect = action == "disconnect"
+            val pause = LiveUploadGate.Pause("$action.bin")
+            val index = names.indexOf(pause.name)
+            gate.pause = pause
+            val verifyPrefix = "verify(files[$index], ${prefix.size}, '${base64(sha256(prefix))}')"
+            stage = "$fileProtocol await acknowledged partial write"
+            val result = withTimeout(60_000) {
+                val upload = async { files.uploadQueued(uri, pause.name, testDirectory) }
+                try {
+                    pause.acknowledged.await()
+                    stage = "$fileProtocol verify partial write on disk"
+                    runPython(terminal, "$verifyBoth\n$verifyPrefix")
+                    assertTrue("File relay ended before interruption",
+                        files.state.value.busy && files.state.value.connected && gate.state.value.phase == RelayPhase.Connected)
+                    if (disconnect) {
+                        stage = "$fileProtocol disconnect during write"
+                        gate.close()
+                    } else {
+                        stage = "$fileProtocol cancel during write"
+                        files.cancel()
+                        pause.cancelSent.await()
+                    }
+                    upload.await()
+                } finally {
+                    if (!upload.isCompleted) gate.close()
+                }
+            }
+            gate.pause = null
+            stage = "$fileProtocol inspect original and interrupted copy"
+            val residue = runPython(terminal, verifyBoth + "\n" + """
+                if files[$index].is_symlink():
+                    raise ValueError()
+                try:
+                    $verifyPrefix
+                except FileNotFoundError:
+                    print('MC_LEFT=absent')
+                else:
+                    print('MC_LEFT=${prefix.size}')
+            """.trimIndent())
+            InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
+                putString("meshpilotUpload", "$fileProtocol $action ${requireNotNull(residue)}")
+            })
+            if (disconnect) {
+                val reason = if (fileProtocol == RelayProtocol.SshFiles) R.string.files_sftp_unverified else R.string.files_partial
+                assertTrue("Expected interrupted transfer after relay closure",
+                    result == TransferOutcome.Failed(UiText.resource(reason)) && !files.state.value.connected)
+            } else {
+                assertTrue("Expected acknowledged cancellation on open connection",
+                    result == TransferOutcome.Cancelled(partialRemote = true) && files.state.value.connected &&
+                        files.state.value.message == UiText.resource(R.string.files_change_unverified))
+            }
+        }
+    }
+
+    private fun base64(data: ByteArray) = Base64.encodeToString(data, Base64.NO_WRAP)
+
+    private suspend fun reserveDirectory(terminalProtocol: RelayProtocol, cleanup: String) {
+        runPython(terminalProtocol, """
+            import pathlib
+            parent = pathlib.Path('$TEST_DIRECTORY')
+            if parent.resolve(strict=True) != parent:
+                raise ValueError()
+            pathlib.Path('$testDirectory').mkdir(mode=0o700)
+        """.trimIndent())
+        remoteCleanup = terminalProtocol to cleanup
+    }
+
+    private suspend fun openFiles(connection: RelayConnection): FilesController {
+        val fileProtocol = connection.protocol
+        val files = FilesController(connection, scope, context).also { controllers += it; diagnosticFiles = it }
+        files.connect()
+        if (fileProtocol == RelayProtocol.SshFiles) {
+            stage = "SFTP authentication request"
+            withTimeout(45_000) { files.state.first { it.authRequired } }
+            files.authenticatePassword(fixture.sshUsername, fixture.sshPassword)
+        }
+        stage = "$fileProtocol initial directory"
+        withTimeout(45_000) { files.state.first { it.connected && !it.busy } }
+        files.browse(testDirectory)
+        withTimeout(45_000) { files.state.first { it.connected && !it.busy && it.path == testDirectory } }
+        return files
+    }
+
     private suspend fun exerciseFiles(sftp: Boolean) {
         val terminalProtocol = if (sftp) RelayProtocol.SshTerminal else RelayProtocol.AgentTerminal
         val fileProtocol = if (sftp) RelayProtocol.SshFiles else RelayProtocol.AgentFiles
@@ -165,14 +309,7 @@ class LiveSessionAcceptanceTest {
         val markerBytes = "isolated Android fixture marker\n".toByteArray(Charsets.UTF_8)
         val marker64 = Base64.encodeToString(markerBytes, Base64.NO_WRAP)
         stage = "$fileProtocol reserve a private fixture directory"
-        runPython(terminalProtocol, """
-            import pathlib
-            parent = pathlib.Path('$TEST_DIRECTORY')
-            if parent.resolve(strict=True) != parent:
-                raise ValueError()
-            pathlib.Path('$testDirectory').mkdir(mode=0o700)
-        """.trimIndent())
-        remoteCleanup = terminalProtocol to cleanupScript(paths)
+        reserveDirectory(terminalProtocol, cleanupScript(paths))
         stage = "$fileProtocol seed owned fixture files"
         runPython(terminalProtocol, paths + "\n" + """
             marker, empty, exact, upload, probe = files
@@ -182,18 +319,7 @@ class LiveSessionAcceptanceTest {
             probe.touch(exist_ok=False)
         """.trimIndent())
 
-        val connection = create(fileProtocol)
-        val files = FilesController(connection, scope, context).also { controllers += it; diagnosticFiles = it }
-        files.connect()
-        if (sftp) {
-            stage = "SFTP authentication request"
-            await { files.state.value.authRequired }
-            files.authenticatePassword(fixture.sshUsername, fixture.sshPassword)
-        }
-        stage = "$fileProtocol initial directory"
-        await { files.state.value.connected && !files.state.value.busy }
-        files.browse(testDirectory)
-        await { files.state.value.connected && !files.state.value.busy && files.state.value.path == testDirectory }
+        val files = openFiles(create(fileProtocol))
         assertTrue("Owned marker missing from live directory response", files.state.value.entries.any { it.name == markerName })
 
         downloadAndCheck(files, markerName, markerBytes, "$fileProtocol marker download")
@@ -283,7 +409,7 @@ class LiveSessionAcceptanceTest {
         return client.createRelayConnection(device, protocol, JSONObject().put("cols", 80).put("rows", 24)).also { connections += it }
     }
 
-    private suspend fun runPython(protocol: RelayProtocol, script: String) {
+    private suspend fun runPython(protocol: RelayProtocol, script: String): String? {
         val relay = create(protocol)
         val frames = Channel<RelayFrame>(16)
         val reader: Job = scope.launch {
@@ -329,13 +455,14 @@ class LiveSessionAcceptanceTest {
                 "&& printf 'MC_ANDROID_%s\\n' '$markerId' || printf 'MC_FAILED_%s\\n' '$markerId'\r"
             val accepted = if (protocol == RelayProtocol.SshTerminal) relay.sendText("~$command") else relay.sendBinary(command.toByteArray(Charsets.UTF_8))
             assertTrue("Terminal command was not accepted by the socket", accepted)
-            withTimeout(30_000) {
+            return withTimeout(30_000) {
                 val output = StringBuilder()
                 while (!output.contains(marker)) {
                     output.append(text(frames.receive()))
                     check(!output.contains(failed))
                     assertTrue("Fixture terminal exceeded output bound", output.length <= 65_536)
                 }
+                Regex("""MC_LEFT=(absent|[0-9]{1,5})\r*\n""").find(output)?.groupValues?.get(1)
             }
         } finally {
             relay.close()

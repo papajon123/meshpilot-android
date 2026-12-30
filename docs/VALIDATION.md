@@ -49,13 +49,25 @@ The clipboard criteria below still apply. Windows, the slim package and
 minified cores remain outside this comparison.
 
 For `ordinary`, the job summary and `live-acceptance-report` JSON artifact give the actual server, agent and
-emulator/WebView versions, and the outcome of each of the seven ordinary acceptance cases in
-`LiveSessionAcceptanceTest` and `LiveWorkspaceAcceptanceTest`. All seven must finish and pass;
+emulator/WebView versions, and the outcome of each of the nine ordinary acceptance cases in
+`LiveSessionAcceptanceTest` and `LiveWorkspaceAcceptanceTest`. All nine must finish and pass;
 missing, skipped, duplicate, incomplete or failed cases fail the job. Preparation failures also
 fail the job, and tests not reached are explicitly marked not run. Raw logs and temporary
 credentials are not uploaded. The ordinary SFTP byte-transfer case is included; the separate
 `SftpLiveAcceptanceTest` filesystem denial/hazard scenarios, limited server rights and 2FA
 are outside the ordinary suite. Physical devices and live Windows hosts remain unverified.
+
+For [#89](https://github.com/papajon123/meshpilot-android/issues/89), the two upload safety
+cases use the queued controller API with a content URI and different original and copy bytes.
+On both Linux Agent and SFTP the open connection must return `files_exists` for the original
+and verify a 49,159-byte upload under a new name. For two more names, the test holds the first
+real `uploadack` before the controller can send the next block. An independent terminal checks
+the 16,380-byte prefix on disk before the test calls cancel or closes its own file relay.
+The terminal checks size and SHA-256 of the original and the completed copy throughout.
+The report requires four observations before cleanup, each either `absent` or the verified
+prefix length. These are snapshots, since deletion may be asynchronous. Teardown unlinks
+only the four named paths and verifies removal of the private directory even on test failure.
+This does not test replacement, concurrent writers, physical network loss or atomic creation.
 
 Select **access** on 1.3.2 for eight separate `LiveAccessAcceptanceTest` cases instead.
 The same report rules apply. This exercises the Android client, controllers and action gates,
