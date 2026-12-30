@@ -273,13 +273,24 @@ class ReportTest(unittest.TestCase):
             (directory / 'classes.txt').write_text('\n'.join(commands))
             session = directory / 'instrument-session.txt'
             passed = session.read_text()
-            for protocol, method in [('AgentFiles', 'agentPreservesOriginalDuringSeparateUploads'),
-                                     ('SshFiles', 'sftpPreservesOriginalDuringSeparateUploads')]:
+            def event(value):
+                return f'INSTRUMENTATION_STATUS: meshpilotProbe={value}\nINSTRUMENTATION_STATUS_CODE: 2\n'
+
+            cleanup = event('cleanup cleanup directory removed 0 none unknown ready')
+            for method in self.methods[2:4]:
                 start = self.event(method, 1)
-                observations = ''.join(
-                    f'INSTRUMENTATION_STATUS: meshpilotUpload={protocol} {action} {left}\nINSTRUMENTATION_STATUS_CODE: 2\n'
-                    for action, left in [('cancel', 'absent'), ('disconnect', '16380')])
-                passed = passed.replace(start, start + observations)
+                passed = passed.replace(start, start + cleanup)
+            for sent, method in [(32760, 'agentPreservesOriginalDuringSeparateUploads'),
+                                 (16380, 'sftpPreservesOriginalDuringSeparateUploads')]:
+                start = self.event(method, 1)
+                observations = event('conflict setup original ok 0 26 unknown ready')
+                observations += event('copy setup complete ok 0 49159 unknown ready')
+                visible = 28672 if sent == 32760 else sent
+                for action in ('cancel', 'disconnect'):
+                    observations += event(f'{action} before partial ok {sent} {visible} match ready')
+                    observations += event(f'{action} after partial absent {sent} none unknown ready' if action == 'cancel'
+                                          else f'{action} after partial ok {sent} {sent} match ready')
+                passed = passed.replace(start, start + observations + cleanup)
             session.write_text(passed)
             rows, success = collect(directory)
             self.assertFalse(success)
@@ -287,14 +298,31 @@ class ReportTest(unittest.TestCase):
             (directory / 'classes.txt').write_text('\n'.join(commands).replace('124', '0'))
             rows, success = collect(directory)
             self.assertTrue(success)
-            self.assertEqual(rows[0]['uploadResidues']['AgentFiles'], {'cancel': 'absent', 'disconnect': '16380'})
-            session.write_text(passed.replace('AgentFiles cancel absent', 'SshFiles cancel absent'))
-            self.assertFalse(collect(directory)[1])
-            session.write_text(passed.replace(
-                'INSTRUMENTATION_STATUS: meshpilotUpload=AgentFiles cancel absent\nINSTRUMENTATION_STATUS_CODE: 2\n', ''))
-            self.assertFalse(collect(directory)[1])
-            for bad in ['16380 private-data', '49159', 'absent\nINSTRUMENTATION_STATUS: meshpilotUpload=AgentFiles cancel absent']:
-                session.write_text(passed.replace('absent', bad, 1))
+            self.assertEqual(rows[0]['uploadResidues']['AgentFiles'], {'cancel': 'absent', 'disconnect': '32760'})
+            before = event('cancel before partial ok 32760 28672 match ready')
+            for bad in ['', before * 2, before.replace('32760', '16380'), before.replace('match', 'mismatch'),
+                        before.replace('28672', '12288'), before.replace('28672', '32761'),
+                        before.replace('ready', 'ready private-data'), before.replace('partial', 'private-data'),
+                        before.replace('28672', '99999'), before.replace('ok', 'missing')]:
+                session.write_text(passed.replace(before, bad))
                 rows, success = collect(directory)
                 self.assertFalse(success)
                 self.assertNotIn('private-data', json.dumps(rows))
+            session.write_text(passed.replace(cleanup, '', 1))
+            self.assertFalse(collect(directory)[1])
+
+    def test_bounded_failure_probes(self):
+        for value in ('terminal setup terminal timeout 0 none unknown output',
+                      'reserve setup terminal command 0 none unknown marker',
+                      'disconnect before partial short 32760 12288 match ready',
+                      'cancel before partial content 32760 16380 mismatch ready',
+                      'cancel before partial missing 32760 none unknown ready',
+                      'cancel interrupt controller timeout 32760 none unknown ready'):
+            name = self.methods[-2]
+            probes = {}
+            raw = self.event(name, 1) + f'INSTRUMENTATION_STATUS: meshpilotProbe={value}\n'
+            raw += 'INSTRUMENTATION_STATUS_CODE: 2\n' + self.event(name, -2) + 'INSTRUMENTATION_CODE: -1\n'
+            statuses, ended = parse(raw, self.cls, self.methods, probes)
+            self.assertTrue(ended)
+            self.assertEqual(statuses[name], 'failed')
+            self.assertEqual(probes[name][0]['reason'], value.split()[3])

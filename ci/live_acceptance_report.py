@@ -57,7 +57,66 @@ WORKSPACE_READINESS = re.compile(
 )
 
 
-def parse(output, class_name, methods, residues=None):
+PROBE = re.compile(
+    r'(?P<action>terminal|reserve|seed|conflict|copy|cancel|disconnect|cleanup) '
+    r'(?P<moment>setup|ack|before|interrupt|after|cleanup) '
+    r'(?P<target>original|complete|partial|directory|terminal|controller) '
+    r'(?P<reason>ok|absent|type|long|io|missing|changed|short|digest|content|removed|timeout|command|closed|failed) '
+    r'(?P<sent>0|16380|32760) (?P<visible>none|0|[1-9][0-9]{0,4}) '
+    r'(?P<prefix>match|mismatch|unknown) (?P<phase>idle|connect|auth|output|ready|send|marker)'
+)
+
+
+def probe_record(value):
+    match = PROBE.fullmatch(value)
+    if not match:
+        return None
+    record = match.groupdict()
+    record['sent'] = int(record['sent'])
+    visible = None if record['visible'] == 'none' else int(record['visible'])
+    if visible is not None and visible > 49160:
+        return None
+    record['visible'] = visible
+    return record
+
+
+def valid_partial(protocol, sample):
+    sent = 32760 if protocol == 'AgentFiles' else 16380
+    if sample['sent'] != sent or sample['target'] != 'partial' or sample['phase'] != 'ready':
+        return False
+    if sample['moment'] == 'after' and sample['reason'] == 'absent':
+        return sample['visible'] is None and sample['prefix'] == 'unknown'
+    return (sample['reason'] == 'ok' and sample['prefix'] == 'match'
+            and sample['visible'] is not None and 16380 <= sample['visible'] <= sent)
+
+
+def upload_evidence(probes):
+    residues = {}
+    complete = True
+    cleanup = probe_record('cleanup cleanup directory removed 0 none unknown ready')
+    for method in EXPECTED['session'][1]:
+        samples = probes.get(method, [])
+        protocol = UPLOAD_CASES.get(method)
+        if not protocol:
+            complete &= samples == ([cleanup] if method in EXPECTED['session'][1][2:4] else [])
+            continue
+        required = [probe_record('conflict setup original ok 0 26 unknown ready'),
+                    probe_record('copy setup complete ok 0 49159 unknown ready')]
+        for action in ('cancel', 'disconnect'):
+            for moment in ('before', 'after'):
+                found = [s for s in samples if s['action'] == action and s['moment'] == moment]
+                if len(found) != 1 or not valid_partial(protocol, found[0]):
+                    complete = False
+                    continue
+                sample = found[0]
+                required.append(sample)
+                if moment == 'after':
+                    residues.setdefault(protocol, {})[action] = str(sample['visible']) if sample['visible'] else 'absent'
+        complete &= samples == required + [cleanup]
+    return residues, complete
+
+
+def parse(output, class_name, methods, probes=None):
     active = None
     fields = {}
     starts = Counter()
@@ -67,8 +126,8 @@ def parse(output, class_name, methods, residues=None):
     for line in output.splitlines():
         if line.startswith('INSTRUMENTATION_STATUS: '):
             key, sep, value = line.removeprefix('INSTRUMENTATION_STATUS: ').partition('=')
-            if sep and key in ('class', 'test', 'meshpilotUpload'):
-                if key == 'meshpilotUpload' and key in fields:
+            if sep and key in ('class', 'test', 'meshpilotProbe'):
+                if key == 'meshpilotProbe' and key in fields:
                     invalid = True
                 fields[key] = value
         elif line.startswith('INSTRUMENTATION_STATUS_CODE: '):
@@ -79,19 +138,23 @@ def parse(output, class_name, methods, residues=None):
                 fields.clear()
                 continue
             name = fields.get('test')
-            if 'meshpilotUpload' in fields:
-                match = re.fullmatch(r'(AgentFiles|SshFiles) (cancel|disconnect) (absent|16380)', fields['meshpilotUpload'])
-                if (code != 2 or len(fields) != 1 or residues is None or not match or
-                        match[1] != active or match[2] in residues.get(active, {})):
+            if 'meshpilotProbe' in fields:
+                sample = probe_record(fields['meshpilotProbe'])
+                if (code != 2 or len(fields) != 1 or probes is None or sample is None or active is None
+                        or len(probes.get(active, [])) >= 9):
                     invalid = True
                 else:
-                    residues.setdefault(active, {})[match[2]] = match[3]
+                    probes.setdefault(active, []).append(sample)
             elif fields.get('class') != class_name or name not in results:
                 invalid = True
             elif code == 1:
-                active = UPLOAD_CASES.get(name)
+                if active is not None:
+                    invalid = True
+                active = name
                 starts[name] += 1
             elif code in TERMINAL:
+                if active is not None and name != active:
+                    invalid = True
                 active = None
                 results[name].append(TERMINAL[code])
             else:
@@ -186,7 +249,9 @@ def failure_details(output, class_name, methods):
                             readiness[name] = evidence
                 else:
                     wrapped = re.fullmatch(r'java\.lang\.AssertionError: Live (?:fixture step failed:|workspace failed at) (.+?) \(([A-Za-z][A-Za-z0-9]{0,60})(?:[;)].*)?', stack)
-                    if wrapped and wrapped.group(1) in safe_stages:
+                    if (wrapped and wrapped.group(1) in safe_stages and wrapped.group(2) in
+                            {'timeout', 'command', 'closed', 'failed', 'TimeoutCancellationException',
+                             'IllegalStateException', 'IllegalArgumentException', 'IOException'}):
                         detail = wrapped.group(1) + ' (' + wrapped.group(2) + ')'
                     else:
                         for assertion in sorted(assertions, key=len, reverse=True):
@@ -214,7 +279,8 @@ def collect(directory, expected=EXPECTED):
         except OSError:
             raw = ''
         residues = {}
-        statuses, ended = parse(raw, class_name, methods, residues if label == 'session' else None)
+        probes = {}
+        statuses, ended = parse(raw, class_name, methods, probes if label == 'session' else None)
         entries = [line.split() for line in class_lines if line.split()[:1] == [label]]
         command_ok = len(entries) == 1 and len(entries[0]) == 4 and entries[0][1:3] == [class_name, '0']
         duration = None
@@ -223,10 +289,11 @@ def collect(directory, expected=EXPECTED):
         complete &= ended and command_ok and all(status == 'passed' for status in statuses.values())
         details, readiness = failure_details(raw, class_name, methods)
         if label == 'session':
-            complete &= all(len(residues.get(protocol, {})) == 2 for protocol in UPLOAD_CASES.values())
+            residues, verified = upload_evidence(probes)
+            complete &= verified
         rows.append({'class': class_name, 'durationSeconds': duration, 'commandSucceeded': command_ok,
                      'instrumentationFinished': ended, 'tests': statuses,
-                     'failureDetails': details, 'readinessDetails': readiness, 'uploadResidues': residues})
+                     'failureDetails': details, 'readinessDetails': readiness, 'uploadResidues': residues, 'sessionProbes': probes})
     return rows, complete and len(class_lines) == len(expected)
 
 
@@ -305,6 +372,14 @@ def main():
     if access:
         lines += ['', 'Control client and action gates only. No UI, notification delivery, physical devices or ordinary suite.', '']
     else:
+        lines += ['', '### Session checks', '',
+                  '| Test | Action | Step | Object | Result | Sent | Visible | Prefix | Shell |',
+                  '|---|---|---|---|---|---|---|---|---|']
+        for row in rows:
+            for method, samples in row['sessionProbes'].items():
+                for sample in samples:
+                    values = [str(value) if value is not None else '—' for value in sample.values()]
+                    lines.append('| ' + ' | '.join([method, *values]) + ' |')
         lines += ['', '### Interrupted copies before test cleanup', '',
                   '| Protocol | After cancellation (bytes) | After disconnect (bytes) |', '|---|---|---|']
         for protocol in UPLOAD_CASES.values():

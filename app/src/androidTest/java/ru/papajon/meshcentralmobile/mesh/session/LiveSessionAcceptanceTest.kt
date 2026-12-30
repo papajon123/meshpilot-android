@@ -13,14 +13,13 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
@@ -60,7 +59,15 @@ class LiveSessionAcceptanceTest {
     private var remoteCleanup: Pair<RelayProtocol, String>? = null
     private val connections = mutableListOf<RelayConnection>()
     private val controllers = mutableListOf<FilesController>()
-    private var diagnosticFiles: FilesController? = null
+    private val owner = UUID.randomUUID().toString()
+    private val disk by lazy {
+        InstrumentationRegistry.getInstrumentation().context.assets.open("live_disk.py").bufferedReader().use { it.readText() }
+    }
+    private var terminal: LiveTerminal? = null
+    private var probeRequired = false
+    private var action = "terminal"
+    private var moment = "setup"
+    private var pause: LiveUploadGate.Pause? = null
     private var stage = "bootstrap"
 
     // No data class: avoid a generated toString containing fixture credentials.
@@ -122,14 +129,21 @@ class LiveSessionAcceptanceTest {
         if (::client.isInitialized) {
             try {
                 controllers.forEach { it.close() }
+                terminal?.close()
+                terminal = null
                 connections.forEach { it.close() }
                 remoteCleanup?.let { (protocol, script) ->
                     safeRun {
                         stage = "remove fixture files and verify no leftovers"
-                        runPython(protocol, script)
+                        action = "cleanup"
+                        moment = "cleanup"
+                        pause = null
+                        runPython(protocol, script + "\ncleanup(root, owner, files, ${if (probeRequired) "True" else "False"})")
+                        observe("directory", "removed")
                     }
                 }
             } finally {
+                terminal?.close()
                 client.logout(clearStoredCredentials = false)
                 client.close()
                 vault.clearCredentials()
@@ -173,29 +187,19 @@ class LiveSessionAcceptanceTest {
         val paths = fixturePaths(names)
         val original = "original fixture contents\n".toByteArray()
         val payload = ByteArray(3 * AgentFilesProtocol.CHUNK_SIZE + 19) { (it % 251).toByte() }
-        val prefix = payload.copyOf(AgentFilesProtocol.CHUNK_SIZE)
         val source = File.createTempFile("live-copy-", ".bin", File(context.cacheDir, "updates").apply { mkdirs() })
         localFiles += source
         source.writeBytes(payload)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", source)
 
         stage = "$fileProtocol reserve upload safety directory"
-        reserveDirectory(terminal, paths + "\n" + """
-            for path in files:
-                path.unlink(missing_ok=True)
-            root.rmdir()
-            if root.exists():
-                raise RuntimeError()
-        """.trimIndent())
+        reserveDirectory(terminal, paths)
         stage = "$fileProtocol seed original"
-        runPython(terminal, paths + "\nfiles[0].write_bytes(base64.b64decode('${base64(original)}'))")
-        val verifyOriginal = paths + "\n" + """
-            import hashlib
-            def verify(path, size, digest):
-                if path.is_symlink() or path.stat().st_size != size or hashlib.sha256(path.read_bytes()).digest() != base64.b64decode(digest):
-                    raise ValueError()
-            verify(files[0], ${original.size}, '${base64(sha256(original))}')
-        """.trimIndent()
+        runPython(terminal, paths + "\nowned(root, owner)\nfiles[0].write_bytes(base64.b64decode('${base64(original)}'))")
+        val originalCheck = "(files[0], 'original', ${original.size}, '${base64(sha256(original))}')"
+        val copyCheck = "(files[1], 'complete', ${payload.size}, '${base64(sha256(payload))}')"
+        val both = "$originalCheck, $copyCheck"
+        action = "conflict"
         val gate = LiveUploadGate(create(fileProtocol))
         val files = openFiles(gate)
         assertTrue("Original missing from live listing", files.state.value.entries.any { it.name == originalName })
@@ -204,61 +208,64 @@ class LiveSessionAcceptanceTest {
         val conflict = withTimeout(45_000) { files.uploadQueued(uri, originalName, testDirectory) }
         assertTrue("Expected occupied name refusal", conflict == TransferOutcome.Failed(UiText.resource(R.string.files_exists)))
         assertTrue("Connection ended during conflict", gate.state.value.phase == RelayPhase.Connected && files.state.value.connected)
-        runPython(terminal, verifyOriginal)
+        verifyDisk(terminal, paths, originalCheck, "original")
+        action = "copy"
 
         stage = "$fileProtocol verify distinct copy and original"
         val success = withTimeout(90_000) { files.uploadQueued(uri, copyName, testDirectory) }
         assertTrue("Separate copy did not pass readback", success == TransferOutcome.Success(payload.size.toLong()))
-        val verifyBoth = verifyOriginal + "\nverify(files[1], ${payload.size}, '${base64(sha256(payload))}')"
-        runPython(terminal, verifyBoth)
+        verifyDisk(terminal, paths, both, "complete")
 
-        for (action in interruptions) {
-            val disconnect = action == "disconnect"
-            val pause = LiveUploadGate.Pause("$action.bin")
-            val index = names.indexOf(pause.name)
-            gate.pause = pause
-            val verifyPrefix = "verify(files[$index], ${prefix.size}, '${base64(sha256(prefix))}')"
+        for (operation in interruptions) {
+            action = operation
+            moment = "ack"
+            val disconnect = operation == "disconnect"
+            val current = LiveUploadGate.Pause("$operation.bin", fileProtocol)
+            check(current.limit >= AgentFilesProtocol.CHUNK_SIZE && current.limit < payload.size)
+            val index = names.indexOf(current.name)
+            val partial = "$both, (files[$index], 'partial', ${current.limit}, None"
+            pause = current
+            gate.pause = current
+            // The same shell just returned a verified command marker. No connection or login
+            // is attempted inside the controller's 30-second idle timeout.
             stage = "$fileProtocol await acknowledged partial write"
-            val result = withTimeout(60_000) {
-                val upload = async { files.uploadQueued(uri, pause.name, testDirectory) }
+            val result = withTimeout(55_000) {
+                val upload = async { files.uploadQueued(uri, current.name, testDirectory) }
                 try {
-                    pause.acknowledged.await()
+                    withTimeout(25_000) {
+                        select<Unit> {
+                            current.acknowledged.onAwait { }
+                            upload.onAwait { error("Upload ended before pause") }
+                        }
+                    }
+                    moment = "before"
                     stage = "$fileProtocol verify partial write on disk"
-                    runPython(terminal, "$verifyBoth\n$verifyPrefix")
-                    assertTrue("File relay ended before interruption",
+                    verifyDisk(terminal, paths, "$partial, False)", "partial")
+                    check(current.withinDeadline() && current.sent == current.limit && !upload.isCompleted &&
                         files.state.value.busy && files.state.value.connected && gate.state.value.phase == RelayPhase.Connected)
+                    moment = "interrupt"
                     if (disconnect) {
                         stage = "$fileProtocol disconnect during write"
-                        gate.close()
+                        gate.interrupt(current)
                     } else {
                         stage = "$fileProtocol cancel during write"
                         files.cancel()
-                        pause.cancelSent.await()
+                        withTimeout(4_000) { current.cancelSent.await() }
+                        check(current.withinDeadline())
                     }
-                    upload.await()
+                    withTimeout(15_000) { upload.await() }
                 } finally {
                     if (!upload.isCompleted) gate.close()
                 }
             }
             gate.pause = null
+            moment = "after"
             stage = "$fileProtocol inspect original and interrupted copy"
-            val residue = runPython(terminal, verifyBoth + "\n" + """
-                if files[$index].is_symlink():
-                    raise ValueError()
-                try:
-                    $verifyPrefix
-                except FileNotFoundError:
-                    print('MC_LEFT=absent')
-                else:
-                    print('MC_LEFT=${prefix.size}')
-            """.trimIndent())
-            InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
-                putString("meshpilotUpload", "$fileProtocol $action ${requireNotNull(residue)}")
-            })
+            verifyDisk(terminal, paths, "$partial, True)", "partial")
             if (disconnect) {
                 val reason = if (fileProtocol == RelayProtocol.SshFiles) R.string.files_sftp_unverified else R.string.files_partial
                 assertTrue("Expected interrupted transfer after relay closure",
-                    result == TransferOutcome.Failed(UiText.resource(reason)) && !files.state.value.connected)
+                    gate.closedByTest && result == TransferOutcome.Failed(UiText.resource(reason)) && !files.state.value.connected)
             } else {
                 assertTrue("Expected acknowledged cancellation on open connection",
                     result == TransferOutcome.Cancelled(partialRemote = true) && files.state.value.connected &&
@@ -267,22 +274,37 @@ class LiveSessionAcceptanceTest {
         }
     }
 
+    private suspend fun verifyDisk(protocol: RelayProtocol, paths: String, checks: String, expected: String) {
+        val record = requireNotNull(runPython(protocol, "$paths\nowned(root, owner)\nverify([$checks])"))
+        val (target, reason, visible, prefix) = record.split(' ')
+        observe(target, reason, visible, prefix)
+        val absent = moment == "after" && reason == "absent" && visible == "none"
+        val matched = reason == "ok" && (expected != "partial" ||
+            (prefix == "match" && visible.toInt() in AgentFilesProtocol.CHUNK_SIZE..requireNotNull(pause).sent))
+        assertTrue("Disk verification failed", target == expected && (matched || absent))
+    }
+
+    private fun observe(target: String, reason: String, visible: String = "none", prefix: String = "unknown") {
+        val sent = pause?.sent ?: 0
+        val phase = terminal?.phase ?: "idle"
+        InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
+            putString("meshpilotProbe", "$action $moment $target $reason $sent $visible $prefix $phase")
+        })
+    }
+
     private fun base64(data: ByteArray) = Base64.encodeToString(data, Base64.NO_WRAP)
 
-    private suspend fun reserveDirectory(terminalProtocol: RelayProtocol, cleanup: String) {
-        runPython(terminalProtocol, """
-            import pathlib
-            parent = pathlib.Path('$TEST_DIRECTORY')
-            if parent.resolve(strict=True) != parent:
-                raise ValueError()
-            pathlib.Path('$testDirectory').mkdir(mode=0o700)
-        """.trimIndent())
-        remoteCleanup = terminalProtocol to cleanup
+    private suspend fun reserveDirectory(terminalProtocol: RelayProtocol, paths: String) {
+        action = "reserve"
+        // Register before sending mkdir. Teardown must also work if the shell loses its reply.
+        remoteCleanup = terminalProtocol to paths
+        runPython(terminalProtocol, paths + "\nreserve(root, owner)")
+        action = "seed"
     }
 
     private suspend fun openFiles(connection: RelayConnection): FilesController {
         val fileProtocol = connection.protocol
-        val files = FilesController(connection, scope, context).also { controllers += it; diagnosticFiles = it }
+        val files = FilesController(connection, scope, context).also { controllers += it }
         files.connect()
         if (fileProtocol == RelayProtocol.SshFiles) {
             stage = "SFTP authentication request"
@@ -309,9 +331,10 @@ class LiveSessionAcceptanceTest {
         val markerBytes = "isolated Android fixture marker\n".toByteArray(Charsets.UTF_8)
         val marker64 = Base64.encodeToString(markerBytes, Base64.NO_WRAP)
         stage = "$fileProtocol reserve a private fixture directory"
-        reserveDirectory(terminalProtocol, cleanupScript(paths))
+        reserveDirectory(terminalProtocol, paths)
         stage = "$fileProtocol seed owned fixture files"
         runPython(terminalProtocol, paths + "\n" + """
+            owned(root, owner)
             marker, empty, exact, upload, probe = files
             marker.write_bytes(base64.b64decode('$marker64'))
             empty.write_bytes(b'')
@@ -319,6 +342,7 @@ class LiveSessionAcceptanceTest {
             probe.touch(exist_ok=False)
         """.trimIndent())
 
+        probeRequired = true
         val files = openFiles(create(fileProtocol))
         assertTrue("Owned marker missing from live directory response", files.state.value.entries.any { it.name == markerName })
 
@@ -348,42 +372,17 @@ class LiveSessionAcceptanceTest {
     // Transport paths as data. Android JSON can escape slashes, which Python literals preserve.
     private fun fixturePaths(names: List<String>): String {
         require(names.all { it.isNotBlank() && it !in setOf(".", "..") && '/' !in it && '\\' !in it })
-        val json = JSONArray(names.map { "$testDirectory/$it" }).toString()
+        val json = JSONArray(names).toString()
         val encoded = Base64.encodeToString(json.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         return """
             import base64, json, pathlib
             root = pathlib.Path('$testDirectory')
-            files = [pathlib.Path(p) for p in json.loads(base64.b64decode('$encoded'))]
-            if root.resolve(strict=True) != root or any(p.parent != root for p in files):
+            owner = b'$owner'
+            files = [root / p for p in json.loads(base64.b64decode('$encoded'))]
+            if any(p.parent != root for p in files):
                 raise ValueError()
         """.trimIndent()
     }
-
-    private fun cleanupScript(paths: String) = paths + "\n" + """
-        class Leftovers(Exception):
-            pass
-
-        def verify_empty():
-            remaining = set(root.iterdir())
-            if remaining:
-                raise Leftovers(remaining)
-
-        # Keep the quoted probe until the same check used below detects exactly that file.
-        for path in files[:-1]:
-            path.unlink(missing_ok=True)
-        probe = files[-1]
-        try:
-            verify_empty()
-        except Leftovers as error:
-            if error.args[0] != {probe}:
-                raise
-        else:
-            raise RuntimeError()
-        finally:
-            probe.unlink(missing_ok=True)
-        verify_empty()
-        root.rmdir()
-    """.trimIndent()
 
     private suspend fun downloadAndCheck(files: FilesController, name: String, expected: ByteArray, description: String) {
         stage = "$description refresh"
@@ -410,65 +409,12 @@ class LiveSessionAcceptanceTest {
     }
 
     private suspend fun runPython(protocol: RelayProtocol, script: String): String? {
-        val relay = create(protocol)
-        val frames = Channel<RelayFrame>(16)
-        val reader: Job = scope.launch {
-            try { relay.incoming.collect { frames.send(it) } } finally { frames.close() }
+        val shell = terminal ?: LiveTerminal(create(protocol), scope).also {
+            terminal = it
+            it.prepare(fixture.sshUsername, fixture.sshPassword)
         }
-        try {
-            relay.connect()
-            withTimeout(35_000) { relay.state.first { it.phase == RelayPhase.Connected } }
-            if (protocol == RelayProtocol.SshTerminal) {
-                var requested = false
-                withTimeout(30_000) {
-                    while (!requested) {
-                        val raw = text(frames.receive())
-                        if (raw.startsWith("{")) {
-                            val event = JSONObject(raw)
-                            assertTrue("Fixture SSH unexpectedly requested a saved key", !event.optBoolean("askkeypass"))
-                            requested = event.optString("action") == "sshauth"
-                        }
-                    }
-                }
-                val auth = JSONObject().put("action", "sshauth").put("username", fixture.sshUsername)
-                    .put("password", fixture.sshPassword).put("keep", false)
-                    .put("cols", 80).put("rows", 24).put("width", 800).put("height", 480)
-                assertTrue("SSH authentication frame was not accepted by the socket", relay.sendText(auth.toString()))
-                withTimeout(30_000) {
-                    var authenticated = false
-                    while (true) {
-                        val raw = text(frames.receive())
-                        if (raw == "c" || raw == "cr") authenticated = true
-                        if (authenticated && raw.startsWith("~")) break
-                        if (raw.startsWith("{")) {
-                            val action = JSONObject(raw).optString("action")
-                            assertTrue("Live SSH authentication or connection failed", action !in setOf("autherror", "connectionerror", "sessiontimeout"))
-                        }
-                    }
-                }
-            }
-            val markerId = UUID.randomUUID().toString().replace("-", "")
-            val marker = "MC_ANDROID_$markerId"
-            val failed = "MC_FAILED_$markerId"
-            val encoded = Base64.encodeToString(script.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-            val command = "python3 -c \"import base64;exec(base64.b64decode('$encoded'))\" " +
-                "&& printf 'MC_ANDROID_%s\\n' '$markerId' || printf 'MC_FAILED_%s\\n' '$markerId'\r"
-            val accepted = if (protocol == RelayProtocol.SshTerminal) relay.sendText("~$command") else relay.sendBinary(command.toByteArray(Charsets.UTF_8))
-            assertTrue("Terminal command was not accepted by the socket", accepted)
-            return withTimeout(30_000) {
-                val output = StringBuilder()
-                while (!output.contains(marker)) {
-                    output.append(text(frames.receive()))
-                    check(!output.contains(failed))
-                    assertTrue("Fixture terminal exceeded output bound", output.length <= 65_536)
-                }
-                Regex("""MC_LEFT=(absent|[0-9]{1,5})\r*\n""").find(output)?.groupValues?.get(1)
-            }
-        } finally {
-            relay.close()
-            reader.cancel()
-            frames.cancel()
-        }
+        val command = if (script == "pass") script else "$disk\n$script"
+        return shell.run(command, if (moment == "before") 10_000 else 15_000)
     }
 
     private suspend fun await(predicate: () -> Boolean) {
@@ -476,17 +422,22 @@ class LiveSessionAcceptanceTest {
     }
     private fun localFile() = File.createTempFile("android-live-", ".bin", context.cacheDir).also { localFiles += it }
     private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
-    private fun text(frame: RelayFrame): String = when (frame) {
-        is RelayFrame.Text -> frame.value
-        is RelayFrame.Binary -> frame.value.toString(Charsets.UTF_8)
-    }
     private fun safeRun(block: suspend () -> Unit) = runBlocking {
         try { block() }
         catch (failure: Exception) {
-            // Deliberately omit exception messages and causes: socket exceptions may contain auth URLs.
-            val resource = diagnosticFiles?.state?.value?.message as? UiText.Resource
-            val reason = resource?.let { context.resources.getResourceEntryName(it.id) } ?: "no-file-status"
-            throw AssertionError("Live fixture step failed: $stage (${failure.javaClass.simpleName}; $reason)")
+            val reason = when (failure) {
+                is TimeoutCancellationException -> "timeout"
+                is LiveTerminal.CommandFailed -> "command"
+                is kotlinx.coroutines.channels.ClosedReceiveChannelException -> "closed"
+                else -> "failed"
+            }
+            val target = when {
+                terminal?.phase != "ready" -> "terminal"
+                moment == "cleanup" -> "directory"
+                else -> "controller"
+            }
+            if (terminal != null) observe(target, reason)
+            throw AssertionError("Live fixture step failed: $stage ($reason)")
         }
     }
 
