@@ -15,7 +15,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.mesh.MeshDevice
@@ -32,7 +31,7 @@ internal fun PhoneAgentNotice(text: String, modifier: Modifier = Modifier) {
     ) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
             Text(stringResource(R.string.phone_agent_name), style = MaterialTheme.typography.labelMedium)
-            Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(text, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
