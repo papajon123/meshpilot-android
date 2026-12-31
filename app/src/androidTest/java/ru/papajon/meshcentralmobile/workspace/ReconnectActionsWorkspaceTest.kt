@@ -12,6 +12,8 @@ import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import android.view.InputDevice
+import android.view.KeyEvent
 import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.delay
@@ -28,12 +30,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.espresso.Espresso.pressBack
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -50,6 +56,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
+import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -62,6 +69,8 @@ import org.junit.Rule
 import org.junit.Test
 import ru.papajon.meshcentralmobile.R
 import ru.papajon.meshcentralmobile.localization.UiText
+import ru.papajon.meshcentralmobile.mesh.KvmInputEncoder
+import ru.papajon.meshcentralmobile.mesh.KvmPacketParser
 import ru.papajon.meshcentralmobile.mesh.MeshRights
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
 import ru.papajon.meshcentralmobile.mesh.TerminalShell
@@ -74,6 +83,7 @@ import ru.papajon.meshcentralmobile.settings.SettingsRepository
 import ru.papajon.meshcentralmobile.terminal.TerminalWebRenderer
 import ru.papajon.meshcentralmobile.ui.DeviceTab
 import ru.papajon.meshcentralmobile.ui.MeshCentralApp
+import ru.papajon.meshcentralmobile.ui.screens.session.RemoteInputField
 import ru.papajon.meshcentralmobile.ui.theme.MeshCentralMobileTheme
 import ru.papajon.meshcentralmobile.update.UpdatePreferences
 import ru.papajon.meshcentralmobile.update.UpdatePreferencesStore
@@ -366,6 +376,115 @@ class ReconnectActionsWorkspaceTest {
         fixture.releaseNodes()
         awaitCurrentList()
         assertEquals(2, fixture.controlConnections.get())
+    }
+
+    @Test fun minimizedDesktopKeepsKeyboardCaptureOff() {
+        val window = Any()
+        compose.runOnIdle { workspace.appLock.onWindowStarted(window, false) }
+        fun action(id: Int) = compose.onNodeWithContentDescription(compose.activity.getString(id))
+        fun minimize() {
+            action(R.string.workspace_minimize).performClick()
+            action(R.string.session_dock_more).assertDoesNotExist()
+            assertNull(compose.runOnIdle { workspace.selectedDeviceId })
+        }
+        fun resumeDesktop() {
+            val sessions = compose.activity.getString(R.string.workspace_sessions_count, 1)
+            // The sessions strip returns after the IME has finished hiding.
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(sessions).fetchSemanticsNodes().isNotEmpty() }
+            buttonText(sessions).performClick()
+            button(R.string.workspace_switch).performClick()
+            compose.waitForIdle()
+            compose.waitUntil(5_000) { compose.activity.window.decorView.hasWindowFocus() }
+        }
+        fun capture() = compose.onNodeWithTag("desktop_keyboard_capture").performScrollTo()
+            .assertTextEquals(compose.activity.getString(R.string.desktop_keyboard_capture))
+        fun dismissOptions() {
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            compose.waitForIdle()
+            compose.onNodeWithTag("desktop_keyboard_capture").assertDoesNotExist()
+            compose.waitUntil(5_000) { compose.activity.window.decorView.hasWindowFocus() }
+        }
+        fun down(code: Int, meta: Int = 0) = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, meta,
+            7, 0, 0, InputDevice.SOURCE_KEYBOARD)
+        val letter = down(KeyEvent.KEYCODE_A)
+        val copy = down(KeyEvent.KEYCODE_C, KeyEvent.META_CTRL_ON)
+        fun typeBoth(dispatch: (KeyEvent) -> Boolean) {
+            for (event in listOf(letter, copy)) {
+                dispatch(event)
+                dispatch(KeyEvent.changeAction(event, KeyEvent.ACTION_UP))
+            }
+        }
+        // The relay processes frames in order. Wait for a following display query before checking silence.
+        fun keys(): List<ByteString> {
+            val before = fixture.displayRequests.get()
+            assertTrue(workspace.client.requestRemoteDisplays())
+            compose.waitUntil(5_000) { fixture.displayRequests.get() > before }
+            return fixture.desktopKeys.toList()
+        }
+        try {
+            val session = open(DeviceTab.Desktop)
+            compose.waitUntil(10_000) { workspace.client.desktopState.value.hasFrame && fixture.displayRequests.get() > 0 }
+            resumeDesktop()
+            action(R.string.session_dock_more).performClick()
+            capture().assertIsSelected().performClick().assertIsNotSelected()
+            dismissOptions()
+            minimize()
+            resumeDesktop()
+            assertSame(session, compose.runOnIdle { workspace.selectedSession })
+            assertEquals(1, fixture.desktopRelays.get())
+            val initial = keys()
+            compose.runOnIdle { typeBoth(compose.activity.window.callback::dispatchKeyEvent) }
+            action(R.string.session_dock_typing).performClick()
+            compose.waitUntil(5_000) { compose.activity.currentFocus is RemoteInputField }
+            compose.runOnIdle {
+                typeBoth(compose.activity.window.callback::dispatchKeyEvent)
+                typeBoth((compose.activity.currentFocus as RemoteInputField)::dispatchKeyEvent)
+            }
+            action(R.string.session_dock_typing).performClick()
+            action(R.string.session_dock_more).performClick()
+            assertEquals(initial, keys())
+            capture().assertIsNotSelected().performClick().assertIsSelected()
+            dismissOptions()
+            action(R.string.session_dock_typing).performClick()
+            compose.waitUntil(5_000) { compose.activity.currentFocus is RemoteInputField }
+            compose.runOnIdle {
+                val field = compose.activity.currentFocus as RemoteInputField
+                field.dispatchKeyEvent(letter)
+                field.dispatchKeyEvent(KeyEvent.changeAction(letter, KeyEvent.ACTION_UP))
+            }
+            action(R.string.session_dock_typing).performClick()
+            compose.runOnIdle { compose.activity.window.callback.dispatchKeyEvent(copy) }
+            minimize()
+            val released = keys()
+            val pressed = KvmInputEncoder.unicodeChar('a') + listOf(
+                KvmInputEncoder.key(17, true), KvmInputEncoder.key(67, true))
+            // Pause and focus loss may race. Each held key must be released exactly once.
+            assertEquals(initial + pressed.map { it.toByteString() }, released.dropLast(2))
+            assertEquals(listOf(17, 67).map { KvmInputEncoder.key(it, false).toByteString() }, released.takeLast(2).sorted())
+            resumeDesktop()
+            compose.runOnIdle {
+                val callback = compose.activity.window.callback
+                callback.dispatchKeyEvent(KeyEvent.changeTimeRepeat(copy, 1, 1))
+                callback.dispatchKeyEvent(KeyEvent.changeAction(copy, KeyEvent.ACTION_UP))
+            }
+            assertEquals(released, keys())
+
+            // A new connection to the same computer reuses the id, but not the capture choice.
+            action(R.string.session_dock_more).performClick()
+            capture().assertIsSelected().performClick().assertIsNotSelected()
+            dismissOptions()
+            compose.onNodeWithTag("session-end").performClick()
+            val next = open(DeviceTab.Desktop)
+            assertNotSame(session, next)
+            assertEquals(session.id, next.id)
+            compose.waitUntil(10_000) { workspace.client.desktopState.value.hasFrame }
+            resumeDesktop()
+            action(R.string.session_dock_more).performClick()
+            capture().assertIsSelected()
+            dismissOptions()
+        } finally {
+            compose.runOnIdle { workspace.appLock.onWindowStopped(window) }
+        }
     }
 
     @Test fun hiddenDesktopWaitsForVisibilityAndCanRecoverInPassivePip() {
@@ -1004,6 +1123,8 @@ class ReconnectActionsWorkspaceTest {
         val controlConnections = AtomicInteger()
         val controlChecks = CopyOnWriteArrayList<Pair<WebSocket, String>>()
         val desktopRelays = AtomicInteger()
+        val desktopKeys = CopyOnWriteArrayList<ByteString>()
+        val displayRequests = AtomicInteger()
         val desktopConsentFlags = CopyOnWriteArrayList<Int>()
         val terminalRelays = AtomicInteger()
         val terminalUsages = CopyOnWriteArrayList<Int>()
@@ -1136,6 +1257,13 @@ class ReconnectActionsWorkspaceTest {
         }
 
         private fun desktopListener() = object : FixtureListener() {
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                when (bytes[1].toInt()) {
+                    KvmPacketParser.COMMAND_INPUT_KEY, KvmPacketParser.COMMAND_UNICODE -> desktopKeys += bytes
+                    KvmPacketParser.COMMAND_DISPLAYS -> displayRequests.incrementAndGet()
+                }
+            }
+
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 super.onOpen(webSocket, response)
                 desktopRelays.incrementAndGet()

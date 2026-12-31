@@ -72,6 +72,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -173,6 +174,7 @@ fun RemoteDesktopScreen(
     stylusPrecisionEnabled: Boolean = true,
     stylusHintSeen: Boolean = false,
     onStylusHintSeen: () -> Unit = {},
+    hardwareKeyboardCapture: MutableState<Boolean>? = null,
 ) {
     val desktopState by meshClient.desktopState.collectAsState()
     var fullscreen by rememberSaveable { mutableStateOf(false) }
@@ -193,7 +195,7 @@ fun RemoteDesktopScreen(
     var lastGesture by remember { mutableStateOf("idle") }
     var twoFingerAction by rememberSaveable(desktopState.device?.nodeId) { mutableStateOf(TwoFingerAction.Default) }
     var pinchEnabled by rememberSaveable(desktopState.device?.nodeId) { mutableStateOf(true) }
-    var hardwareKeyboardCaptured by rememberSaveable { mutableStateOf(true) }
+    val capture = hardwareKeyboardCapture ?: rememberSaveable { mutableStateOf(true) }
     var useRemoteKeyboardMap by rememberSaveable(shortcutProfileId, desktopState.device?.nodeId) {
         mutableStateOf(false)
     }
@@ -232,15 +234,15 @@ fun RemoteDesktopScreen(
     }
     val stylusHint = rememberStylusHint(stylusHintSeen, onStylusHintSeen, desktopState.device?.isAndroidAgent == true)
     val hardware = androidx.compose.runtime.key(
-        shortcutProfileId, desktopState.device?.nodeId, desktopState.transport, desktopState.attempt,
+        capture, shortcutProfileId, desktopState.device?.nodeId, desktopState.transport, desktopState.attempt,
         desktopState.remoteWidth, desktopState.remoteHeight,
     ) {
         rememberHardwareKeyboardCapture(
             input = meshClient.remoteInputSink,
             isWindows = desktopState.device?.isWindows == true,
-            enabled = hardwareKeyboardCaptured && !inPip && desktopState.inputEnabled && desktopState.hasFrame &&
+            enabled = capture.value && !inPip && desktopState.inputEnabled && desktopState.hasFrame &&
                 desktopState.device?.isAndroidAgent != true && sheet == SessionSheet.None,
-            onReleaseCapture = { hardwareKeyboardCaptured = false; keyboardActive = false; sheet = SessionSheet.Options },
+            onReleaseCapture = { capture.value = false; keyboardActive = false; sheet = SessionSheet.Options },
             useRemoteKeyboardMap = useRemoteKeyboardMap,
         )
     }
@@ -585,8 +587,8 @@ fun RemoteDesktopScreen(
             onTwoFingerAction = { twoFingerAction = it },
             pinchEnabled = pinchEnabled,
             onPinchEnabled = { pinchEnabled = it },
-            hardwareKeyboardCaptured = hardwareKeyboardCaptured,
-            onHardwareKeyboardCaptured = { hardwareKeyboardCaptured = it },
+            hardwareKeyboardCaptured = capture.value,
+            onHardwareKeyboardCaptured = { capture.value = it },
             useRemoteKeyboardMap = useRemoteKeyboardMap,
             onUseRemoteKeyboardMap = ::saveRemoteKeyboardMap,
             pipSupported = pip?.supported == true,
