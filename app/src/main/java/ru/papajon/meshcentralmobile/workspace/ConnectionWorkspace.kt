@@ -506,9 +506,9 @@ class ConnectionWorkspace private constructor(private val application: Applicati
         } ?: run { message = UiText.resource(R.string.workspace_capacity); return false }
         // The same computer's desktop slot may hold an Intel AMT session; the agent desktop replaces it.
         if (client.desktopState.value.transport == ru.papajon.meshcentralmobile.mesh.DesktopTransport.IntelAmt) {
-            refusalWatchers.remove(id)?.cancel()
+            // Control can drop after the list check. Keep AMT's capture choice and watcher on rejection.
+            if (!client.connectDesktop(device)) return false
             session.hardwareKeyboardCapture.value = true
-            client.connectDesktop(device)
         }
         showDesktop(device)
         watchRefusal(session)

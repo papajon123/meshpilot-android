@@ -1,5 +1,6 @@
 package ru.papajon.meshcentralmobile.mesh.amt
 
+import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
@@ -8,8 +9,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -25,6 +29,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import ru.papajon.meshcentralmobile.R
@@ -33,8 +38,10 @@ import ru.papajon.meshcentralmobile.mesh.DesktopTransport
 import ru.papajon.meshcentralmobile.mesh.MeshCentralClient
 import ru.papajon.meshcentralmobile.mesh.MeshDevice
 import ru.papajon.meshcentralmobile.mesh.MeshRights
+import ru.papajon.meshcentralmobile.mesh.sendDesktopFrame
 import ru.papajon.meshcentralmobile.model.ConnectionState
 import ru.papajon.meshcentralmobile.security.SecureVault
+import ru.papajon.meshcentralmobile.workspace.ConnectionWorkspace
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
@@ -197,6 +204,66 @@ class AmtAccessLossClientTest {
         assertTrue(f.client.desktopState.value.viewOnly)
         assertFalse(f.client.sendMouseMove(4, 5))
         assertFalse(relay.closed)
+    }
+
+    @Test fun agentReplacementResetsCaptureOnlyAfterAcceptance() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val workspace = withContext(Dispatchers.Main) { ConnectionWorkspace.get(app) }
+        val original = workspace.profileId
+        val window = Any()
+        withContext(Dispatchers.Main) {
+            workspace.switchProfile("amt-capture-test")
+            workspace.appLock.onWindowStarted(window, false)
+        }
+        val client = workspace.client
+        val f = Fixture(client, workspace.scope, direct = false, global = false, limit = LIMIT)
+        f.devices[NODE] = f.node(NODE, "Workstation")
+        f.server.start()
+        try {
+            client.login(f.server.url("/").toString(), "lab", "synthetic-password", rememberDevice = false)
+            await { client.clientState.value.devicesCurrent && f.listed().intelAmt != null }
+            val session = withContext(Dispatchers.Main) {
+                assertTrue(workspace.connectAmtDesktop(f.listed()))
+                requireNotNull(workspace.selectedSession).also { it.hardwareKeyboardCapture.value = false }
+            }
+            await { client.desktopState.value.hasFrame }
+            val relay = f.relays.single()
+            val accepted = withContext(Dispatchers.Main) {
+                // Retry invalidates control before it clears devicesCurrent. Run inline when AMT
+                // hides its frame, while the workspace still sees the previous device list.
+                val attempt = async(Dispatchers.Unconfined) {
+                    client.desktopState.first { it.framebuffer == null }
+                    assertTrue(client.clientState.value.devicesCurrent)
+                    val result = workspace.connectDesktop(f.listed())
+                    assertEquals(UiText.Resource(R.string.runtime_sign_in_before_desktop), client.clientState.value.message)
+                    result
+                }
+                client.retryConnection()
+                withTimeout(5_000) { attempt.await() }
+            }
+            await { f.controlOpens.get() == 2 && client.clientState.value.devicesCurrent && client.desktopState.value.hasFrame }
+            assertEquals(DesktopTransport.IntelAmt, client.desktopState.value.transport)
+            assertFalse(relay.closed)
+            assertSame(relay, f.relays.single())
+            withContext(Dispatchers.Main) {
+                assertSame(session, workspace.selectedSession)
+                assertFalse("Restored AMT must keep capture off", session.hardwareKeyboardCapture.value)
+                assertFalse(accepted)
+                assertTrue(workspace.connectDesktop(f.listed()))
+            }
+            await { relay.closed && client.desktopState.value.hasFrame }
+            assertEquals(DesktopTransport.Agent, client.desktopState.value.transport)
+            withContext(Dispatchers.Main) {
+                assertTrue(requireNotNull(workspace.selectedSession).hardwareKeyboardCapture.value)
+            }
+        } finally {
+            withContext(Dispatchers.Main) {
+                client.logout(true)
+                workspace.appLock.onWindowStopped(window)
+                workspace.switchProfile(original)
+            }
+            f.server.shutdown()
+        }
     }
 
     @Test fun reconnectWaitsForACorrelatedAddressedAnswerAndRetriesAnEmptyResult() = fixture { f ->
@@ -933,6 +1000,15 @@ class AmtAccessLossClientTest {
         init {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.requestUrl?.encodedPath == "/meshrelay.ashx") {
+                        return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send("c") }
+                            override fun onMessage(webSocket: WebSocket, text: String) {
+                                if (text == "2") webSocket.sendDesktopFrame()
+                            }
+                            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
+                        })
+                    }
                     if (request.requestUrl?.encodedPath == "/webrelay.ashx") {
                         assertEquals("2", request.requestUrl?.queryParameter("p"))
                         assertEquals(NODE, request.requestUrl?.queryParameter("host"))

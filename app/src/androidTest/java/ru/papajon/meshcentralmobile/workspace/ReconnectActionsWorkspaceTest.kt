@@ -33,6 +33,8 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.espresso.Espresso.pressBack
 import androidx.compose.ui.test.assertIsDisplayed
@@ -399,8 +401,9 @@ class ReconnectActionsWorkspaceTest {
         fun capture() = compose.onNodeWithTag("desktop_keyboard_capture").performScrollTo()
             .assertTextEquals(compose.activity.getString(R.string.desktop_keyboard_capture))
         fun dismissOptions() {
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            compose.waitForIdle()
+            // Back can be consumed by the IME while it is hiding. Dismiss the sheet directly.
+            compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+                .performSemanticsAction(SemanticsActions.Dismiss)
             compose.onNodeWithTag("desktop_keyboard_capture").assertDoesNotExist()
             compose.waitUntil(5_000) { compose.activity.window.decorView.hasWindowFocus() }
         }

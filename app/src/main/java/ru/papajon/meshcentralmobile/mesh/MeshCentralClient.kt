@@ -1398,19 +1398,20 @@ class MeshCentralClient(
         relay.resumeAfterBackground(controlReady = controlConnected)
     }
 
-    fun connectDesktop(device: MeshDevice) {
+    /** True once the agent takes the desktop slot. A rejected request leaves any AMT session intact. */
+    fun connectDesktop(device: MeshDevice): Boolean {
         val url = baseUrl
         if (url == null) {
             _clientState.update {
                 it.copy(connectionState = ConnectionState.Failed, message = UiText.Resource(R.string.runtime_server_not_set))
             }
-            return
+            return false
         }
         if (!controlConnected || !_clientState.value.devicesCurrent) {
             _clientState.update {
                 it.copy(connectionState = ConnectionState.Failed, message = UiText.Resource(R.string.runtime_sign_in_before_desktop))
             }
-            return
+            return false
         }
         val target = _clientState.value.devices.firstOrNull { it.nodeId == device.nodeId } ?: device
         disconnectAmtDesktop()
@@ -1424,6 +1425,7 @@ class MeshCentralClient(
                 message = UiText.resource(R.string.runtime_opening_device, device.name),
             )
         }
+        return true
     }
 
     /**
