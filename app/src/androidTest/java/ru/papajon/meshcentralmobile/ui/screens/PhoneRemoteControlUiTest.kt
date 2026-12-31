@@ -12,10 +12,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
@@ -95,7 +97,8 @@ class PhoneRemoteControlUiTest {
         val client = MeshCentralClient(SecureVault(compose.activity, "phone-layout-fixture"), scope)
         try {
             val current = client.desktopState as MutableStateFlow<RemoteDesktopState>
-            val notice = "Waiting…\nPaused\nTry again"
+            val reason = "Denied"
+            val notice = "Waiting…\nPaused\nTry again\nControl request:\n$reason"
             val scale = mutableFloatStateOf(1f)
             val frame = Bitmap.createBitmap(100, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.GREEN) }
             current.value = state(phone.copy(remoteInput = PhoneRemoteInput.Disabled)).copy(
@@ -159,6 +162,21 @@ class PhoneRemoteControlUiTest {
                 compose.waitForIdle()
                 assertEquals(range.maxValue(), range.value(), 1f)
             }
+            val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+            val message = compose.onNode(hasText(notice) and hasAnyAncestor(polite), useUnmergedTree = true)
+            val layouts = mutableListOf<TextLayoutResult>()
+            message.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            val lastLine = layout.lineCount - 1
+            assertFalse("Last line ellipsized", layout.isLineEllipsized(lastLine))
+            assertEquals("Notice truncated before $reason", notice.length, layout.getLineEnd(lastLine, visibleEnd = true))
+            // Semantics can expose even ellipsized text. Check the actual glyphs against the clipped node.
+            val node = message.fetchSemanticsNode()
+            for (offset in notice.length - reason.length until notice.length) {
+                val glyph = layout.getBoundingBox(offset).translate(node.positionInRoot)
+                assertEquals("Hidden character at $offset", glyph, glyph.intersect(node.boundsInRoot))
+            }
+            screenshot("notice-end-${if (landscape) "wide" else "narrow"}-${if (live) "frame" else "waiting"}")
             compose.runOnIdle { current.value = current.value.copy(device = phone) }
             compose.onNodeWithTag("phone_view_only").assertDoesNotExist()
             compose.onNodeWithTag("phone_control_Back").assertIsDisplayed().assertIsEnabled()
