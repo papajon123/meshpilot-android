@@ -1055,6 +1055,8 @@ fun MeshCentralApp(
 
                     AppDestination.Session -> RemoteDesktopScreen(
                         meshClient = meshClient,
+                        hardwareKeyboardCapture = workspace.sessions
+                            .firstOrNull { it.tab == DeviceTab.Desktop }?.hardwareKeyboardCapture,
                         customShortcuts = profiles.firstOrNull { it.id == activeProfileId }?.customShortcuts.orEmpty(),
                         onAddShortcut = { settingsRepository.addShortcut(activeProfileId, it) },
                         onRemoveShortcut = { settingsRepository.removeShortcut(activeProfileId, it) },

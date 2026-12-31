@@ -56,6 +56,9 @@ class OpenSession(
     val deviceAtOpen: MeshDevice? = null,
     private val onClose: () -> Unit = {},
 ) : AutoCloseable {
+    // A desktop can leave composition while its session stays live. Reopening its id creates a fresh choice.
+    val hardwareKeyboardCapture = mutableStateOf(true)
+
     override fun close() { terminal?.close(); files?.close(); chat?.close(); onClose() }
 }
 
@@ -503,8 +506,9 @@ class ConnectionWorkspace private constructor(private val application: Applicati
         } ?: run { message = UiText.resource(R.string.workspace_capacity); return false }
         // The same computer's desktop slot may hold an Intel AMT session; the agent desktop replaces it.
         if (client.desktopState.value.transport == ru.papajon.meshcentralmobile.mesh.DesktopTransport.IntelAmt) {
-            refusalWatchers.remove(id)?.cancel()
-            client.connectDesktop(device)
+            // Control can drop after the list check. Keep AMT's capture choice and watcher on rejection.
+            if (!client.connectDesktop(device)) return false
+            session.hardwareKeyboardCapture.value = true
         }
         showDesktop(device)
         watchRefusal(session)
@@ -531,6 +535,7 @@ class ConnectionWorkspace private constructor(private val application: Applicati
             sessions = registry.values()
             return false
         }
+        existing?.hardwareKeyboardCapture?.value = true
         watchAmtFailure(id, device.nodeId, generation)
         return showDesktop(device)
     }
