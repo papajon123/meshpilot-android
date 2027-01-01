@@ -14,19 +14,20 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.WindowManager
 import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -122,6 +123,10 @@ class ReconnectActionsWorkspaceTest {
         assertTrue(settings.activateProfile(profile))
         settings.updateAllowHttpInDebug(true)
         compose.runOnIdle {
+            // Match MainActivity so Compose receives the window's IME insets.
+            compose.activity.enableEdgeToEdge()
+            @Suppress("DEPRECATION")
+            compose.activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             workspace = ConnectionWorkspace.get(app)
             workspace.switchProfile(profile)
             workspace.message = null
@@ -408,14 +413,9 @@ class ReconnectActionsWorkspaceTest {
                 assertSame(expected, workspace.sessions.single())
             }
             compose.onNodeWithTag("main-navigation-Devices").assertIsSelected()
-            // The strip is hidden while the IME is open. Dismiss it without navigating Back.
+            // The session strip must appear without the test dismissing the IME.
             Log.i("DesktopResume", "keyboard=$keyboardId, ${state()}, strip=" +
                 compose.onAllNodesWithText(sessions).fetchSemanticsNodes().size)
-            compose.runOnIdle {
-                if (imeVisible() == true) {
-                    WindowCompat.getInsetsController(compose.activity.window, windowView).hide(WindowInsetsCompat.Type.ime())
-                }
-            }
             compose.waitUntil(5_000) { compose.onAllNodesWithText(sessions).fetchSemanticsNodes().isNotEmpty() }
             buttonText(sessions).assertIsDisplayed().performClick()
             button(R.string.workspace_switch).performClick()
