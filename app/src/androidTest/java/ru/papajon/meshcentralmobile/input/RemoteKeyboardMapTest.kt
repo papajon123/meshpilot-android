@@ -258,6 +258,8 @@ class RemoteKeyboardMapTest {
         assertEquals(emptyList<String>(), sink.texts)
     }
 
+    private val keyboardId by lazy { testKeyboardId() }
+
     private fun key(
         action: Int,
         keyCode: Int,
@@ -272,12 +274,12 @@ class RemoteKeyboardMapTest {
         keyCode,
         repeatCount,
         metaState,
-        TEST_DEVICE_ID,
+        keyboardId,
         scanCode,
         0,
         InputDevice.SOURCE_KEYBOARD,
     ).also {
-        // Android derives characters from its virtual key map; there is no constructor argument
+        // Android derives characters from the device's key map; there is no constructor argument
         // that injects Unicode into a KeyEvent. Check the fixture for ordinary printable keys.
         if (unicodeChar != 0 && metaState == 0) assertEquals(unicodeChar, it.unicodeChar)
     }
@@ -304,10 +306,5 @@ class RemoteKeyboardMapTest {
         override fun sendMouseClick(x: Int, y: Int, button: MouseButton): Boolean = true
         override fun sendMouseDoubleClick(x: Int, y: Int): Boolean = true
         override fun sendMouseScroll(x: Int, y: Int, delta: Float): Boolean = true
-    }
-
-    private companion object {
-        // A synthetic hardware id; Android falls back to its virtual character map if absent.
-        const val TEST_DEVICE_ID = 7
     }
 }
