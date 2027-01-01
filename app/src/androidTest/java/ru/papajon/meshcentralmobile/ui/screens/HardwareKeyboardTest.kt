@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import ru.papajon.meshcentralmobile.input.HardwareKeyboardController
 import ru.papajon.meshcentralmobile.input.NativeRemoteInputSink
+import ru.papajon.meshcentralmobile.input.testKeyboardId
 import ru.papajon.meshcentralmobile.mesh.MouseButton
 import ru.papajon.meshcentralmobile.ui.screens.session.rememberHardwareKeyboardCapture
 import ru.papajon.meshcentralmobile.ui.screens.session.NativeKeyboardCapture
@@ -611,6 +612,8 @@ class HardwareKeyboardTest {
         compose.waitUntil(5_000) { compose.activity.window.decorView.hasWindowFocus() }
     }
 
+    private val keyboardId by lazy { testKeyboardId() }
+
     private fun key(
         action: Int,
         keyCode: Int,
@@ -625,7 +628,7 @@ class HardwareKeyboardTest {
         keyCode,
         repeatCount,
         metaState,
-        TEST_DEVICE_ID,
+        keyboardId,
         scanCode,
         flags,
         InputDevice.SOURCE_KEYBOARD,
@@ -664,9 +667,5 @@ class HardwareKeyboardTest {
         override fun sendMouseClick(x: Int, y: Int, button: MouseButton): Boolean = true
         override fun sendMouseDoubleClick(x: Int, y: Int): Boolean = true
         override fun sendMouseScroll(x: Int, y: Int, delta: Float): Boolean = true
-    }
-
-    private companion object {
-        const val TEST_DEVICE_ID = 7
     }
 }

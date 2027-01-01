@@ -1,3 +1,33 @@
+# 0.16.0
+
+- **Power history.** Select a day to see when each power state began and ended in your local time. If the
+  connection drops, the power state is unknown. Switching computers clears the previous computer’s
+  history from view.
+  ([#205](https://github.com/papajon123/meshpilot-android/pull/205))
+- **Android screen sharing.** You can now read and scroll through notices from Mesh Agent while viewing
+  an Android screen. The notices add no new remote controls.
+  ([#201](https://github.com/papajon123/meshpilot-android/pull/201),
+  [#209](https://github.com/papajon123/meshpilot-android/pull/209))
+- **Hardware keyboard.** If you turn off keyboard capture, it stays off when you return to the same live
+  desktop, even with the on-screen keyboard open. MeshPilot ignores repeated keystrokes without a
+  matching key press.
+  ([#202](https://github.com/papajon123/meshpilot-android/pull/202),
+  [#210](https://github.com/papajon123/meshpilot-android/pull/210))
+- **Remote clipboard.** MeshPilot now requires an explicit success reply from the Agent to acknowledge a
+  write. A missing or malformed success flag leaves the write unconfirmed. Even an acknowledgement cannot
+  tell you whether the remote clipboard changed.
+  ([#195](https://github.com/papajon123/meshpilot-android/pull/195))
+- **Test coverage.** The Agent and SFTP upload tests now check that the original file stays intact when
+  uploading a copy under another name and interrupting a transfer. Files missing from a directory listing
+  or created after the name check can still be overwritten. The sign-in recovery test now scrolls to the
+  password field before checking it.
+  ([#206](https://github.com/papajon123/meshpilot-android/pull/206),
+  [#204](https://github.com/papajon123/meshpilot-android/pull/204))
+
+Checks for clipboard exchange on MeshCentral 1.3.2 and [MeshCentral 1.3.3 compatibility
+checks](https://github.com/papajon123/meshpilot-android/issues/183) remain incomplete. Live Intel AMT
+event delivery and testing on real Intel AMT hardware are still pending.
+
 # 0.15.1
 
 - **Terminal input.** Returning to an Agent or SSH terminal after switching tabs or rotating the

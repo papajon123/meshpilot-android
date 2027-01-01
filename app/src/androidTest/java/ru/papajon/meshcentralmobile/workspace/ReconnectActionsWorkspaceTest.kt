@@ -14,17 +14,21 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.WindowManager
 import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityOptionsCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
@@ -36,6 +40,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.printToString
 import androidx.test.espresso.Espresso.pressBack
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -70,6 +76,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import ru.papajon.meshcentralmobile.R
+import ru.papajon.meshcentralmobile.input.testKeyboardId
 import ru.papajon.meshcentralmobile.localization.UiText
 import ru.papajon.meshcentralmobile.mesh.KvmInputEncoder
 import ru.papajon.meshcentralmobile.mesh.KvmPacketParser
@@ -116,6 +123,10 @@ class ReconnectActionsWorkspaceTest {
         assertTrue(settings.activateProfile(profile))
         settings.updateAllowHttpInDebug(true)
         compose.runOnIdle {
+            // Match MainActivity so Compose receives the window's IME insets.
+            compose.activity.enableEdgeToEdge()
+            @Suppress("DEPRECATION")
+            compose.activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             workspace = ConnectionWorkspace.get(app)
             workspace.switchProfile(profile)
             workspace.message = null
@@ -382,21 +393,36 @@ class ReconnectActionsWorkspaceTest {
 
     @Test fun minimizedDesktopKeepsKeyboardCaptureOff() {
         val window = Any()
-        compose.runOnIdle { workspace.appLock.onWindowStarted(window, false) }
         fun action(id: Int) = compose.onNodeWithContentDescription(compose.activity.getString(id))
         fun minimize() {
             action(R.string.workspace_minimize).performClick()
             action(R.string.session_dock_more).assertDoesNotExist()
             assertNull(compose.runOnIdle { workspace.selectedDeviceId })
         }
-        fun resumeDesktop() {
+        val keyboardId = testKeyboardId()
+        val windowView = compose.activity.window.decorView
+        fun imeVisible() = ViewCompat.getRootWindowInsets(windowView)?.isVisible(WindowInsetsCompat.Type.ime())
+        fun state() = compose.runOnIdle {
+            "sessions=${workspace.sessions.map { it.tab }}, tab=${workspace.deviceTab}, " +
+                "deviceSelected=${workspace.selectedDeviceId != null}, ime=${imeVisible()}, " +
+                "windowFocus=${windowView.hasWindowFocus()}, focus=${compose.activity.currentFocus?.javaClass?.simpleName}"
+        }
+        fun resumeDesktop(expected: OpenSession) {
             val sessions = compose.activity.getString(R.string.workspace_sessions_count, 1)
-            // The sessions strip returns after the IME has finished hiding.
+            compose.runOnIdle {
+                assertSame(expected, workspace.sessions.single())
+            }
+            compose.onNodeWithTag("main-navigation-Devices").assertIsSelected()
+            // The session strip must appear without the test dismissing the IME.
+            Log.i("DesktopResume", "keyboard=$keyboardId, ${state()}, strip=" +
+                compose.onAllNodesWithText(sessions).fetchSemanticsNodes().size)
             compose.waitUntil(5_000) { compose.onAllNodesWithText(sessions).fetchSemanticsNodes().isNotEmpty() }
-            buttonText(sessions).performClick()
+            buttonText(sessions).assertIsDisplayed().performClick()
             button(R.string.workspace_switch).performClick()
             compose.waitForIdle()
-            compose.waitUntil(5_000) { compose.activity.window.decorView.hasWindowFocus() }
+            compose.waitUntil(5_000) { windowView.hasWindowFocus() }
+            compose.onNodeWithTag("main-navigation-Session").assertIsSelected()
+            assertSame(expected, compose.runOnIdle { workspace.selectedSession })
         }
         fun capture() = compose.onNodeWithTag("desktop_keyboard_capture").performScrollTo()
             .assertTextEquals(compose.activity.getString(R.string.desktop_keyboard_capture))
@@ -408,7 +434,7 @@ class ReconnectActionsWorkspaceTest {
             compose.waitUntil(5_000) { compose.activity.window.decorView.hasWindowFocus() }
         }
         fun down(code: Int, meta: Int = 0) = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, meta,
-            7, 0, 0, InputDevice.SOURCE_KEYBOARD)
+            keyboardId, 0, 0, InputDevice.SOURCE_KEYBOARD)
         val letter = down(KeyEvent.KEYCODE_A)
         val copy = down(KeyEvent.KEYCODE_C, KeyEvent.META_CTRL_ON)
         fun typeBoth(dispatch: (KeyEvent) -> Boolean) {
@@ -424,16 +450,16 @@ class ReconnectActionsWorkspaceTest {
             compose.waitUntil(5_000) { fixture.displayRequests.get() > before }
             return fixture.desktopKeys.toList()
         }
+        compose.runOnIdle { workspace.appLock.onWindowStarted(window, false) }
         try {
             val session = open(DeviceTab.Desktop)
             compose.waitUntil(10_000) { workspace.client.desktopState.value.hasFrame && fixture.displayRequests.get() > 0 }
-            resumeDesktop()
+            resumeDesktop(session)
             action(R.string.session_dock_more).performClick()
             capture().assertIsSelected().performClick().assertIsNotSelected()
             dismissOptions()
             minimize()
-            resumeDesktop()
-            assertSame(session, compose.runOnIdle { workspace.selectedSession })
+            resumeDesktop(session)
             assertEquals(1, fixture.desktopRelays.get())
             val initial = keys()
             compose.runOnIdle { typeBoth(compose.activity.window.callback::dispatchKeyEvent) }
@@ -464,7 +490,7 @@ class ReconnectActionsWorkspaceTest {
             // Pause and focus loss may race. Each held key must be released exactly once.
             assertEquals(initial + pressed.map { it.toByteString() }, released.dropLast(2))
             assertEquals(listOf(17, 67).map { KvmInputEncoder.key(it, false).toByteString() }, released.takeLast(2).sorted())
-            resumeDesktop()
+            resumeDesktop(session)
             compose.runOnIdle {
                 val callback = compose.activity.window.callback
                 callback.dispatchKeyEvent(KeyEvent.changeTimeRepeat(copy, 1, 1))
@@ -481,10 +507,19 @@ class ReconnectActionsWorkspaceTest {
             assertNotSame(session, next)
             assertEquals(session.id, next.id)
             compose.waitUntil(10_000) { workspace.client.desktopState.value.hasFrame }
-            resumeDesktop()
+            resumeDesktop(next)
             action(R.string.session_dock_more).performClick()
             capture().assertIsSelected()
             dismissOptions()
+        } catch (failure: Throwable) {
+            // Keep navigation and selection in the report without dumping text fields or server data.
+            val snapshot = runCatching { state() }.getOrElse { "State unavailable: ${it.javaClass.simpleName}" }
+            val tree = runCatching {
+                compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString(maxDepth = 30)
+                    .lineSequence().filter { "Node #" in it || "Selected =" in it || "Focused =" in it }
+                    .joinToString("\n")
+            }.getOrElse { "UI unavailable: ${it.javaClass.simpleName}" }
+            throw AssertionError("${failure.javaClass.simpleName}: $snapshot\n$tree", failure)
         } finally {
             compose.runOnIdle { workspace.appLock.onWindowStopped(window) }
         }
