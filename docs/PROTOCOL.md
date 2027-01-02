@@ -1134,7 +1134,7 @@ not required. Fresh authenticated lists and known permissions are required by th
   On API 28+, close/disposal and expiration clear the clipboard only if its single text item is
   still this exact invitation; later unrelated clipboard content is preserved. Expired content
   is also checked on return to the foreground, where Android permits clipboard access.
-  ZXing Core 3.5.3 (Apache-2.0, no runtime dependencies) produces QR codes locally with level M.
+  ZXing Core 3.6.0 (Apache-2.0, no runtime dependencies) produces QR codes locally with level M.
 - `changedevice`: `meshuser.js:3512–3666`. Send `nodeid`, `name`, `desc`, `tags` (array) and
   `responseid`. Requires effective node Manage Computers (4). Empty array clears tags; nonempty
   tags are trimmed, deduplicated and sorted, each at most 63 characters. Name and description are
