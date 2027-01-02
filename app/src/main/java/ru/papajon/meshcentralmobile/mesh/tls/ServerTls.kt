@@ -38,13 +38,14 @@ internal class ServerTls(
             chain.proceed(chain.request())
         }
         builder.hostnameVerifier { hostname, session ->
+            val endpoint = server ?: return@hostnameVerifier false
+            if (hostname != endpoint.host || session.peerPort != endpoint.port) return@hostnameVerifier false
             // Evidence comes only from this TLS session, never a shared flag/cache of prior decisions.
             val leaf = try {
                 session.peerCertificates.firstOrNull() as? X509Certificate
             } catch (_: SSLPeerUnverifiedException) {
                 null
             } ?: return@hostnameVerifier false
-            if (hostname != server?.host || session.peerPort != server.port) return@hostnameVerifier false
             val decision = evaluateServerTrust(true, leaf, pinnedSpkiSha256, serverAddress, expectedSpkiSha256)
             if (decision is ServerTrustDecision.Rejected) throw peerFailure(decision.failure)
             if (decision == ServerTrustDecision.PinnedKey || debugBypass) return@hostnameVerifier true

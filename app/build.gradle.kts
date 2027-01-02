@@ -93,7 +93,7 @@ kotlin {
 
 dependencies {
     implementation("androidx.biometric:biometric:1.4.0")
-    // Biometric 1.1 otherwise selects Fragment 1.2.5, which rejects Activity Result request codes.
+    // MainActivity uses FragmentActivity directly for biometric prompts and Activity Result callbacks.
     implementation("androidx.fragment:fragment:1.9.2")
     implementation("com.google.zxing:core:3.6.0")
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))

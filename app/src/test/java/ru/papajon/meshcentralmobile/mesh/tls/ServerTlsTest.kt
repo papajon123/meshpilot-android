@@ -2,7 +2,9 @@ package ru.papajon.meshcentralmobile.mesh.tls
 
 import java.io.IOException
 import java.net.InetAddress
+import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLSession
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -113,23 +115,31 @@ class ServerTlsTest {
         }
     }
 
+    @Test fun hostnameVerifierRejectsMissingEndpointEvenWithMatchingPin() {
+        val cert = leaf().certificate
+        val verifier = client(null, spkiSha256(cert)).hostnameVerifier
+        val session = session(cert, 443)
+        assertFalse(verifier.verify("localhost", session))
+        assertFalse(verifier.verify(null, session))
+    }
+
+    @Test fun hostnameVerifierRequiresExactHostAndPortEvenWithMatchingPin() {
+        val url = "https://localhost:8443/".toHttpUrl()
+        val cert = leaf().certificate
+        val verifier = client(url, spkiSha256(cert)).hostnameVerifier
+        assertFalse(verifier.verify("other.example", session(cert, url.port)))
+        assertFalse(verifier.verify(url.host, session(cert, 443)))
+        assertTrue(verifier.verify(url.host, session(cert, url.port)))
+    }
+
     @Test fun anotherTlsSessionCannotReuseAPreviousPinMatch() = withServer(leaf()) { _, url ->
         val first = leaf()
         val other = leaf()
         val client = client(url, spkiSha256(first.certificate))
-        fun session(cert: java.security.cert.X509Certificate) = java.lang.reflect.Proxy.newProxyInstance(
-            javax.net.ssl.SSLSession::class.java.classLoader, arrayOf(javax.net.ssl.SSLSession::class.java),
-        ) { _, method, _ ->
-            when (method.name) {
-                "getPeerCertificates" -> arrayOf(cert)
-                "getPeerPort" -> url.port
-                else -> error("Unexpected session operation: ${method.name}")
-            }
-        } as javax.net.ssl.SSLSession
-        assertTrue(client.hostnameVerifier.verify(url.host, session(first.certificate)))
-        val error = runCatching { client.hostnameVerifier.verify(url.host, session(other.certificate)) }.exceptionOrNull()
+        assertTrue(client.hostnameVerifier.verify(url.host, session(first.certificate, url.port)))
+        val error = runCatching { client.hostnameVerifier.verify(url.host, session(other.certificate, url.port)) }.exceptionOrNull()
         assertEquals(ServerCertificateFailureKind.Changed, error?.serverCertificateFailure()?.kind)
-        assertFalse(client.hostnameVerifier.verify("other.example", session(first.certificate)))
+        assertFalse(client.hostnameVerifier.verify("other.example", session(first.certificate, url.port)))
     }
 
     @Test fun expiredMatchingKeyHasADistinctNonApprovableFailure() {
@@ -185,7 +195,17 @@ class ServerTlsTest {
         assertEquals(0, web.requestCount)
     }
 
-    private fun client(url: HttpUrl, pin: String?) = OkHttpClient.Builder()
+    private fun session(cert: X509Certificate, port: Int) = java.lang.reflect.Proxy.newProxyInstance(
+        SSLSession::class.java.classLoader, arrayOf(SSLSession::class.java),
+    ) { _, method, _ ->
+        when (method.name) {
+            "getPeerCertificates" -> arrayOf(cert)
+            "getPeerPort" -> port
+            else -> error("Unexpected session operation: ${method.name}")
+        }
+    } as SSLSession
+
+    private fun client(url: HttpUrl?, pin: String?) = OkHttpClient.Builder()
         .callTimeout(5, TimeUnit.SECONDS)
         .apply { ServerTls(url, pin, platform = HandshakeCertificates.Builder().addTrustedCertificate(ca.certificate).build().trustManager).applyTo(this) }
         .build()
